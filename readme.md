@@ -277,10 +277,12 @@ python tools/validate_accessibility.py    # acts on a control BY NAME — 20 ok,
 - **Muting the microphone also stops voice interruption.**
 - **An empty reply is asked again, once.** A model that answers a sentence with
   nothing is told so and answers it.
-- **No bundled plugins — and a curated pack beside them.** J4RV15 itself ships
-  clean: `plugins/` holds only the template and the shared WhatsApp driver. The
-  collection in `Plugins_Extras/` is a separate, documented pack:
-  `tools/install_plugins.py` reads `tools/extras_manifest.json` — one decision
+- **Forty plugins, and a decision record for each one.** `plugins/` is not empty:
+  it holds **40 skills**, and **36 of them are `guarded`** — a voice that is not
+  recognised for sure has to be confirmed on screen before the skill touches
+  private data or the computer. The complete inventory is in **"The Plugins"**
+  below. The collection in `Plugins_Extras/` is the same set in its original
+  form, and `tools/install_plugins.py` reads `tools/extras_manifest.json` — one decision
   per file, `guarded`, `unguarded`, `precedence`, `skip` — and installs exactly
   what that record says, then validates the result against the JARVIS plugin
   loader. `PLUGINS_EXTRAS_ARQUITECTURE.md` is what the analysis found.
@@ -490,6 +492,91 @@ scans the copy for key shapes and personal paths before you upload it.
 | 🎚️ Per-Device Volume | The output slider belongs to the speaker you picked, not to whatever the system calls default |
 | 🎤 Prove It Hears You | A TEST button with a live meter — the one check an automated probe on silence can never make |
 | 🪪 Assistant Customization | Change the assistant name, your name, voice, and colour from the UI — takes effect immediately |
+
+---
+
+## 🧩 The Plugins — all 40, and what each one does
+
+`plugins/` holds **40 skills**. The loader reports **40 active, 0 rejected** —
+every one of them loads. The collection in `Plugins_Extras/` is the same set in
+its original form; `tools/install_plugins.py` reads `tools/extras_manifest.json`
+and installs exactly what that record says.
+
+**36 of the 40 are `guarded`.** A guarded skill reads someone's private data or
+acts on the computer, so a voice that is not recognised for sure has to be
+confirmed **on screen** first (`core/voiceid.py`). The four that are not
+guarded — `crypto_agentv2`, `document_review`, `quiz` and `visual_panel` —
+either read nothing private or only draw what is already on the screen.
+
+### 🏠 Home, objects and the body
+
+| Plugin | Tool | What it does | Guarded |
+|---|---|---|---|
+| `smart_home` | `smart_home` | Every smart device the user has — lights, plugs, air conditioning, fans, blinds, vacuums, TVs, locks, alarms and sensors — through Home Assistant or Tuya. Locks and doors are confirmed first | ✅ |
+| `home_assistant` | `home_assistant` | Smart light control over the Tuya Cloud | ✅ |
+| `holo_desk` | `holo_desk` | The camera picture fills the screen and glass panels lay over it — the desk the other tools draw on | ✅ |
+| `shape_studio` | `shape_studio` | 3-D modelling with the hands on the Holo Desk — pull faces, cut, move — and the same by voice, saved as `.stl` and printable | ✅ |
+| `printer_control` | `printer_control` | 3-D printer control, phase 1 | ✅ |
+| `gesture_control` | `gesture_control` | Gesture control through the webcam: an open palm stops the assistant talking, swipes change the track, a pinch sets the volume | ✅ |
+| `face_lock` | `face_lock` | Face Lock — the assistant works only for its owner's face, seen through the webcam. Enrol, lock, forget, status | ✅ |
+| `gods_eye` | `gods_eye` | God's Eye — 3-D tactical geospatial reconnaissance and OSINT intelligence | ✅ |
+| `fridge_chef` | `fridge_chef` | Sees what is in the fridge, offers three dishes, then guides the cooking step by step with its own timers | ✅ |
+
+### 💬 Messages, contacts and calls
+
+| Plugin | Tool | What it does | Guarded |
+|---|---|---|---|
+| `whatsapp_call` | `whatsapp_call` | Places a WhatsApp voice or video call to a contact, and ends a call in progress | ✅ |
+| `whatsapp_guard` | `whatsapp_guard` | Watches for **incoming** WhatsApp calls and answers, declines or auto-replies to them — speaking or texting, as the request's shape asks | ✅ |
+| `telegram_remote` | `telegram_remote` | Drives the assistant from anywhere, over Telegram | ✅ |
+| `discord_contact_hardened` | `discord_contact` | Messages or calls Discord contacts through the real Discord desktop app | ✅ |
+| `gmail_control` | `gmail_control` | Gmail control — reads and sends mail | ✅ |
+| `chat_takeover` | `chat_takeover` | Takes over the chat visible on the screen and replies in the user's style until told to stop | ✅ |
+| `upload_video` | `upload_video` | Uploads the video named `video` on the Desktop to YouTube through a fully automated browser flow | ✅ |
+
+### 📅 The day itself
+
+| Plugin | Tool | What it does | Guarded |
+|---|---|---|---|
+| `jarvis_reminder_v3` | `jarvis_reminder` | Persistent reminders with a desktop task popup and a spoken alert | ✅ |
+| `water_reminder` | `water_reminder` | Reminds the user to drink water at a regular interval and tracks the intake toward a daily goal | ✅ |
+| `calorie_counter` | `calorie_counter` | Analyses food through the webcam and reports calories and nutrition | ✅ |
+| `shopping_list` | `shopping_list` | A shopping list that survives the session — add, tick off, remove, clear | ✅ |
+| `spaced_repetition` | `spaced_repetition` | Anki-style flashcards for anything worth memorising, with the user's whole deck remembered across sessions | ✅ |
+| `quiz` | `quiz` | Quizzes the user, and grades the answer | ❌ |
+| `maps` | `maps` | Finds a place from what the user remembers of it, and the fastest way there | ✅ |
+
+### 📄 Documents and work
+
+| Plugin | Tool | What it does | Guarded |
+|---|---|---|---|
+| `document_review` | `document_review` | Lays a document out on screen — what it is, what agreeing to it commits the user to, and each point worth knowing before they sign | ❌ |
+| `excel_writer` | `excel_writer` | A real `.xlsx` file from a spoken description — headers, rows, a total and a chart, saved to the Desktop | ✅ |
+| `build_guide` | `build_guide` | Show the assistant the parts in your hands and it shows you what they are and how they go together | ✅ |
+| `disk_map` | `disk_map` | A live, clickable treemap of what is filling a drive or a folder — and it never deletes anything | ✅ |
+| `obsidian_vault` | `obsidian_vault` | Reads, searches and writes the user's Obsidian vault by voice | ✅ |
+| `calendar_control` | `calendar_control` | Reads the Google Calendar and creates events by voice | ✅ |
+
+### 🎬 Media and panels
+
+| Plugin | Tool | What it does | Guarded |
+|---|---|---|---|
+| `spotify_music` | `spotify_music` | Spotify search, playback controls and live track info on the Live Panels HUD | ✅ |
+| `youtube_video` | `youtube_video` | Plays YouTube on the HUD, with pause, stop and sound | ✅ |
+| `netflix_control_v2` | `netflix_control` | Netflix control (Windows) | ✅ |
+| `navegador` | `navegador` | The integrated web browser, driven from the HUD | ✅ |
+| `visual_panel` | `show_visual` | Puts whatever the assistant has to show on screen, live, where the avatar is — tables, stats, charts, lists, images, checklists, countdowns, video | ❌ |
+| `planet_watch` | `planet_watch` | The planet on the HUD, steered by voice — a globe you can spin, with satellites and the ISS | ✅ |
+
+### 🌍 The world and the network
+
+| Plugin | Tool | What it does | Guarded |
+|---|---|---|---|
+| `aircraft_report` | `aircraft_report` | What is flying around the user, and a heads-up when one comes close | ✅ |
+| `network_radar` | `network_radar` | Who is on the network and how good the connection is, drawn live | ✅ |
+| `crypto_agentv2` | `coingecko_crypto` | Current cryptocurrency prices | ❌ |
+| `game_updater` | `game_updater` | Steam and Epic — installing, updating, listing what is installed, reporting progress, scheduling a daily update. It cannot buy a game the account does not own | ✅ |
+| `cloud_agent` | `cloud_agent` | The same assistant on the user's own server, awake around the clock — long work that carries on after this computer is off | ✅ |
 
 ---
 
@@ -1399,6 +1486,33 @@ Your voice is streamed to Google's Gemini Live API while a session is open; that
 
 ---
 
+## 👤 Connect with the Developer
+
+**J4RV15 is developed by [B0.y_Z4kr14](https://github.com/B0yZ4kr14)** — a
+developer building a real-world JARVIS-style assistant, and the author of
+[tsijukebox](https://github.com/B0yZ4kr14/tsijukebox).
+
+| Platform | Link |
+| --- | --- |
+| GitHub | [B0yZ4kr14](https://github.com/B0yZ4kr14) |
+| tsijukebox | [B0yZ4kr14/tsijukebox](https://github.com/B0yZ4kr14/tsijukebox) |
+
+⭐ **Star the repository to support the journey.**
+
+### 🧑‍🔬 The upstream, which this is a fork of
+
+The original assistant — Mark LX — was engineered by
+**[FatihMakes](https://github.com/FatihMakes)**, and the credit stays where it
+belongs.
+
+| Platform | Link |
+| --- | --- |
+| YouTube | [@FatihMakes](https://www.youtube.com/@FatihMakes) |
+| Instagram | [@fatihmakes](https://www.instagram.com/fatihmakes) |
+| Upstream repo | [FatihMakes/Mark-LVII](https://github.com/FatihMakes/Mark-LVII) |
+
+---
+
 ## 📜 Licença e Filosofia
 
 <div align="center">
@@ -1459,12 +1573,49 @@ O que é **domínio público** aqui é o que este fork **escreveu**: o rebrand J
 
 ---
 
-## 👤 Connect with the Creator
+## 👨‍💻 Créditos
 
-Engineered by a developer building a real-world JARVIS-style assistant.
-⭐ **Star the repository to support the journey to Mark 100.**
+<div align="center">
 
-| Platform | Link |
-| --- | --- |
-| YouTube | [@FatihMakes](https://www.youtube.com/@FatihMakes) |
-| Instagram | [@fatihmakes](https://www.instagram.com/fatihmakes) |
+<img src="docs/assets/B0.y_Z4kr14-avatar.png" alt="B0.y_Z4kr14" width="200">
+
+### **B0.y_Z4kr14**
+
+⚔️ Desenvolvedor Libertário · 🏴 TecnoLibertária · 🐍 Don't Tread On Me
+
+[![GitHub](https://img.shields.io/badge/GitHub-B0yZ4kr14-00d4ff?style=for-the-badge&logo=github&logoColor=white)](https://github.com/B0yZ4kr14)
+
+</div>
+
+---
+
+## 🌟 Agradecimentos
+🐍 **TSi Telecom**
+
+🐍 **Ludwig von Mises**
+
+🐍 **Murray Rothbard**
+
+🐍 **Immanuel Kant**
+
+🐍 **Ayn Rand**
+
+🐍 **rothbardbrasil.com**
+
+🌿 **AbilideBoB**
+
+🐍 **Yeshua**
+
+🐍 **YHWH**
+
+---
+
+<div align="center">
+
+### 🏴 Desenvolvido com  🔥<img width="30" height="46" alt="image" src="https://github.com/user-attachments/assets/e313988f-35ba-406f-bb5f-2c0dd1bc319c" />🔥  e Liberdade
+
+**J4RV15** © 2026 B0.y_Z4kr14 · Domínio Público Absoluto
+
+🐍 **Don't Tread On Me** 🐍
+</div>
+
