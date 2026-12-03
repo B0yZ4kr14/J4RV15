@@ -119,6 +119,9 @@ models/voice/*.part
 # what the calorie counter logged you eating today
 memory/calorie_state.json
 
+# how much water the reminder says you drank today
+memory/water_state.json
+
 # What plugins write beside the app: your print files, your Holo Desk
 # layout, your Shape Studio models
 printing/
