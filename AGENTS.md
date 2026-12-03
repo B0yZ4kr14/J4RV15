@@ -711,7 +711,11 @@ new upstream version is renamed the same way instead of by hand. See
   - `python actions/_computer_control_tests.py` — driving the computer
   - `python actions/_open_app_tests.py` — opening an application, and noting
     the process it started
+  - `python actions/_file_processor_tests.py` — running a script on the
+    interpreter this app runs on
   - `python tools/_j4rv15_tests.py` — the `j4rv15` command
+  - `python tools/_validate_wayland_tests.py` — which window the Wayland
+    validator is allowed to call the app's
   - `python -m providers._tests` — provider self-test
 - Two of them must run as modules (`-m`), not as file paths: `_clap_tests`
   imports `core.clap`, so `python core/_clap_tests.py` dies with
@@ -750,15 +754,17 @@ new upstream version is renamed the same way instead of by hand. See
   `No module named pip`.
 - The baseline measured on 2026-12-03, after the brakes arrived and after
   the environment was rebuilt from scratch:
-  **1279 checks, 1279 passing** —
+  **1297 checks, 1297 passing** —
   54 (mark60) + 51 (mark59) + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
   + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 43 (guard)
-  + 29 (computer_control) + 8 (open_app) + 46 (j4rv15) + 125 (providers)
-  + 34 (audio_devices).
+  + 29 (computer_control) + 8 (open_app) + 9 (file_processor) + 46 (j4rv15)
+  + 9 (validate_wayland) + 125 (providers) + 34 (audio_devices).
   The `j4rv15` suite grew from 31 to 46 — the emergency stop and its command
-  came with the brakes. The audio_devices suite was already there and was
+  came with the brakes. The `file_processor` and `validate_wayland` suites came
+  with the two bugs the December audit found. The audio_devices suite was
+  already there and was
   simply not counted; it
   grew by eight checks when the JACK rule arrived. The atspi suite counts
   31 or 36 depending on what is on the screen: its live part asks the
@@ -852,3 +858,22 @@ new upstream version is renamed the same way instead of by hand. See
 - Settings and keys live in `config/api_keys.json` through
   `memory/config_manager.py`; never write that file directly.
 - Keep to the libraries already in `requirements.txt`.
+- **Never run a child process with a bare interpreter name.** `["python", …]`
+  resolves against the PATH, and on this desktop that is the **system**
+  interpreter: measured `/usr/bin/python` = **3.14.8**, while the project
+  supports 3.11–3.13 and runs on **3.13.18** in its own venv, where numpy,
+  sounddevice and google-genai are installed. So a script that imports numpy
+  worked when the person ran it and **failed** through the tool with a
+  `ModuleNotFoundError` that points at the script instead of at the real
+  cause. Use **`sys.executable`** — the interpreter running *this* code. The
+  same rule applies to `python3`, `sh` and `bash` when the project's own
+  environment is what the child needs.
+- **Never identify a window by a word in its title.** The compositor's title
+  belongs to whatever the window is showing, and a browser tab carries the
+  title of the page. Measured: `tools/validate_wayland.py` asked for a window
+  whose title contained "J4RV15", matched a **Chromium tab showing this
+  repository's own page**, and reported "the app is running" while the app was
+  not running at all. A check that passes on the wrong window is worse than no
+  check. Identify a window by its **class** (the app's own executable name) or
+  by its **pid**, and when the answer is "not found", say what the compositor
+  *does* have.
