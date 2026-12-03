@@ -430,6 +430,23 @@ a synthetic `SUPER+SHIFT+ESCAPE` created the STOP file in the same second,
 and `screenact.available()` answered *"the emergency stop is engaged — the
 assistant's hands are off the desktop until it is released"*.
 
+**The notice on the screen, and which notifier draws it.** The toast is
+the compositor's own OSD — `hyprctl notify` — and that was measured, not
+assumed:
+
+- `omarchy-notification-send` returns "ok" and draws **nothing**: the
+  shell's plugin list on this machine has no notifications plugin in it,
+  so there is no surface for the toast to be drawn on.
+- `hyprctl notify` refuses a colour without the `0x` prefix (`"ff5f5f"`
+  → `invalid arg 3`) **and still exits 0**, so its answer has to be read,
+  not its exit code.
+- The OSD has a fixed width: a single long line is cut off at the edge of
+  the screen. A newline is a second line, and the same words in two or
+  three lines fit whole. That is why the notice is written as it is.
+
+The OSD is drawn on the **focused** output, so the notice follows the
+monitor the user is on.
+
 ## The Hyprland playbook, and what this project does with it
 
 A playbook for Hyprland agents (Omarchy, the Lua dispatchers, a `desktopctl`

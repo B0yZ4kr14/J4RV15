@@ -194,7 +194,8 @@ the habit record stay in `memory/` and are kept out of any upload.
   desktop, **`SUPER + SHIFT + ESCAPE`** does exactly that, through
   `j4rv15 --freio ligar`, the same command you can run from a terminal. A
   brake the assistant cannot talk its way out of, because it does not go
-  through the assistant at all.
+  through the assistant at all. The press answers with a notice on the
+  screen, and the notice says how to give the computer back.
 - **Giving the computer back is yours to decide.** *"Resume"* puts a
   **CONFIRM** on the screen; the assistant only continues if you press it.
   A model that could lift the brake by itself would lift it in exactly the

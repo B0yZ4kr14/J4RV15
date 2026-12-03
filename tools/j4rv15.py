@@ -217,32 +217,47 @@ def status(prefix: Path) -> int:
 def _notify(title: str, body: str, kind: str = "warning") -> None:
     """A notification on the desktop, when the session can show one.
 
-    Three ways, in the order that matches this desktop: the desktop's own
-    notifier first (Omarchy's shell draws its toasts), then the
-    compositor's OSD, then the plain notifier. None of them is required:
-    the brake works with no notification at all, and the message is on
-    stdout either way.
+    THE COMPOSITOR'S OSD FIRST, AND MEASURED WHY
+        `hyprctl notify` draws a toast in the top corner of the focused
+        output, and that is the one that WORKS here. The desktop's own
+        notifier (`omarchy-notification-send`) returns "ok" and draws
+        NOTHING: the shell's plugin list on this machine has no
+        notifications plugin in it, so the toast has no surface to be drawn
+        on. The order below is the order that was measured, not the order
+        that looks tidier.
+
+    `hyprctl notify` also exits 0 when it REFUSES the call ("invalid arg 3"
+        for a colour without the 0x prefix), so its answer is read, not its
+        exit code. A message that nobody saw is the same as no message.
     """
     import shutil
     import subprocess
-    if shutil.which("omarchy-notification-send"):
-        try:
-            subprocess.run(["omarchy-notification-send", "--app-name", "J4RV15",
-                            title, body],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           timeout=5)
-            return
-        except Exception:
-            pass
     icons = {"warning": "0", "info": "1", "ok": "5"}
     # The colour is the same format as in hyprland.lua, and it wants the
     # 0x: "ff5f5f" is refused with "invalid arg 3" and the OSD never shows.
     colors = {"warning": "0xff5f5f", "info": "0x89b4fa", "ok": "0xa6e3a1"}
     if shutil.which("hyprctl"):
         try:
-            # notify takes ONE message: the title and the body are joined.
-            subprocess.run(["hyprctl", "notify", icons.get(kind, "1"), "4000",
-                            colors.get(kind, "0x89b4fa"), f"{title}: {body}"],
+            # notify takes ONE message. A NEWLINE makes a second line, and
+            # that is not a detail: the toast is a fixed width, and a single
+            # long line is cut off at the edge of the screen. Measured here:
+            # "J4RV15: freio ACIONADO - as maos do assistente sairam do
+            # computador" lost its last words, and the same words in two
+            # lines fit whole.
+            result = subprocess.run(
+                ["hyprctl", "notify", icons.get(kind, "1"), "4000",
+                 colors.get(kind, "0x89b4fa"), f"{title}\n{body}"],
+                capture_output=True, text=True, timeout=5)
+            answer = (result.stdout or "").strip().lower()
+            if not answer.startswith(("invalid", "error", "usage")):
+                return
+            print(f"j4rv15: the compositor refused the notice ({answer})")
+        except Exception:
+            pass
+    if shutil.which("omarchy-notification-send"):
+        try:
+            subprocess.run(["omarchy-notification-send", "--app-name", "J4RV15",
+                            title, body],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            timeout=5)
             return
@@ -289,8 +304,9 @@ def freio(what: str) -> int:
         print("         para devolver o computador: fale 'resume' com o "
               "assistente (ele confirma na tela), ou rode: "
               "j4rv15 --freio desligar")
-        _notify("J4RV15 - freio de emergencia",
-                "As maos do assistente sairam do computador.", "warning")
+        _notify("J4RV15: freio ACIONADO",
+                "As maos do assistente sairam do computador.\n"
+                "Para devolver: diga 'resume'", "warning")
         return 0
 
     if action in ("desligar", "off", "soltar", "resume"):
@@ -298,8 +314,8 @@ def freio(what: str) -> int:
         if released:
             print("j4rv15: freio DESLIGADO - o assistente pode usar o "
                   "computador de novo")
-            _notify("J4RV15 - freio de emergencia",
-                    "O assistente pode usar o computador de novo.", "ok")
+            _notify("J4RV15: freio DESLIGADO",
+                    "O assistente pode usar o computador de novo", "ok")
         else:
             print("j4rv15: o freio nao estava acionado")
         return 0
