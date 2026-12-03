@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from actions import open_app  # noqa: E402
-from core import appidentity  # noqa: E402
+from core import appidentity, installed_apps  # noqa: E402
 
 PASS = FAIL = 0
 
@@ -120,6 +120,97 @@ check("a nonsense pid does not raise", appidentity.opened_by_us("not a pid") is 
 source = Path(open_app.__file__).read_text(encoding="utf-8")
 check("the launcher notes the process it started", "_remember(proc)" in source)
 check("and says why", "belongs to" in source or "the assistant" in source)
+
+# ── A TERMINAL IS NOT REUSED — IT IS OPENED FRESH ───────────────────────────
+# A terminal is a window onto a shell. The one that is open may be running an
+# editor, an ssh session, a build — and whatever is typed into it goes into
+# THAT program's standard input. So the assistant may not type into the
+# terminal the person already has.
+#
+# Measured on this desktop: "open the terminal" brought the terminal that was
+# already running THIS session, and the command meant for the shell was typed
+# into the chat instead. The command was not wrong; the window was.
+#
+# Everything else keeps the rule it always had: an application that is already
+# running is brought to the front, and a SECOND copy is not started.
+from core.installed_apps import App as _App
+
+FAKE_TERMINAL = _App(name="Foot", launch="foot", kind="desktop",
+                      ids=["foot"], path="/x/foot.desktop",
+                      categories=["system", "terminalemulator"])
+FAKE_EDITOR = _App(name="Mousepad", launch="mousepad", kind="desktop",
+                    ids=["mousepad"], path="/x/mousepad.desktop",
+                    categories=["system", "texteditor"])
+
+
+def _run_open_app(target: _App, launcher_name: str):
+    """open_app with every side effect faked. -> (launched, focused, result)
+
+    Two different processes are faked, because the question is WHICH one was
+    focused: the one that was already running (the user's) or the one that
+    was just started (the assistant's own).
+    """
+    launched: list[str] = []
+    focused: list[str] = []
+    real = {
+        "find": open_app.installed_apps.find,
+        "terminal": open_app.installed_apps.terminal,
+        "launcher_name": open_app.appidentity.launcher_name,
+        "running": open_app.appidentity.running,
+        "focus": open_app.appidentity.focus,
+        "snapshot": open_app.appidentity.snapshot,
+        "wait_for_launch": open_app.appidentity.wait_for_launch,
+        "launchers": open_app._LAUNCHERS,
+        "front_is": open_app._front_is,
+    }
+    existing = open_app.appidentity.Match(pid=4242, name=target.name, score=100,
+                                          is_self=False)
+    appeared = open_app.appidentity.Match(pid=5555, name=target.name, score=100,
+                                           is_self=False)
+    try:
+        open_app.installed_apps.find = lambda q: target
+        # The system's terminal is the system's terminal, whatever is being
+        # opened — it is what "terminal" means on this machine.
+        open_app.installed_apps.terminal = lambda: FAKE_TERMINAL
+        open_app.appidentity.launcher_name = lambda s: launcher_name
+        open_app.appidentity.running = lambda s, include_self=False: [existing]
+        open_app.appidentity.focus = lambda m: (focused.append(m.pid), True)[1]
+        open_app.appidentity.snapshot = lambda: set()
+        open_app.appidentity.wait_for_launch = lambda s, b, timeout=12.0: appeared
+        open_app._LAUNCHERS = {open_app._SYSTEM: lambda n: (launched.append(n), True)[1]}
+        open_app._front_is = lambda pid: True
+        result = open_app.open_app({"app_name": target.name})
+    finally:
+        open_app.installed_apps.find = real["find"]
+        open_app.installed_apps.terminal = real["terminal"]
+        open_app.appidentity.launcher_name = real["launcher_name"]
+        open_app.appidentity.running = real["running"]
+        open_app.appidentity.focus = real["focus"]
+        open_app.appidentity.snapshot = real["snapshot"]
+        open_app.appidentity.wait_for_launch = real["wait_for_launch"]
+        open_app._LAUNCHERS = real["launchers"]
+        open_app._front_is = real["front_is"]
+    return launched, focused, result
+
+
+launched, focused, result = _run_open_app(FAKE_TERMINAL, "foot")
+check("a terminal that is already open is NOT reused",
+      4242 not in focused, f"it focused the running one {focused}")
+check("a NEW terminal is started instead", bool(launched), f"launched {launched}")
+check("and the answer says it is not the one that was already running",
+      "already_running=false" in result, result[:200])
+
+launched, focused, result = _run_open_app(FAKE_EDITOR, "mousepad")
+check("an ordinary application that is already open IS brought to the front",
+      4242 in focused, f"focused {focused}")
+check("and no second copy is started", not launched, f"launched {launched}")
+check("and the answer says it was already running",
+      "already_running=true" in result, result[:200])
+
+# ── AND THE QUESTION "IS THIS A TERMINAL" HAS AN ANSWER ──────────────────────
+check("a terminal is a terminal", installed_apps.is_terminal(FAKE_TERMINAL))
+check("a text editor is not", not installed_apps.is_terminal(FAKE_EDITOR))
+check("and nothing at all is not", not installed_apps.is_terminal(None))
 
 print(f"{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

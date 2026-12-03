@@ -530,6 +530,31 @@ def terminal_program() -> str:
     return _exec_program(app) if app is not None else ""
 
 
+def is_terminal(app: Optional[App]) -> bool:
+    """Is this program a terminal emulator?
+
+    WHY THE CATEGORY
+        The desktop's own answer to "what is this program for". A terminal
+        says TerminalEmulator, and saying so is a fact about the program; a
+        list of names (xterm, konsole, gnome-terminal, foot...) is a guess
+        about what a machine might have.
+
+    WHY ANYBODY ASKS
+        A terminal is NOT a single-instance application. Everything else the
+        assistant opens may be brought to the front if it is already running,
+        because there is only one of it and the person means that one. A
+        terminal is a window onto a shell: the one that is open may be
+        running an editor, a ssh session, a build — and whatever is typed
+        into it goes into THAT program's standard input.
+
+        So a terminal the assistant opens has to be one of its own, and this
+        is the question that decides it.
+    """
+    if app is None:
+        return False
+    return TERMINAL_CATEGORY in (app.categories or [])
+
+
 def launch(app: App) -> bool:
     """Start it the way the system starts it from its own menu. No shell."""
 

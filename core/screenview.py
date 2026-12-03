@@ -2228,6 +2228,40 @@ def foreground_pid() -> int:
         return 0
 
 
+def active_window_pid() -> int:
+    """The pid of the window in front — INCLUDING the assistant's own windows.
+
+    WHY THIS IS NOT `front_windows()`
+        `front_windows()` answers "what was the PERSON looking at", so it
+        leaves out the assistant's own windows and the desktop shell. That is
+        right for that question and wrong for this one: the window the
+        assistant has just opened — a terminal of its own, say — IS one of its
+        own windows, and it is exactly the window whose identity has to be
+        checked when the assistant asks "is the one I opened the one in
+        front?".
+
+    THE WAYLAND PATH FIRST
+        On a Wayland session the compositor is the only authority on which
+        window is in front. `_x11_active_pid()` looks at XWayland, which knows
+        nothing about a native Wayland window — the same trap the rest of
+        this project already documents for xdotool and wmctrl.
+    """
+    try:
+        if _OS == "linux":
+            from core import wayland
+            if wayland.active():
+                win = wayland.active_window()
+                pid = int(win.get("pid") or 0)
+                if pid:
+                    return pid
+            pid = _x11_active_pid()
+            if pid:
+                return pid
+        return int(_foreground()[2] or 0)
+    except Exception:
+        return 0
+
+
 _user32_handle: Any = None
 
 

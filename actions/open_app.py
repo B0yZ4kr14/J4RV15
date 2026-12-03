@@ -384,6 +384,99 @@ def _launch_and_verify(player, spoken: str, launcher_name: str,
                      f"language: opening {spoken} failed - {exc}")
 
 
+def _front_is(pid: int) -> bool:
+    """Is the window of this process the one in front?
+
+    THE ASSISTANT'S OWN WINDOWS COUNT
+        `screenview.front_windows()` leaves them out — it answers "what was
+        the PERSON looking at". The terminal the assistant has just opened is
+        one of its own windows, and it is exactly the window whose identity
+        has to be checked here.
+    """
+    if not pid:
+        return False
+    try:
+        from core import screenview
+        front = screenview.active_window_pid()
+    except Exception:
+        return False
+    if not front:
+        return False
+    if front == pid:
+        return True
+    # The window may belong to a CHILD of the process that was started.
+    try:
+        import psutil
+        for child in psutil.Process(pid).children(recursive=True):
+            if child.pid == front:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _open_a_terminal(player, spoken: str, launcher_name: str,
+                     before: set[int]) -> str:
+    """Open a terminal of the assistant's own, and make sure it is in front.
+
+    WHY NOT THE BACKGROUND LAUNCHER
+        The assistant types into whatever is in front, so the terminal has to
+        be in front BEFORE this call returns. The background launcher
+        announces the app and moves on — right for an application the person
+        is going to look at, wrong for a shell the assistant is about to type
+        a command into.
+
+    THE TERMINAL IS NEW
+        The one that was already open may be running an editor, an ssh
+        session, a build. Starting a new one means the shell the assistant
+        types into is empty, and everything in the old one is untouched.
+    """
+    try:
+        launcher = _LAUNCHERS[_SYSTEM]
+        requested = launcher(launcher_name)
+        if not requested and launcher_name.lower() != spoken.lower():
+            requested = launcher(spoken)
+    except Exception as exc:
+        print(f"[open_app] the terminal could not be started: {exc!r}")
+        return outcome.failed("open_app",
+                              f"the terminal could not be started: {exc}",
+                              app=spoken)
+
+    appeared = appidentity.wait_for_launch(spoken, before, timeout=_LAUNCH_TIMEOUT)
+    if appeared is None:
+        trouble = (f"a terminal was asked to start but no new one appeared "
+                   f"within {int(_LAUNCH_TIMEOUT)} seconds, so it is NOT "
+                   f"confirmed open")
+        _log(player, f"{get_assistant_name()}: {trouble}")
+        return outcome.failed("open_app", trouble, app=spoken)
+
+    # Raise it — and CHECK, because a request that was accepted is not a
+    # window that came forward.
+    focused = False
+    for _attempt in range(2):
+        try:
+            appidentity.focus(appeared)
+        except Exception:
+            pass
+        time.sleep(0.4)
+        focused = _front_is(appeared.pid)
+        if focused:
+            break
+
+    if not focused:
+        # A command typed into the wrong window is worse than no terminal at
+        # all, so this is said plainly instead of being announced as done.
+        trouble = ("a terminal was opened but it did not come to the front, so "
+                   "a command typed now would land in the wrong window")
+        _log(player, f"{get_assistant_name()}: {trouble}")
+        return outcome.failed("open_app", trouble, app=spoken,
+                              matched=appeared.label)
+
+    _log(player, f"{get_assistant_name()}: {appeared.label} is open and in front.")
+    return outcome.done("open_app", app=spoken, matched=appeared.label,
+                        already_running=False, focused=True, verified=True)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 #  Entry point
 # ─────────────────────────────────────────────────────────────────────────────
@@ -420,7 +513,42 @@ def open_app(parameters=None, response=None, player=None,
             print(f"[open_app] {spoken!r} means {meant.name!r} on this system")
             spoken = meant.name
     listed = installed_apps.find(spoken)
-    if listed is not None and _SYSTEM == "Windows":
+
+    # THE PROGRAM THE SPOKEN NAME RESOLVES TO
+    #     "terminal" is not a program anybody installed — it is a MEANING,
+    #     and the system answers it with the terminal it has. This is the
+    #     resolution: it is what tells the launcher what to start, and it is
+    #     also what tells this code whether the target is a terminal at all.
+    launcher_name = appidentity.launcher_name(spoken)
+
+    # A TERMINAL IS NEVER THE ONE THAT IS ALREADY OPEN
+    #
+    #     Everything else the assistant opens may be brought to the front when
+    #     it is already running: there is only one of it, and the person means
+    #     that one. A terminal is a window onto a shell, and the one that is
+    #     open may be running an editor, an ssh session, a build — whatever is
+    #     typed into it goes into THAT program's standard input.
+    #
+    #     Measured on this desktop: "open the terminal" brought the terminal
+    #     that was already running THIS session, and the command meant for the
+    #     shell was typed into the chat instead of into a shell. The command
+    #     was not wrong; the window was.
+    #
+    #     So a terminal is launched, always, and the one that is launched is
+    #     the assistant's own — an empty shell, with nobody's work in it.
+    #
+    #     BOTH WAYS OF ASKING ARE COVERED: the name of an installed terminal
+    #     ("Foot") is found in the system's own list, and the MEANING
+    #     ("terminal") resolves to the same program through the launcher
+    #     name. Asking only one of the two is how this was still reused.
+    term = installed_apps.terminal()
+    want_terminal = (
+        installed_apps.is_terminal(listed)
+        or (term is not None and launcher_name
+            and term.launch.lower() == launcher_name.lower())
+    )
+
+    if listed is not None and _SYSTEM == "Windows" and not want_terminal:
         # Its window on the taskbar, minimised or behind others, by the name
         # the system shows for it: a store app's window belongs to the frame
         # host, not to its own process, so raising the process missed a
@@ -444,6 +572,14 @@ def open_app(parameters=None, response=None, player=None,
         variants = appidentity.spelling_variants(spoken)
         existing = [m for m in existing
                     if any(appidentity._score(q, m.name, []) > 0 for q in variants)]
+    if existing and want_terminal:
+        # Not a bug, a decision: the terminal that is open is not the terminal
+        # the assistant may type into. It is dropped here so that the
+        # launcher below starts a fresh one.
+        print(f"[open_app] {spoken!r} is a terminal and one is already open — "
+              f"a NEW one is started, because the open one may be running "
+              f"something of the user's")
+        existing = []
     if existing:
         best = existing[0]
         # ALREADY RUNNING IS NOT ALREADY DONE.
@@ -483,7 +619,6 @@ def open_app(parameters=None, response=None, player=None,
               f"raised — launching it instead, which is what brings back an "
               f"app that is only in the tray.")
 
-    launcher_name = appidentity.launcher_name(spoken)
     if not _startable(launcher_name) and not _startable(spoken):
         # Said now, not twelve seconds later: the caller (a person, or the
         # screen agent deciding its next step) can choose a listed program
@@ -501,6 +636,18 @@ def open_app(parameters=None, response=None, player=None,
             app=spoken)
     before = appidentity.snapshot()
     _log(player, f"{get_assistant_name()}: Opening {spoken}…")
+
+    if want_terminal:
+        # A terminal is waited for, not announced and forgotten.
+        #
+        #     The next thing the assistant does with a terminal is TYPE into
+        #     it, and typing goes to the window that is in front. So the
+        #     terminal has to be up AND in front before this call returns —
+        #     otherwise the command the user asked for is typed into whatever
+        #     happened to be in front, which is how a shell command ended up
+        #     in the chat window.
+        return _then_screen_agent(
+            _open_a_terminal(player, spoken, launcher_name, before))
 
     threading.Thread(
         target=_launch_and_verify,
