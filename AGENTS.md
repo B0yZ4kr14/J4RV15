@@ -794,13 +794,13 @@ new upstream version is renamed the same way instead of by hand. See
   `No module named pip`.
 - The baseline measured on 2026-12-03, after the brakes arrived and after
   the environment was rebuilt from scratch:
-  **1337 checks, 1337 passing** —
+  **1340 checks, 1340 passing** —
   54 (mark60) + 51 (mark59) + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
   + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 43 (guard)
   + 29 (computer_control) + 17 (open_app) + 9 (file_processor) + 13 (audio_output)
-  + 46 (j4rv15) + 9 (validate_wayland) + 125 (providers) + 52 (audio_devices).
+  + 46 (j4rv15) + 9 (validate_wayland) + 125 (providers) + 55 (audio_devices).
   The `j4rv15` suite grew from 31 to 46 — the emergency stop and its command
   came with the brakes. The `file_processor` and `validate_wayland` suites came
   with the two bugs the December audit found, and the `open_app` suite grew
@@ -808,9 +808,10 @@ new upstream version is renamed the same way instead of by hand. See
   The audio_devices suite was
   already there and was
   simply not counted; it
-  grew by eight checks when the JACK rule arrived and by eighteen more when
+  grew by eight checks when the JACK rule arrived and by twenty-one more when
   the sound server's rules arrived — the route through the server, the null
-  sink, and the card the server owns. The `audio_output` suite came with the
+  sink, the card the server owns, and the playback tap that is not a
+  microphone. The `audio_output` suite came with the
   action that says where the voice goes and brings the sound back. The atspi
   suite counts
   31 or 36 depending on what is on the screen: its live part asks the
@@ -832,6 +833,24 @@ new upstream version is renamed the same way instead of by hand. See
 - `python tools/validate_accessibility.py` is the other one: it proves the
   assistant can act on a CONTROL BY NAME rather than on a coordinate. On
   this machine it reports **20 ok, 0 failed**.
+- **A tap on the playback is not a microphone.** PipeWire publishes every
+  stream's node and every sink's node as a JACK source, so one of them can be
+  opened as a microphone — and what comes out is the music, not the room.
+  Measured here: `"PipeWire ALSA [BestCine]/ALSA Playback [BestCine]"`
+  measured 32767 (the music, at full scale) and `"Kuba Disco-78"` — the
+  Bluetooth speaker's own sink node — measured the same, while the real
+  microphone measured 10932. So `core/audio_devices.py:_is_a_playback_tap()`
+  refuses them: a JACK device that names a playback, and a JACK device that
+  carries the node id of a node the server does not publish as an input. The
+  ids come from `pw-dump` (the whole graph in one JSON, about 20 ms), because
+  `pactl` does not carry them.
+- The **choice** of microphone is deliberately sensitive to the room, and the
+  test says so instead of pretending otherwise: `_best_available()` picks
+  another microphone when the default is deaf and another one hears, and
+  gives the default back when the music starts and the default hears the
+  music. A check that demanded the same choice twice used to fail about one
+  time in three here — on the original code too — and it now asserts what is
+  true instead: the microphone that is chosen opens, and it is not a tap.
 - `python tools/validate_audio_output.py` proves the other half of the voice:
   the sound comes out. It writes a tone through the very device the project
   opens and measures it on the monitor of the sound server's sink. On this
