@@ -322,5 +322,124 @@ except Exception as exc:
     skip("the microphone that is chosen does not change with the room noise",
          repr(exc))
 
+# ── THE JACK BACKEND CANNOT CARRY THIS APP'S AUDIO ─────────────────────────
+#
+# PortAudio's JACK blocking write copies eight bytes per frame whatever the
+# stream asked for, and this app writes int16 mono — two bytes per frame. The
+# backend reads four bytes past the end of every buffer it is given, and the
+# process dies inside the audio path. Measured on the real device: SIGSEGV or
+# SIGABRT, every time.
+#
+# So a JACK output is refused, and these hold that in place:
+#
+#   * the probe ANSWERS instead of dying;
+#   * the picker does not offer it;
+#   * resolve() never hands it back;
+#   * the assistant asks before it opens the speakers, and before it plays
+#     the greeting.
+#
+# The microphone is NOT refused: it is opened with a callback, and the
+# callback path converts the format properly (measured).
+def _jack_outputs():
+    """(index, name) of every JACK output on this machine."""
+    try:
+        import sounddevice as sd
+        apis = [str(a.get("name") or "") for a in sd.query_hostapis()]
+        found = []
+        for i, d in enumerate(sd.query_devices()):
+            api = apis[int(d.get("hostapi", -1))]
+            if d.get("max_output_channels", 0) and audio_devices._is_jack_api(api):
+                found.append((i, (d.get("name") or "").strip()))
+        return found
+    except Exception:
+        return []
+
+
+jacks = _jack_outputs()
+listed = audio_devices._query().get("output") or []
+
+if not jacks:
+    skip("the probe refuses a JACK output instead of dying",
+         "no JACK output device on this machine")
+    skip("a JACK output is not offered", "no JACK output device on this machine")
+    skip("resolve() never hands back a JACK output",
+         "no JACK output device on this machine")
+else:
+    jack_idx, jack_name = jacks[0]
+
+    report = audio_devices._probe_child(jack_idx, "output", 48000, 0.6)
+    check("the probe refuses a JACK output instead of dying",
+          report.get("crashed") is False and report.get("ok") is False
+          and "JACK" in str(report.get("error") or ""),
+          json.dumps(report, ensure_ascii=False))
+
+    jack_names = {n for _i, n in jacks}
+    check("a JACK output is not offered",
+          not any(n in jack_names for n in listed), str(listed))
+
+    got = audio_devices.resolve(jack_name, "output")
+    check("resolve() never hands back a JACK output", got != jack_idx, str(got))
+
+check("the assistant asks before it opens the speakers",
+      "is_jack_output" in main_source)
+check("and before it plays the greeting",
+      "is_jack_output" in welcome_source)
+check("and so does the tool that plays a tone",
+      "is_jack_output" in (ROOT / "tools" / "validate_microphone.py").read_text(
+          encoding="utf-8"))
+
+
+# ── THE CHILD IS TOLD WHICH DEVICE, NOT WHICH NUMBER ───────────────────────
+#
+# The device list is not the same in two processes. Measured on this machine:
+# one child saw 16 devices and the next saw 11, with the same hardware — the
+# sound server's plug devices come and go. An index handed down to a child
+# then names a different device, or none at all ("Error querying device 11"),
+# and the probe measures the wrong thing.
+#
+# So the child is told the name and the host API, and looks the device up in
+# its own list. A deliberately stale index must not stop it.
+check("the child is told which device, not which number",
+      "_find_device" in audio_devices._PROBE_SOURCE
+      and "_find_device" in audio_devices._RATE_CHECK_SOURCE)
+
+if not listed:
+    skip("the child finds the device by name, not by index",
+         "no output device that could be opened")
+else:
+    # A device the enumeration already proved opens, at the rate it opens at.
+    wanted = listed[0]
+    stale_idx = None
+    try:
+        import sounddevice as sd
+        for i, d in enumerate(sd.query_devices()):
+            if (d.get("name") or "").strip() == wanted:
+                stale_idx = i
+                break
+    except Exception:
+        stale_idx = None
+
+    if stale_idx is None:
+        skip("the child finds the device by name, not by index",
+             f"'{wanted}' is not in this process's list")
+    else:
+        rate = audio_devices.negotiate_rate(stale_idx, "output", 24000)
+        t_name, t_api = audio_devices._device_key(stale_idx)
+        stale = subprocess.run(
+            [sys.executable, "-c", audio_devices._PROBE_SOURCE,
+             "999", "output", str(int(rate)), "0.2", t_name, t_api],
+            capture_output=True, text=True, timeout=120)
+        said = [l for l in (stale.stdout or "").splitlines() if l.startswith("{")]
+        answered = False
+        if said:
+            try:
+                answered = bool(json.loads(said[-1]).get("ok"))
+            except ValueError:
+                answered = False
+        check("the child finds the device by name, not by index",
+              answered and stale.returncode >= 0,
+              ((stale.stdout or "") + (stale.stderr or "")).strip()[-160:])
+
+
 print(f"{PASS} passed, {FAIL} failed" + (f", {SKIP} skipped" if SKIP else ""))
 sys.exit(1 if FAIL else 0)

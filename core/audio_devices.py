@@ -189,6 +189,116 @@ _PREFERRED_APIS = {
     "Linux":   ("pulse", "pipewire", "jack", "alsa"),
 }
 
+
+# ── The JACK backend cannot carry this app's audio ──────────────────────────
+#
+# WHY
+#     PortAudio's JACK host API has a blocking-write path that does not honour
+#     the format the client asked for. In src/hostapi/jack/pa_jack.c:
+#
+#         stream->samplesPerFrame = 2;
+#         stream->bytesPerFrame = sizeof(float) * stream->samplesPerFrame;
+#
+#     Eight bytes per frame, whatever was requested — and the FIFO it copies
+#     into is a BYTE FIFO, so the length of the copy comes from that number
+#     and not from the client's. This app writes int16 mono: two bytes per
+#     frame. The backend reads eight. Four times the buffer.
+#
+# MEASURED, on this machine, against the real device
+#     blocking write, int16 mono     -> SIGSEGV (11) or SIGABRT (6), every time
+#     blocking write, float32 stereo -> survives, and consumes in real time
+#     callback, int16 mono           -> survives
+#     open and close, never writing  -> survives
+#
+#     The same overrun happens on the other side of the same call: the JACK
+#     process callback copies eight bytes per frame into the client's buffer,
+#     which is two bytes per frame wide. So the heap is corrupted as soon as
+#     the stream runs — whether or not anything is ever written to it.
+#
+# WHY THE APP REFUSES A JACK OUTPUT INSTEAD OF ADAPTING TO IT
+#     Adapting is possible — float32 stereo is the one shape the backend
+#     handles correctly — but it would mean a second audio format in the
+#     playback path, the greeting and the test tone, for a device that is the
+#     SAME physical card this machine already reaches through ALSA and
+#     PipeWire. The refusal is one rule, in one place, and every path that
+#     could open a JACK output goes through it.
+#
+#     It is NOT the sound server's fault and not a JACK limitation: the audio
+#     itself is fine on JACK. It is this PortAudio backend's blocking-write
+#     path, and the app's audio does not fit it.
+#
+#     Nothing about the microphone is affected: the input path is a callback,
+#     and the callback path converts the format properly (measured above).
+#
+# WHAT IS REFUSED
+#     An OUTPUT device on the JACK host API. The microphone stays available:
+#     it is opened with a callback, which the backend handles.
+
+
+def _host_api_name(dev, apis) -> str:
+    """The host API a device belongs to: "ALSA", "JACK Audio Connection Kit".
+
+    `apis` is the list of host API NAMES, in the order the host lists them —
+    the same list the device's own "hostapi" index points into.
+    """
+    try:
+        api = int(dev.get("hostapi", -1))
+        if 0 <= api < len(apis):
+            return str(apis[api] or "")
+    except Exception:
+        pass
+    return ""
+
+
+def _is_jack_api(name: str) -> bool:
+    """Is this the JACK host API? PortAudio calls it "JACK Audio Connection Kit"."""
+    return (name or "").strip().lower().startswith("jack")
+
+
+def is_jack_output(idx: int | None) -> bool:
+    """Is this output device on the JACK host API? None means the system default.
+
+    The one question every path that opens a speaker asks before it opens one.
+    A JACK output is refused rather than opened: PortAudio's JACK blocking
+    write reads four bytes past the end of every buffer this app writes (see
+    the note above), and a process that dies inside the audio path takes the
+    assistant with it.
+    """
+    try:
+        import sounddevice as sd
+        if idx is None:
+            idx = int(sd.query_devices(kind="output").get("index") or 0)
+        dev = sd.query_devices(idx)
+        apis = [str(a.get("name") or "") for a in sd.query_hostapis()]
+        return _is_jack_api(_host_api_name(dev, apis))
+    except Exception:
+        return False
+
+
+def _device_key(idx: int) -> tuple[str, str]:
+    """(name, host API name) of a device — the pair that identifies it in
+    ANOTHER process.
+
+    WHY THE PAIR, AND NOT THE INDEX
+        The device list is not the same in two processes. Measured on this
+        machine: one child saw 16 devices and the next saw 11, with the same
+        hardware — the sound server's plug devices come and go. An index
+        handed down to a child then names a different device, or none at all
+        ("Error querying device 11"), and the probe measures the wrong thing.
+
+        The name and the host API are the same in both processes; the index
+        is not. So the child is told WHICH device, and looks it up in its own
+        list.
+    """
+    try:
+        import sounddevice as sd
+        dev = sd.query_devices(idx)
+        apis = [str(a.get("name") or "") for a in sd.query_hostapis()]
+        return ((dev.get("name") or "").strip(), _host_api_name(dev, apis))
+    except Exception:
+        return ("", "")
+
+
 # ── "It opens" is not "it works" ─────────────────────────────────────────────
 #
 # Opening a stream successfully proves nothing. Measured, writing 2.0 s of audio:
@@ -237,13 +347,80 @@ _probe_results: dict = {}
 #
 #     So the question is asked in a child, where the answer arrives as JSON
 #     and PortAudio's complaints go into a pipe nobody reads.
+# ── The children are told WHICH device, not which number ────────────────────
+#
+# WHY
+#     The device list is not the same in two processes. Measured on this
+#     machine: one child saw 16 devices and the next saw 11, with the same
+#     hardware — the sound server's plug devices come and go. An index handed
+#     down to a child then names a different device, or none at all
+#     ("Error querying device 11"), and the probe measures the wrong thing.
+#
+#     The NAME and the HOST API are the same in both processes; the index is
+#     not. So the child is told which device, and looks it up in its own list.
+#
+#     Both keys are needed: the same name appears under more than one host API
+#     on Windows (the same microphone under MME, DirectSound, WASAPI and
+#     WDM-KS), and the name alone would not say which one was meant.
+_CHILD_DEVICE = '''
+def _find_device(index, wanted_name, wanted_api):
+    """This device, in THIS process's list. -1 when it is not here at all."""
+    if wanted_name:
+        try:
+            apis = [str(a.get("name") or "") for a in sd.query_hostapis()]
+            for i, d in enumerate(sd.query_devices()):
+                if (d.get("name") or "").strip() != wanted_name:
+                    continue
+                if wanted_api and apis[int(d.get("hostapi", -1))] != wanted_api:
+                    continue
+                return i
+        except Exception:
+            pass
+        return -1
+    return index
+
+
+def _on_jack(device_index):
+    """Is this device on the JACK host API?
+
+    A JACK OUTPUT is never opened. PortAudio's JACK blocking write copies
+    eight bytes per frame whatever the stream asked for, and this project
+    writes int16 mono — two bytes per frame. Measured on the real device:
+    SIGSEGV or SIGABRT, every time.
+
+    The microphone is not refused: it is opened with a callback, and the
+    callback path converts the format properly.
+    """
+    try:
+        apis = [str(a.get("name") or "") for a in sd.query_hostapis()]
+        dev = sd.query_devices(device_index)
+        api = int(dev.get("hostapi", -1))
+        if 0 <= api < len(apis):
+            return apis[api].strip().lower().startswith("jack")
+    except Exception:
+        pass
+    return False
+'''
+
 _RATE_CHECK_SOURCE = '''
 import json, sys
 import sounddevice as sd
 
 idx, kind, rate = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+name = sys.argv[4] if len(sys.argv) > 4 else ""
+api = sys.argv[5] if len(sys.argv) > 5 else ""
+''' + _CHILD_DEVICE + '''
+
 try:
-    if kind == "input":
+    idx = _find_device(idx, name, api)
+    if idx < 0:
+        print(json.dumps({"ok": False, "error": "the device is not in this list"}))
+    elif kind == "output" and _on_jack(idx):
+        # The rate a JACK device runs at is the one it reports, and that is
+        # also the only rate JACK has — so refusing the question costs
+        # nothing.
+        print(json.dumps({"ok": False, "error": "the JACK backend cannot carry this app's audio"}))
+    elif kind == "input":
         st = sd.InputStream(samplerate=rate, channels=1, dtype="int16",
                             blocksize=1024, device=idx)
     else:
@@ -279,9 +456,11 @@ import sounddevice as sd
 
 idx, kind, rate = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
 secs = float(sys.argv[4])
+name = sys.argv[5] if len(sys.argv) > 5 else ""
+api = sys.argv[6] if len(sys.argv) > 6 else ""
 frames = [0]
 peak = [0]
-
+''' + _CHILD_DEVICE + '''
 
 def _cb(indata, n, *_a):
     frames[0] += n
@@ -291,7 +470,14 @@ def _cb(indata, n, *_a):
 
 
 try:
-    if kind == "input":
+    idx = _find_device(idx, name, api)
+    if idx < 0:
+        print(json.dumps({"ok": False, "frames": 0, "peak": 0, "elapsed": 0.0,
+                          "error": "the device is not in this list"}))
+    elif kind == "output" and _on_jack(idx):
+        print(json.dumps({"ok": False, "frames": 0, "peak": 0, "elapsed": 0.0,
+                          "error": "the JACK backend cannot carry this app's audio"}))
+    elif kind == "input":
         st = sd.InputStream(samplerate=rate, channels=1, dtype="int16",
                             blocksize=1024, device=idx, callback=_cb)
         st.start()
@@ -323,10 +509,13 @@ def _probe_child(idx: int, kind: str, rate: int, secs: float) -> dict:
     import json as _json
     import subprocess as _subprocess
     import sys as _sys
+    # The child is told WHICH device, because an index means different things
+    # in two processes (see _CHILD_DEVICE).
+    name, api = _device_key(idx)
     try:
         result = _subprocess.run(
             [_sys.executable, "-c", _PROBE_SOURCE, str(int(idx)), str(kind),
-             str(int(rate)), str(float(secs))],
+             str(int(rate)), str(float(secs)), name, api],
             capture_output=True, text=True, timeout=30)
     except Exception as e:
         return {"ok": False, "frames": 0, "elapsed": 0.0,
@@ -451,10 +640,13 @@ def _rate_check_child(idx: int, kind: str, rate: int) -> bool:
     import json as _json
     import subprocess as _subprocess
     import sys as _sys
+    # The child is told WHICH device, because an index means different things
+    # in two processes (see _CHILD_DEVICE).
+    name, api = _device_key(idx)
     try:
         result = _subprocess.run(
             [_sys.executable, "-c", _RATE_CHECK_SOURCE, str(int(idx)),
-             str(kind), str(int(rate))],
+             str(kind), str(int(rate)), name, api],
             capture_output=True, text=True, timeout=20)
     except Exception:
         return False
@@ -633,6 +825,13 @@ def _query() -> dict[str, list[str]]:
                 if not name or _is_pseudo(name) or name in seen:
                     continue
                 if dev.get(chan, 0) <= 0:
+                    continue
+                # A JACK output cannot carry this app's audio: PortAudio's JACK
+                # blocking write reads four bytes past the end of every buffer
+                # it is given (measured — see the note on the JACK backend).
+                # Refused here, so such a device is neither listed nor probed.
+                # The microphone is not affected: it is opened with a callback.
+                if kind == "output" and _is_jack_api(_host_api_name(dev, apis)):
                     continue
                 if api_filter is not None:
                     api = apis[dev["hostapi"]].lower() if dev.get("hostapi", -1) < len(apis) else ""
@@ -985,9 +1184,24 @@ def resolve(name: str, kind: str):
         want_in  = (kind == "input")
         chan_key = "max_input_channels" if want_in else "max_output_channels"
 
+        # The JACK outputs, by name. A saved choice that points at one cannot
+        # be honoured — PortAudio's JACK blocking write reads past the end of
+        # every buffer (measured) — and the user deserves to be told WHY
+        # rather than being told the device "is not available".
+        jack_outputs = set()
+        if not want_in:
+            for dev in devices:
+                if dev.get(chan_key, 0) > 0 and _is_jack_api(_host_api_name(dev, apis)):
+                    jack_outputs.add((dev.get("name") or "").strip())
+        if wanted in jack_outputs:
+            print(f"[Audio] Saved output device '{wanted}' is on JACK — "
+                  f"PortAudio's JACK backend cannot carry this app's audio")
+
         def _candidates(api_filter):
             for idx, dev in enumerate(devices):
                 if dev.get(chan_key, 0) <= 0:
+                    continue
+                if not want_in and _is_jack_api(_host_api_name(dev, apis)):
                     continue
                 if api_filter is not None:
                     api = apis[dev["hostapi"]].lower() if dev.get("hostapi", -1) < len(apis) else ""
@@ -1147,6 +1361,12 @@ def play_tone(name: str, seconds: float = 0.6) -> dict:
     sound for them to answer about.
     """
     idx = resolve(name, "output")
+    if is_jack_output(idx):
+        # sd.play() writes through the same blocking write as everything else,
+        # so the rule is the rule here too: a JACK output is not opened.
+        return {"ok": False,
+                "verdict": "This output is on JACK, and PortAudio's JACK backend "
+                           "cannot carry this app's audio."}
     try:
         import numpy as np
         import sounddevice as sd

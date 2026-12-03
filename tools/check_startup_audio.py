@@ -45,6 +45,11 @@ def open_mic():
 
 def open_speakers():
     dev = audio_devices.resolve(get_output_device(), "output")
+    # The assistant refuses a JACK output, and this tool walks the assistant's
+    # startup path — so it refuses it too, and says why.
+    if audio_devices.is_jack_output(dev):
+        print("speaker device: refused (JACK cannot carry this app's audio)")
+        return
     rate = audio_devices.negotiate_rate(
         dev if dev is not None
         else int(sd.query_devices(kind="output").get("index") or 0),

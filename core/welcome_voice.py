@@ -135,6 +135,13 @@ def play(pcm: bytes) -> bool:
         import sounddevice as sd
         from core import audio_devices
         device = _device["index"] if _device["ready"] else None
+        # A JACK output cannot carry this app's audio: sd.play() is a blocking
+        # write, and PortAudio's JACK blocking write reads past the end of
+        # every buffer it is given (core/audio_devices has the measurement).
+        # The greeting is not worth a crash — the caller says it instead.
+        if audio_devices.is_jack_output(device):
+            print("[Welcome] the speakers are on JACK — not playing the greeting")
+            return False
         samples = np.frombuffer(pcm, dtype="<i2")
         # The greeting is 24 kHz and the speakers may not take that rate.
         # PortAudio prints the refusal in C, on stderr, and it is a normal

@@ -2941,6 +2941,20 @@ class JarvisLive:
         if _spk_dev is not None:
             print(f"[JARVIS] 🔊 Output device: {_spk_name}")
 
+        # A JACK output device cannot carry this app's audio: PortAudio's JACK
+        # blocking write reads four bytes past the end of every buffer it is
+        # given, and a process that dies inside the audio path takes the
+        # assistant with it (core/audio_devices has the measurement).
+        # resolve() already refuses one chosen by name; this catches the case
+        # where the SYSTEM DEFAULT is a JACK device, which is what a machine
+        # with no ALSA has.
+        if audio_devices.is_jack_output(_spk_dev):
+            print("[JARVIS] ⚠️  The output device is on JACK — PortAudio's JACK "
+                  "backend cannot carry this app's audio")
+            self.ui.write_log("SYS: The output device is on JACK and cannot carry "
+                              "JARVIS's audio — the speakers are off.")
+            return
+
         def _rate_for(dev):
             """The rate this speaker will really take.
 
@@ -2963,6 +2977,11 @@ class JarvisLive:
         _used_rate = {"rate": RECEIVE_SAMPLE_RATE}
 
         def _open_spk(dev, rate):
+            # The last line of defence for the same rule: a JACK output is
+            # never opened, whatever asked for it. PortAudio's JACK blocking
+            # write reads past the end of every buffer (core/audio_devices).
+            if audio_devices.is_jack_output(dev):
+                raise RuntimeError("the JACK backend cannot carry this app's audio")
             # PortAudio prints a refusal in C, on stderr, and the refusal is
             # the normal answer from a device that will not take the rate.
             # The exception it raises is what this code acts on; the noise is

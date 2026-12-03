@@ -426,6 +426,23 @@ by hand.
   (`core/audio_devices._probe_child`). Some drivers crash instead of
   failing, and a crash in the enumeration took the whole assistant down at
   startup.
+- **A JACK output device is refused.** PortAudio's JACK blocking write copies
+  eight bytes per frame whatever the stream asked for (`pa_jack.c`:
+  `bytesPerFrame = sizeof(float) * 2`), and the app writes int16 mono — two
+  bytes per frame. The backend reads four bytes past the end of every buffer
+  it is given. Measured on the real device here: SIGSEGV or SIGABRT, every
+  time. So `core/audio_devices.py:is_jack_output()` refuses one, and every
+  path that opens a speaker asks first: the probe, the picker, `resolve()`,
+  `main.py`'s playback, the greeting, the test tone. The MICROPHONE is not
+  refused — it is opened with a callback, and the callback path converts the
+  format properly.
+- **A child process is told WHICH device, not which number.** The device list
+  is not the same in two processes: measured here, one child saw 16 devices
+  and the next saw 11, with the same hardware, because the sound server's
+  plug devices come and go. An index handed down then names a different
+  device — or none at all ("Error querying device 11") — and the probe
+  measures the wrong thing. So the child receives the NAME and the host API,
+  and looks the device up in its own list.
 - The window's identity comes from **the name of the executable**, not from
   Qt. On Wayland the compositor shows a window under the application id the
   client declares, and Qt derives that id from the executable's file name
@@ -510,6 +527,8 @@ by hand.
   - `python core/_mark60_tests.py` — Mark LX features (imports `main.py`)
   - `python core/_mark59_tests.py` — presence and conversation memory
   - `python core/_aec_tests.py` — acoustic echo cancellation
+  - `python core/_audio_devices_tests.py` — which devices exist, and which
+    of them the app may open
   - `python -m core._clap_tests` — clap detection
   - `python core/_habits_tests.py` — habit learning
   - `python core/_voice_tests.py` — voiceprint matching
@@ -548,12 +567,14 @@ by hand.
   language detector that is never installed is a rung of the ladder that does
   not exist.
 - `setup.py` needs an interpreter that has pip — see "Setup commands" above.
-- The baseline measured on 2026-12-03: **1182 checks, 1182 passing** —
+- The baseline measured on 2026-12-03: **1216 checks, 1216 passing** —
   54 (mark60) + 51 (mark59) + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
   + 19 (app_process) + 27 (appidentity) + 31 (atspi) + 29 (computer_control)
-  + 8 (open_app) + 31 (jarvis_mark) + 125 (providers).
+  + 8 (open_app) + 31 (jarvis_mark) + 125 (providers) + 34 (audio_devices).
+  The audio_devices suite was already there and was simply not counted; it
+  grew by eight checks when the JACK rule arrived.
 - The suite used to carry one failure, and it was not "theirs": `core/_plugins_tests.py`
   failed "guarded and unguarded do not overlap", because
   `tools/extras_manifest.json` listed `shopping_list`, `spaced_repetition` and

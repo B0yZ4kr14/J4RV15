@@ -123,13 +123,21 @@ def _play_tone(seconds: float = TONE_SECONDS, frequency: float = TONE_HZ) -> boo
     import sounddevice as sd
     try:
         info = sd.query_devices(kind="output")
+        index = int(info.get("index") or 0)
+        # A JACK output cannot carry this app's audio: this tone is a blocking
+        # write, and PortAudio's JACK blocking write reads past the end of
+        # every buffer it is given (core/audio_devices has the measurement).
+        # A diagnostic that dies is worse than a diagnostic that says no.
+        if audio_devices.is_jack_output(index):
+            print("[Mic] the default output is on JACK — the tone was not played")
+            return False
         rate = int(float(info.get("default_samplerate") or 48000) or 48000)
         total = int(rate * seconds)
         wave = b"".join(
             struct.pack("<h", int(12000 * math.sin(2 * math.pi * frequency * n / rate)))
             for n in range(total))
         with sd.RawOutputStream(samplerate=rate, channels=1, dtype="int16",
-                                device=int(info.get("index") or 0)) as out:
+                                device=index) as out:
             out.write(wave)
         return True
     except Exception as exc:
