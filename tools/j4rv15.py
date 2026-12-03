@@ -5,6 +5,7 @@ tools/j4rv15.py — the "j4rv15" command.
     j4rv15 --stop      stop the assistant that is running
     j4rv15 --restart   stop it, then start it again
     j4rv15 --status    say whether it is running, and nothing else
+    j4rv15 --freio     the emergency brake: ligar, desligar, estado
 
 WHY A COMMAND AND NOT AN ALIAS
     An alias cannot take arguments: "alias j4rv15=..." can start the
@@ -211,6 +212,113 @@ def status(prefix: Path) -> int:
 
 
 # ---------------------------------------------------------------------------
+# the emergency brake
+# ---------------------------------------------------------------------------
+def _notify(title: str, body: str, kind: str = "warning") -> None:
+    """A notification on the desktop, when the session can show one.
+
+    Three ways, in the order that matches this desktop: the desktop's own
+    notifier first (Omarchy's shell draws its toasts), then the
+    compositor's OSD, then the plain notifier. None of them is required:
+    the brake works with no notification at all, and the message is on
+    stdout either way.
+    """
+    import shutil
+    import subprocess
+    if shutil.which("omarchy-notification-send"):
+        try:
+            subprocess.run(["omarchy-notification-send", "--app-name", "J4RV15",
+                            title, body],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=5)
+            return
+        except Exception:
+            pass
+    icons = {"warning": "0", "info": "1", "ok": "5"}
+    # The colour is the same format as in hyprland.lua, and it wants the
+    # 0x: "ff5f5f" is refused with "invalid arg 3" and the OSD never shows.
+    colors = {"warning": "0xff5f5f", "info": "0x89b4fa", "ok": "0xa6e3a1"}
+    if shutil.which("hyprctl"):
+        try:
+            # notify takes ONE message: the title and the body are joined.
+            subprocess.run(["hyprctl", "notify", icons.get(kind, "1"), "4000",
+                            colors.get(kind, "0x89b4fa"), f"{title}: {body}"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=5)
+            return
+        except Exception:
+            pass
+    if shutil.which("notify-send"):
+        try:
+            subprocess.run(["notify-send", title, body], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=5)
+        except Exception:
+            pass
+
+
+def freio(what: str) -> int:
+    """The emergency brake: put the assistant's hands off the computer, take
+    them back, or say where they stand.
+
+    WHY IT IS HERE AND NOT ONLY IN THE ASSISTANT
+        The brake is a FILE, and the point of a file is that anything can
+        create it: a hotkey bound to this command, a line in a script, a
+        person at a terminal. The assistant can also ask for it in words
+        (actions/emergency_stop.py) - and while it is engaged the assistant
+        still answers, it just does not touch the computer.
+
+    WHY THE HOTKEY ONLY ENGAGES IT
+        Putting the brake on is always safe. Taking it off hands the
+        computer back to something that was moving the mouse on its own a
+        moment ago, and that is the person's decision, not the assistant's.
+        So the key only engages. To release it: say "resume" to the
+        assistant - it asks on the screen before it does - or run this
+        command yourself.
+    """
+    from core import guard
+    action = str(what or "estado").strip().lower()
+
+    if action in ("ligar", "on", "parar", "stop"):
+        try:
+            guard.engage("o freio de emergencia foi acionado por comando")
+        except Exception as exc:
+            print(f"j4rv15: o freio nao pode ser acionado ({exc})", file=sys.stderr)
+            return 1
+        print(f"j4rv15: freio ACIONADO - as maos do assistente estao fora do "
+              f"computador ({guard.stop_file()})")
+        print("         para devolver o computador: fale 'resume' com o "
+              "assistente (ele confirma na tela), ou rode: "
+              "j4rv15 --freio desligar")
+        _notify("J4RV15 - freio de emergencia",
+                "As maos do assistente sairam do computador.", "warning")
+        return 0
+
+    if action in ("desligar", "off", "soltar", "resume"):
+        released = guard.release()
+        if released:
+            print("j4rv15: freio DESLIGADO - o assistente pode usar o "
+                  "computador de novo")
+            _notify("J4RV15 - freio de emergencia",
+                    "O assistente pode usar o computador de novo.", "ok")
+        else:
+            print("j4rv15: o freio nao estava acionado")
+        return 0
+
+    if action in ("estado", "status"):
+        info = guard.stop_status()
+        if info.get("stopped"):
+            print(f"j4rv15: freio ACIONADO desde {info.get('since') or '?'} "
+                  f"({info.get('reason') or 'sem motivo'})")
+        else:
+            print("j4rv15: freio desligado - o assistente pode usar o computador")
+        return 0
+
+    print(f"j4rv15: acao de freio desconhecida: {action!r} "
+          f"(ligar, desligar, estado)", file=sys.stderr)
+    return 2
+
+
+# ---------------------------------------------------------------------------
 # the command line
 # ---------------------------------------------------------------------------
 def build_parser() -> argparse.ArgumentParser:
@@ -227,6 +335,10 @@ def build_parser() -> argparse.ArgumentParser:
                        help="stop the assistant and start it again")
     group.add_argument("--status", action="store_true",
                        help="say whether it is running")
+    group.add_argument("--freio", nargs="?", const="ligar", default=None,
+                       metavar="AÇÃO",
+                       help="the emergency brake: ligar (the assistant's hands "
+                            "leave the computer), desligar, estado")
     parser.add_argument("--foreground", action="store_true",
                         help="with --start: keep it in this terminal")
     parser.add_argument("--prefix", type=Path, default=None,
@@ -251,6 +363,8 @@ def main(argv: list[str] | None = None) -> int:
         return start(prefix, foreground=args.foreground)
     if args.status:
         return status(prefix)
+    if args.freio:
+        return freio(args.freio)
     parser.print_help()
     return 0
 

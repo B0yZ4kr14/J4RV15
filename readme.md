@@ -190,14 +190,16 @@ the habit record stay in `memory/` and are kept out of any upload.
   the screen is often the answer to "why did it stop?".
 - **The brake is a file, not a promise:** `~/.local/state/j4rv15/STOP`.
   While it exists, nothing touches the desktop. It survives a crash, every
-  copy of the program reads it, and a hotkey can put it there
-  (`touch ~/.local/state/j4rv15/STOP`) — a brake the assistant cannot talk
-  its way out of, because it does not go through the assistant at all.
+  copy of the program reads it, and a hotkey can put it there — on this
+  desktop, **`SUPER + SHIFT + ESCAPE`** does exactly that, through
+  `j4rv15 --freio ligar`, the same command you can run from a terminal. A
+  brake the assistant cannot talk its way out of, because it does not go
+  through the assistant at all.
 - **Giving the computer back is yours to decide.** *"Resume"* puts a
   **CONFIRM** on the screen; the assistant only continues if you press it.
   A model that could lift the brake by itself would lift it in exactly the
-  conversation where lifting it is wrong. (Or delete the file — that is what
-  the brake being a file is for.)
+  conversation where lifting it is wrong. (Or `j4rv15 --freio desligar` — or
+  delete the file: that is what the brake being a file is for.)
 - **One keyboard at a time.** Two agents driving the same desktop make every
   statement about the screen meaningless, so each action takes an exclusive
   lease (`flock`) on the desktop. The second one waits and then says why it

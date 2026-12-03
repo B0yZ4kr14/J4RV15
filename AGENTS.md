@@ -411,6 +411,25 @@ stand. A test that acts on the screen must point `XDG_STATE_HOME` somewhere
 of its own — a log that says "the assistant activated Save" when only a test
 did is worse than no log.
 
+**The key that reaches the brake without the assistant.** The command
+`j4rv15 --freio ligar|desligar|estado` (`tools/j4rv15.py`) is what a hotkey
+calls, and the file it creates is the same one `core/guard.py` reads — one
+path, computed in one place. On this desktop the binding is:
+
+```lua
+o.bind("SUPER + SHIFT + ESCAPE", "Freio de emergência (J4RV15)",
+       "$HOME/.local/bin/j4rv15 --freio ligar")
+```
+
+`SUPER + ESCAPE` was NOT used: it is the system menu. The key only
+**engages** the brake — putting it on is always safe, taking it off hands
+the computer back to something that was moving the mouse on its own a
+moment ago, and that is the person's decision (the assistant's "resume"
+asks for it on the screen; the CLI does not have to). Measured end to end:
+a synthetic `SUPER+SHIFT+ESCAPE` created the STOP file in the same second,
+and `screenact.available()` answered *"the emergency stop is engaged — the
+assistant's hands are off the desktop until it is released"*.
+
 ## The Hyprland playbook, and what this project does with it
 
 A playbook for Hyprland agents (Omarchy, the Lua dispatchers, a `desktopctl`

@@ -19,6 +19,7 @@ microphone, the screen or the network.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -32,6 +33,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import j4rv15 as J  # noqa: E402
 from core import app_process as A  # noqa: E402
+from core import guard  # noqa: E402
 
 PASS = FAIL = 0
 
@@ -234,6 +236,39 @@ check("it starts the assistant through the install's launcher",
       "j4rv15.sh" in source)
 check("the prefix is found from the command's own place",
       "INSTALL_PREFIX" in source)
+
+# ── THE EMERGENCY BRAKE ──────────────────────────────────────────────────────
+# The brake is a FILE, and this command is how a hotkey or a script reaches
+# it. The tests point XDG_STATE_HOME at a folder of their own, so a test
+# never leaves the brake on the user's machine.
+_state = tempfile.mkdtemp(prefix="j4rv15-freio-tests-")
+os.environ["XDG_STATE_HOME"] = _state
+
+check("the brake starts off", not guard.stopped())
+check("--freio estado says so", J.main(["--freio", "estado"]) == 0)
+check("and the file is not there", not guard.stop_file().exists())
+
+check("--freio ligar returns cleanly", J.main(["--freio", "ligar"]) == 0)
+check("the brake is on", guard.stopped())
+check("and the file exists", guard.stop_file().exists())
+check("the file is where the app reads it",
+      guard.stop_file() == Path(_state) / "j4rv15" / "STOP", str(guard.stop_file()))
+
+check("--freio estado says it is on", J.main(["--freio", "estado"]) == 0)
+check("--freio desligar returns cleanly", J.main(["--freio", "desligar"]) == 0)
+check("the brake is off", not guard.stopped())
+check("and the file is gone", not guard.stop_file().exists())
+check("disengaging twice is not an error", J.main(["--freio", "desligar"]) == 0)
+
+# The bare flag means "engage": a hotkey should not have to remember the word.
+check("the bare --freio engages the brake", J.main(["--freio"]) == 0)
+check("the brake is on again", guard.stopped())
+J.main(["--freio", "desligar"])
+
+# An unknown action is refused, not guessed.
+check("an unknown action is refused", J.main(["--freio", "inventar"]) != 0)
+
+shutil.rmtree(_state, ignore_errors=True)
 
 print(f"{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)
