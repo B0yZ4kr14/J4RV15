@@ -454,6 +454,57 @@ def check_input(rep: Report) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Which window is the app's?
+# ---------------------------------------------------------------------------
+# WHY NOT THE TITLE
+#     The first version of this check asked the compositor for a window whose
+#     TITLE contains "J4RV15" or "JARVIS". That is a match on a word, and the
+#     word turns up in places that have nothing to do with the app: a browser
+#     tab showing this repository's own page carries the repository's
+#     description in its title, and it matched.
+#
+#     Measured: the check answered "the app is running" and named a window of
+#     class=chromium — while the app was not running at all. A check that
+#     passes on the wrong window is worse than no check: it says the app
+#     works when nobody proved it.
+#
+#     So the window is found the two ways that cannot lie:
+#       * by PID — the launcher execs the interpreter, so the process this
+#         script started IS the app, and the compositor reports the pid of
+#         every window it knows;
+#       * by CLASS — the compositor shows the app under the name of its own
+#         executable, and the installer hard-links the interpreter under the
+#         app's name. Measured here: class=j4rv15.
+APP_CLASS = "j4rv15"
+
+
+def _app_window(pid: int | None = None, pids: list[int] | None = None) -> dict | None:
+    """The compositor's window for the J4RV15 app, or None if there is none."""
+    windows = wayland.windows()
+    wanted = set()
+    if pid:
+        wanted.add(int(pid))
+    for other in (pids or []):
+        try:
+            wanted.add(int(other))
+        except (TypeError, ValueError):
+            continue
+    for win in windows:
+        if int(win.get("pid") or 0) in wanted:
+            return win
+    for win in windows:
+        if (win.get("class") or "").strip().lower() == APP_CLASS:
+            return win
+    return None
+
+
+def _window_classes() -> str:
+    """What the compositor actually has, for a report that says "not found"."""
+    classes = sorted({(w.get("class") or "?") for w in wayland.windows()})
+    return ", ".join(classes)
+
+
+# ---------------------------------------------------------------------------
 # 6. The app itself
 # ---------------------------------------------------------------------------
 def check_app(rep: Report, prefix: Path) -> None:
@@ -476,11 +527,7 @@ def check_app(rep: Report, prefix: Path) -> None:
     deadline = time.time() + 60
     while time.time() < deadline:
         time.sleep(2)
-        for win in wayland.windows():
-            title = (win.get("title") or "").upper()
-            if "J4RV15" in title or "JARVIS" in title:
-                found = win
-                break
+        found = _app_window(proc.pid)
         if found:
             break
         if proc.poll() is not None:
@@ -503,11 +550,13 @@ def check_app(rep: Report, prefix: Path) -> None:
             rep.add("app-starts", True,
                     "the app was already running and the launcher refused a "
                     "second start — the single-instance lock works")
-            for win in wayland.windows():
-                title = (win.get("title") or "").upper()
-                if "J4RV15" in title or "JARVIS" in title:
-                    found = win
-                    break
+            pids: list[int] = []
+            try:
+                from core import app_process
+                pids = app_process.running_instances(prefix)
+            except Exception:
+                pass
+            found = _app_window(pids=pids)
         else:
             rep.add("app-starts", False,
                     f"the app exited with {proc.returncode}\n{tail}")
@@ -516,8 +565,9 @@ def check_app(rep: Report, prefix: Path) -> None:
         rep.add("app-starts", True, "the app is running")
     if not found:
         rep.add("app-window", False,
-                "the app runs but no window with its name appeared in the "
-                "compositor's list")
+                "the app runs but no window of it appeared in the "
+                "compositor's list "
+                f"(the compositor has: {_window_classes()})")
     else:
         rep.add("app-window", True,
                 f"the window {found['title']!r} is mapped at "
