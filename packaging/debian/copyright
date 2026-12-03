@@ -1,11 +1,16 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: jarvis-marklx
 Upstream-Contact: JARVIS Mark LX <jarvis@marklx.local>
-Source: https://github.com/anarcoxd/jarvis-marklx
+Source: https://github.com/B0yZ4kr14/J4RV15
 
 Files: *
 Copyright: 2026 FatihMakes
+Copyright: 2026 B0yZ4kr14
 License: CC-BY-NC-4.0
+ The work is a derivative of Mark LX (https://github.com/FatihMakes/Mark-LVII),
+ distributed under the same licence. The second copyright line covers the
+ changes made in this fork; the first covers the original work, which is
+ unchanged in substance and credited in full.
 
 Files: models/voice/*
 Copyright: 2023 Alibaba Inc (the CAM++ / 3D-Speaker model)

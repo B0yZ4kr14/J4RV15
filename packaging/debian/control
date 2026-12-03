@@ -11,7 +11,7 @@ Build-Depends:
  desktop-file-utils,
 Standards-Version: 4.6.2
 Rules-Requires-Root: no
-Homepage: https://github.com/anarcoxd/jarvis-marklx
+Homepage: https://github.com/B0yZ4kr14/J4RV15
 
 Package: jarvis-marklx
 Architecture: all

@@ -6,7 +6,7 @@ pkgver=1.5
 pkgrel=1
 pkgdesc="Voice assistant that hears, sees, speaks and drives the computer (Wayland and X11)"
 arch=('x86_64')
-url="https://github.com/anarcoxd/jarvis-marklx"
+url="https://github.com/B0yZ4kr14/J4RV15"
 license=('CC-BY-NC-4.0')
 # NOTE ON THE LICENSE
 #   The project's own LICENSE is Creative Commons Attribution-NonCommercial

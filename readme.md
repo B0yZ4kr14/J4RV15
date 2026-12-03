@@ -7,6 +7,38 @@ A real-time voice AI that can hear, see, speak, and control your computer — on
 
 ---
 
+## 🍴 This repository is a fork
+
+**J4RV15** is a fork of **[Mark LX](https://github.com/FatihMakes/Mark-LVII)** by
+[FatihMakes](https://www.youtube.com/@FatihMakes), maintained here by
+**B0yZ4kr14**. The upstream history is kept intact, and the work in this fork
+sits on top of it — so the two remain comparable, and the original authorship
+is never in doubt.
+
+What the fork carries on top of the upstream archive:
+
+* **The project as it actually runs here.** The archive is a snapshot; this
+  branch is the state of the code, with the fixes and the layers the snapshot
+  did not have. `AGENTS.md` is the honest record of why each one is the way it
+  is.
+* **A release that refuses to open a JACK output device.** PortAudio's JACK
+  backend reads eight bytes per frame whatever the caller asked for, and this
+  app writes two — four times the buffer. Measured on the real device here:
+  SIGSEGV, every time. The microphone is untouched: it is opened by callback,
+  and that path converts the format properly.
+* **The plugin, provider and task layers in their own places.** What the
+  upstream still kept inside `actions/` and `core/` lives in `plugins/`,
+  `providers/` and `tools/` now, so nothing is registered twice.
+* **The flight search the upstream had**, back — adapted to this project's
+  rules, not pasted in.
+
+The credit stays where it belongs. Mark LX was engineered by
+[FatihMakes](https://www.youtube.com/@FatihMakes), and this fork says so
+everywhere it says anything about him. The licence is unchanged:
+**[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)**.
+
+---
+
 ## ✨ Overview
 
 Mark LIX noticed whether you were there. **Mark LX knows who is talking, and listens
