@@ -182,6 +182,32 @@ the habit record stay in `memory/` and are kept out of any upload.
 - Only turns you started are checked, not routines. If the check cannot be made
   (offline, a busy key), it does not block: the assistant works as before.
 
+### 🛑 The emergency stop — hands off, in one word
+
+- **"Stop."** The assistant's hands leave the computer: no pointer, no
+  keystroke, no click, no window closed. It keeps talking and it can still
+  look at the screen, so it can tell you what it can see — and what is on
+  the screen is often the answer to "why did it stop?".
+- **The brake is a file, not a promise:** `~/.local/state/j4rv15/STOP`.
+  While it exists, nothing touches the desktop. It survives a crash, every
+  copy of the program reads it, and a hotkey can put it there
+  (`touch ~/.local/state/j4rv15/STOP`) — a brake the assistant cannot talk
+  its way out of, because it does not go through the assistant at all.
+- **Giving the computer back is yours to decide.** *"Resume"* puts a
+  **CONFIRM** on the screen; the assistant only continues if you press it.
+  A model that could lift the brake by itself would lift it in exactly the
+  conversation where lifting it is wrong. (Or delete the file — that is what
+  the brake being a file is for.)
+- **One keyboard at a time.** Two agents driving the same desktop make every
+  statement about the screen meaningless, so each action takes an exclusive
+  lease (`flock`) on the desktop. The second one waits and then says why it
+  did nothing.
+- **A log of what was done, without the secrets.** Every action that changed
+  something is one line of JSON in `~/.local/state/j4rv15/audit.jsonl`: what
+  was clicked, what was typed, what was closed, how it ended. The *length*
+  of what was typed, never the text; tokens, keys and passwords are taken
+  out on the way in.
+
 ### 🧩 Smaller things
 
 - Started by a clap, the window opens **full screen** (clap launcher menu → *Open

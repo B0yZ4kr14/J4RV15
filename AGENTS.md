@@ -53,7 +53,8 @@ passed a syntax check and did nothing when used.
   `atspi.py` (the accessibility bridge) and `atspi_probe.py` (the reader that
   runs under the system python), `app_process.py` (which instances are
   running, and how to stop one), `appidentity.py` (what an application is
-  called here, and what must never be closed), `tasks/` (background task
+  called here, and what must never be closed), `guard.py` (the emergency stop,
+  the desktop lease and the audit log), `tasks/` (background task
   engine), `routines/`, `qt/` (the Qt binding layer)
 - `actions/` — bundled tools that drive the computer; each self-describes with
   a `TOOL` dict
@@ -366,6 +367,86 @@ by hand.
   assistant. The note has to be made on **every** launch path (the plain
   binary, the terminal, macOS, Windows), not only on some of them.
 
+## The brakes around the hands (`core/guard.py`)
+
+Three brakes sit between the assistant and the user's desktop. They live in
+one module because they are used together, at every action that changes
+something.
+
+- **The emergency stop** — a file whose existence means "hands off":
+  `~/.local/state/j4rv15/STOP`. While it exists, no pointer moves, no key is
+  pressed, no control is activated and no window is closed; the assistant may
+  still LOOK and still talk, because "what can you see?" is often the answer
+  to "why did it stop?". It is asked in `core/screenact.py:available()`,
+  which every action already calls before it touches anything — one place,
+  so the brake cannot be missing from one action and present in the next.
+  **The file is the brake, not the tool.** `actions/emergency_stop.py` is
+  the way to reach it in words; `touch ~/.local/state/j4rv15/STOP` — what a
+  hotkey would do — is the way to reach it without the assistant's help.
+  The folder is computed in `core/guard.py` and **not** through
+  `core/paths.py`: `paths.state_dir()` follows the program's own layout
+  (the source tree for a source run), and a brake that moved with the
+  installation would only brake one copy of the program.
+- **The desktop lease** — `flock` on `$XDG_RUNTIME_DIR/j4rv15/desktop.lock`,
+  held for the length of one action. Two agents driving the same keyboard
+  make every statement about the state of the screen meaningless, so the
+  second one waits (5 s) and then says why it did nothing. It is a courtesy
+  between agents, not a wall: the emergency stop is the wall. `flock()`
+  belongs to the open file description, so a nested action in the same
+  process is counted rather than locked — a lease that deadlocks the
+  assistant is worse than no lease.
+- **The audit log** — `~/.local/state/j4rv15/audit.jsonl`, one JSON object
+  per line, for every action that changed something. It records the SHAPE
+  of an action (tool, action, target, how it ended) and never its content:
+  the text that was typed is the user's business, and its LENGTH is enough
+  to answer "did it type anything?". Secrets are taken out on the way in
+  (`guard.redact`), and the order of the rules matters — the bearer rule
+  goes first, or "Authorization: Bearer <token>" keeps the token.
+
+`actions/emergency_stop.py` is the tool: `stop` puts the brake on at once
+(stopping is always safe), `resume` asks on the screen before taking it off
+(a model that could lift the brake by itself would lift it in exactly the
+conversation where lifting it is wrong), and `status` says where things
+stand. A test that acts on the screen must point `XDG_STATE_HOME` somewhere
+of its own — a log that says "the assistant activated Save" when only a test
+did is worse than no log.
+
+## The Hyprland playbook, and what this project does with it
+
+A playbook for Hyprland agents (Omarchy, the Lua dispatchers, a `desktopctl`
+broker, an MCP server for Codex / Hermes / OpenCode / MiniMax Code) was read
+against this project. The honest result is that most of what it proposes is
+**already here** — because it describes the upstream Mark LX, which drives
+X11 with PyAutoGUI, and not this fork, which drives the compositor. What was
+missing was measured, and only the measured gaps were closed.
+
+| The playbook proposes | This project | Measured here |
+|---|---|---|
+| Dispatchers in Lua (`hl.dsp.*`) | `core/wayland.py` — `hl.dsp.cursor.move`, `hl.dsp.focus` | Hyprland 0.56.2: both names still work. Closing is `hl.dsp.window.close` |
+| `hyprctl -j` for the window list | 4 calls with `-j` in `core/wayland.py` | `clients` 10 ms, `activewindow` 7 ms |
+| The coordinate conversion per output | `core/screenview.picture_point()` | already there |
+| Native Wayland input (`wtype`, `ydotool`, `grim`) | `core/screenact.py` | already there |
+| Acting on a control by name | `core/atspi.py` | better than the proposal: the application performs its own control |
+| ok / unverified / failed | `core/outcome.py` | already there |
+| Observed content is data, not instruction | `outcome.untrusted()` | already there |
+| An extension point for new actions | `core/action_loader.py` | already there |
+| Discovery of the `.desktop` entries | `core/installed_apps.py` | 580 programs read |
+| **Foot missing from the terminal list** | **fixed** — the terminal is found by its `TerminalEmulator` category, the way `xdg-terminal-exec` finds it | `installed_apps.terminal()` → `foot` |
+| **A runner's name taken for the program's** | **fixed** — `xdg-terminal-exec` is a runner, not Docker | `find("terminal")` → *Docker* before, → *None* now |
+| **Emergency stop** | **added** — `core/guard.py` | see above |
+| **Desktop lease** | **added** — `core/guard.py` | see above |
+| **Redacted JSONL audit** | **added** — `core/guard.py` | see above |
+| **socket2 events instead of polling** | **not done — there is no polling loop to remove** | the compositor is asked on demand and the answer costs 10 ms; a socket would be a second thing to keep alive |
+| **MCP for external agents** | **not done** | a second surface over the same actions, with its own permissions to get right; the playbook itself calls its own bundle "proposed reference, not tested software" |
+
+What was **not** copied is the `desktopctl` bundle and the MCP adapter. The
+playbook's own words are the reason: its implementation is "referência
+proposta, não como software já testado no computador do usuário". A
+broker that speaks a new protocol, holds its own lease, keeps its own audit
+and has its own permissions is a second way of doing what this project
+already does with one way of doing it — and the second one would be the one
+that is wrong on the day it is used.
+
 ## Reading a window by name (`core/atspi.py`, `core/atspi_probe.py`)
 
 - The assistant can act on a **control by name** — the "Save" button, the
@@ -589,6 +670,8 @@ new upstream version is renamed the same way instead of by hand. See
     compositor's own windows have to do with it
   - `python core/_atspi_tests.py` — reading a window by name, and acting on
     a control
+  - `python core/_guard_tests.py` — the emergency stop, the desktop lease and
+    the audit log
   - `python actions/_computer_control_tests.py` — driving the computer
   - `python actions/_open_app_tests.py` — opening an application, and noting
     the process it started
@@ -610,14 +693,19 @@ new upstream version is renamed the same way instead of by hand. See
   language detector that is never installed is a rung of the ladder that does
   not exist.
 - `setup.py` needs an interpreter that has pip — see "Setup commands" above.
-- The baseline measured on 2026-12-03: **1216 checks, 1216 passing** —
+- The baseline measured on 2026-12-03, after the brakes arrived:
+  **1264 checks, 1264 passing** —
   54 (mark60) + 51 (mark59) + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
-  + 19 (app_process) + 27 (appidentity) + 31 (atspi) + 29 (computer_control)
-  + 8 (open_app) + 31 (j4rv15) + 125 (providers) + 34 (audio_devices).
+  + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 43 (guard)
+  + 29 (computer_control) + 8 (open_app) + 31 (j4rv15) + 125 (providers)
+  + 34 (audio_devices).
   The audio_devices suite was already there and was simply not counted; it
-  grew by eight checks when the JACK rule arrived.
+  grew by eight checks when the JACK rule arrived. The atspi suite counts
+  31 or 36 depending on what is on the screen: its live part asks the
+  accessibility bridge about the window in front, and a window with more
+  controls publishes more of them.
 - The suite used to carry one failure, and it was not "theirs": `core/_plugins_tests.py`
   failed "guarded and unguarded do not overlap", because
   `tools/extras_manifest.json` listed `shopping_list`, `spaced_repetition` and
