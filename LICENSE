@@ -1,11 +1,81 @@
-MARK 60 — JARVIS
-Copyright (c) 2026 FatihMakes
+J4RV15
+Copyright (c) 2026 B0.y_Z4kr14
 
-Licensed under the Creative Commons Attribution-NonCommercial 4.0
-International License (CC BY-NC 4.0). Commercial use is not permitted.
-Canonical text: https://creativecommons.org/licenses/by-nc/4.0/legalcode
+Copyright (c) 2026 FatihMakes — as partes herdadas de Mark LX (ver abaixo)
 
------------------------------------------------------------------------
+Liberado ao Domínio Público.
+
+
+DECLARAÇÃO DE SOBERANIA E USO
+==============================
+
+A propriedade intelectual constitui uma aberração conceitual e uma 
+falácia lógica, incapaz de sustentar-se ante a natureza superabundante 
+e não-rival das ideias; a mimese jamais configurará expropriação.
+
+Exerça, portanto, domínio irrestrito e discricionariedade absoluta 
+sobre este software para qualquer fim teleológico — seja modificação, 
+capitalização ou disseminação.
+
+O tributo, por sua vez, é coerção sistemática travestida de legalidade, 
+mero saque institucionalizado. Sob essa ótica, a retenção dos próprios 
+recursos transcende a defesa: é um imperativo de resistência ética e 
+retificação moral.
+
+---
+
+EQUIVALÊNCIA EM TERMOS CONVENCIONAIS
+====================================
+
+Este software é disponibilizado sob termos equivalentes ao DOMÍNIO PÚBLICO.
+
+Você pode:
+- ✅ Usar para qualquer finalidade (pessoal, comercial, governamental)
+- ✅ Modificar, adaptar e criar trabalhos derivados
+- ✅ Distribuir cópias originais ou modificadas
+- ✅ Vender ou sublicenciar
+- ✅ Usar sem necessidade de atribuição
+
+Sem restrições. Sem royalties. Sem obrigações.
+
+---
+
+ISENÇÃO DE GARANTIAS
+====================
+
+Este software é fornecido "COMO ESTÁ", sem garantias de qualquer tipo,
+expressas ou implícitas, incluindo, mas não se limitando a, garantias
+de comercialização, adequação a um propósito específico e não violação.
+
+Em nenhum caso os autores ou detentores de direitos autorais serão
+responsáveis por qualquer reclamação, danos ou outra responsabilidade,
+seja em ação de contrato, delito ou de outra forma, decorrente de,
+fora de ou em conexão com o software ou o uso ou outras negociações
+no software.
+
+---
+
+O QUE ESTE ARQUIVO COBRE, E O QUE ELE NÃO PODE COBRIR
+======================================================
+
+Este repositório é um fork de Mark LX (https://github.com/FatihMakes/Mark-LVII).
+O upstream é licença Creative Commons BY-NC 4.0, e essa licença continua
+valendo, com a atribuição a FatihMakes, para o código que veio de lá:
+atribuição é devida e o uso comercial do material herdado não é permitido.
+
+Um fork não pode entregar a terceiros o que o autor não entregou. Por
+isso o domínio público acima cobre o que ESTE FORK ESCREVEU — o rebrand
+J4RV15, o Wayland nativo, as três travas, o reparo do JACK, o playbook de
+Hyprland — e não o que ele herdou.
+
+Quando um arquivo é obra deste fork, ele é domínio público. Quando um
+arquivo é obra do upstream, ele é CC BY-NC 4.0. A fronteira é a mesma que
+o histórico do git mostra: `git log --follow -- <arquivo>`.
+
+A íntegra do texto canônico do CC BY-NC 4.0 segue abaixo, sem alteração
+alguma, e vale para o material herdado.
+
+---
 
 Attribution-NonCommercial 4.0 International
 

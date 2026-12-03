@@ -753,6 +753,23 @@ new upstream version is renamed the same way instead of by hand. See
 - Never commit keys, tokens, certificates, `config/api_keys.json`, the
   memories or `reports/`.
 
+## The license, in two parts (`LICENSE`)
+
+- This repository is a fork of Mark LX, and the upstream's license is
+  **CC BY-NC 4.0**: attribution is due to FatihMakes, and commercial use of
+  the inherited material is not permitted. That licence still governs
+  everything this fork inherited.
+- What this fork **wrote** — the J4RV15 rebrand, the native Wayland path,
+  the three brakes, the JACK repair, the Hyprland playbook — is dedicated to
+  the **public domain**, under the sovereignty declaration in `LICENSE`.
+- A fork cannot hand a third party what the author did not hand over, so the
+  two parts are separated by a line the git history already draws:
+  `git log --follow -- <file>`. A file that is ours is public domain; a file
+  that came from upstream is CC BY-NC 4.0.
+- So: **do not restate the whole repository as public domain in a new file,
+  a packaging script or a release note.** The inherited half is not ours to
+  give away, and a claim that overstates it is worse than no claim.
+
 ## Security
 
 - `config/api_keys.json` holds the user's keys and settings. Never write that

@@ -1257,10 +1257,63 @@ Your voice is streamed to Google's Gemini Live API while a session is open; that
 
 ---
 
-## ⚠️ License
+## 📜 Licença e Filosofia
 
-Personal and non-commercial use only.
-Licensed under **[Creative Commons BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)**.
+<div align="center">
+
+### ⚔️ DECLARAÇÃO DE SOBERANIA INTELECTUAL
+
+<img src="docs/assets/B0.y_Z4kr14-avatar.png" alt="B0.y_Z4kr14 Avatar" width="300">
+
+</div>
+
+---
+
+### 🏴 "Propriedade Intelectual Não Existe"
+
+> *"Ideias são superabundantes e não-rivais. A mimese jamais configurará expropriação."*
+>
+> — **Stephan Kinsella**, Contra a Propriedade Intelectual
+
+---
+
+### 🔥 A Falácia da Propriedade Intelectual
+
+Na perspectiva TecnoLibertária, a **propriedade intelectual** constitui uma **aberração conceitual** — uma falácia lógica incapaz de sustentar-se ante a natureza **superabundante** e **não-rival** das ideias.
+
+Diferente de bens tangíveis, **copiar software não priva o autor original** do uso de seu código. Portanto, inexiste "roubo" no compartilhamento de conhecimento — apenas **multiplicação de valor sem custo marginal**.
+
+| 📜 Conceito | 🏛️ Visão Estatal | ⚔️ Visão Libertária |
+|------------|-----------------|-------------------|
+| **Software** | "Obra literária" protegida pela Lei 9.609/98 | Informação livre, não-escassa |
+| **Cópia** | "Pirataria" criminosa | Aprendizado legítimo, replicação ética |
+| **Garantia** | Registro no INPI (órgão estatal) | Reputação do autor + contratos privados |
+
+---
+
+### 💀 LICENCIAMENTO: DOMÍNIO PÚBLICO ABSOLUTO
+
+<div align="center">
+
+<img src="docs/assets/gadsden-flag.png" alt="Gadsden Flag - Don't Tread On Me" width="400">
+
+**🐍 DON'T TREAD ON ME 🐍**
+
+</div>
+
+Este software é liberado ao **DOMÍNIO PÚBLICO** sem quaisquer restrições:
+
+| 🗡️ USE | 🛡️ MODIFIQUE | ⚔️ VENDA | 🔓 DISTRIBUA |
+|--------|-------------|---------|-------------|
+| Para qualquer finalidade | Sem pedir permissão | Lucre como quiser | Sem restrições |
+
+---
+
+### ⚠️ A parte que veio de cima
+
+Este repositório é um **fork** de [Mark LX](https://github.com/FatihMakes/Mark-LVII), e a licença do upstream — **CC BY-NC 4.0**, que exige atribuição e **proíbe o uso comercial** — continua valendo para o código que veio de lá. Um fork não pode entregar a terceiros o que o autor não entregou.
+
+O que é **domínio público** aqui é o que este fork **escreveu**: o rebrand J4RV15, o Wayland nativo, as três travas, o reparo do JACK, o playbook de Hyprland. O que é **CC BY-NC 4.0** é o que veio do upstream, com a atribuição a **FatihMakes** mantida aqui e no `LICENSE`.
 
 ---
 
