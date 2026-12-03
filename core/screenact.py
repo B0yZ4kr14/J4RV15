@@ -60,6 +60,7 @@ NO LANGUAGE, ANYWHERE
 """
 from __future__ import annotations
 
+import functools
 import os
 import platform as _platform
 import re
@@ -376,6 +377,72 @@ def _fail(action: str, error: str, **kw) -> Act:
 
 
 # ---------------------------------------------------------------------------
+# The lease and the audit log
+#
+# The emergency stop is asked in available(), which every action calls before
+# it touches anything. What is left for a decorator is the other two brakes:
+# the lease, which keeps two agents from driving the same keyboard at the
+# same time, and the log, which says afterwards what was done.
+#
+# WHY EACH ACTION, AND NOT THE TOOL ABOVE IT
+#     A sequence is "look, check, click, verify". Holding the lease for the
+#     whole sequence would be tidier, but the sequence is written by a model
+#     that may stop half way through, and a lease held by a tool that died
+#     would keep the other agent waiting. A lease held around one action is
+#     released by the kernel when the process dies, whatever happened.
+#
+# WHY THE NESTED ACTIONS DO NOT WRITE A SECOND LINE
+#     double_click calls click, and activate_by_name calls activate. The
+#     inner call already wrote the line, with the target it actually aimed
+#     at; a second line saying the same thing twice is noise in a file that
+#     exists to be read.
+# ---------------------------------------------------------------------------
+def _facts(action: str, args: tuple, kwargs: dict) -> dict:
+    """What the audit line says about an action: the SHAPE, never the content.
+
+    The label of the control is the target. The text that was typed is not
+    written down — it is the user's data, and a file nobody remembers
+    writing is a file that keeps a password forever. Its LENGTH is enough to
+    answer "did it type something?".
+    """
+    out: dict = {}
+    for value in list(args) + list(kwargs.values()):
+        label = str(getattr(value, "label", "") or "").strip()
+        if label:
+            out["target"] = label[:120]
+            break
+    if action == "type":
+        text = args[0] if args and isinstance(args[0], str) else kwargs.get("text")
+        if isinstance(text, str):
+            out["chars"] = len(text)
+    return out
+
+
+def _guarded(action: str, failure=None):
+    """Hold the desktop lease for this action and write it to the audit log.
+
+    `failure` is what the function returns when the action is refused: an Act
+    that says why, by default, and False for the actions that answer with a
+    plain yes or no.
+    """
+    def wrap(fn):
+        @functools.wraps(fn)
+        def inner(*args, **kwargs):
+            from core import guard
+            with guard.mutation("screenact", action,
+                                **_facts(action, args, kwargs)) as permit:
+                if not permit.allowed:
+                    if failure is None:
+                        return _fail(action, permit.reason)
+                    return failure() if callable(failure) else failure
+                result = fn(*args, **kwargs)
+                permit.result("ok" if getattr(result, "ok", True) else "failed")
+                return result
+        return inner
+    return wrap
+
+
+# ---------------------------------------------------------------------------
 # Can this machine be driven at all?
 #
 # Asked once and cached. platform_support.detect() reads the environment and
@@ -406,7 +473,25 @@ def _permitted() -> tuple[bool, str]:
 
 
 def available() -> tuple[bool, str]:
-    """Is actuation possible here at all? ((True, "") when it is.)"""
+    """Is actuation possible here at all? ((True, "") when it is.)
+
+    THE EMERGENCY STOP IS ANSWERED HERE, FIRST
+        Every action in this file asks this question before it does anything,
+        so this is the one place where the brake has to be felt: a user who
+        stops the assistant expects the next keystroke not to arrive, and a
+        check that lives in one action and not in the next eleven is a check
+        that is sometimes missing.
+
+        The stop is asked BEFORE the platform is: a machine that cannot be
+        driven at all and a machine whose hands were tied are different
+        problems, and the user is told which one it is.
+    """
+    try:
+        from core import guard
+        if guard.stopped():
+            return False, guard.STOP_REASON
+    except Exception:
+        pass
     if _wayland():
         wl = _wl()
         if wl is None:
@@ -664,6 +749,7 @@ def _move_to(point: Point) -> None:
 # ---------------------------------------------------------------------------
 # Pointer
 # ---------------------------------------------------------------------------
+@_guarded("click")
 def click(target: Target, *, button: str = "left", clicks: int = 1,
           expect_process: str = "", hold: tuple = ()) -> Act:
     """Click a control.
@@ -729,14 +815,17 @@ def click(target: Target, *, button: str = "left", clicks: int = 1,
                detail=f"at {point.x},{point.y}")
 
 
+@_guarded("double_click")
 def double_click(target: Target, **kw) -> Act:
     return click(target, clicks=2, **kw)
 
 
+@_guarded("right_click")
 def right_click(target: Target, **kw) -> Act:
     return click(target, button="right", **kw)
 
 
+@_guarded("minimize_window", failure=False)
 def minimize_window_at(x: Optional[int] = None, y: Optional[int] = None) -> bool:
     """Minimize the top-level window under a point (or the front window): what
     a person does with a window in the way. Reversible - it stays open, on the
@@ -774,6 +863,7 @@ def minimize_window_at(x: Optional[int] = None, y: Optional[int] = None) -> bool
         return False
 
 
+@_guarded("step_aside", failure=False)
 def step_aside() -> bool:
     """When the assistant's own window is in front (the user just spoke to
     it), bring the window the user was working in before to the front - the
@@ -797,6 +887,7 @@ def step_aside() -> bool:
 SMALL_SHARE = 0.5     # a window under half the screen's width or height is "small"
 
 
+@_guarded("maximize_front", failure=False)
 def maximize_front_if_small() -> bool:
     """Maximize the front window when it is small and can be maximized (it has
     a maximize button) - what a person does before working in a window that
@@ -841,6 +932,7 @@ def maximize_front_if_small() -> bool:
         return False
 
 
+@_guarded("set_value")
 def set_value(target: Target, value: float) -> Act:
     """Set a slider's (or any ranged control's) number through the platform's
     accessibility interface, and read it back.
@@ -909,6 +1001,7 @@ def set_value(target: Target, value: float) -> Act:
         return _fail("set_value", f"the value could not be set: {e}", target=point.label)
 
 
+@_guarded("hover")
 def hover(target: Target) -> Act:
     """Move the cursor onto something without pressing anything.
 
@@ -933,6 +1026,7 @@ def hover(target: Target) -> Act:
                point=(point.x, point.y))
 
 
+@_guarded("drag")
 def drag(start: Target, end: Target, *, duration: float = 0.45) -> Act:
     ok, why = available()
     if not ok:
@@ -1012,6 +1106,7 @@ def _wheel(direction: str, notches: int) -> None:
     pyautogui.hscroll(amount)
 
 
+@_guarded("scroll")
 def scroll(direction: str = "down", amount: int = 3, *,
            target: Optional[Target] = None) -> Act:
     """Scroll, optionally with the cursor parked over a particular container.
@@ -1223,6 +1318,7 @@ def _chord_windows(parts: list) -> bool:
         return False
 
 
+@_guarded("press")
 def press(keys: str, *, presses: int = 1) -> Act:
     """A key or a chord: "enter", "esc", "ctrl+s", "alt+tab", "ctrl+shift+n"."""
     ok, why = available()
@@ -1276,6 +1372,7 @@ def _is_ascii(text: str) -> bool:
         return False
 
 
+@_guarded("type")
 def type_text(text: str, *, target: Optional[Target] = None,
               clear_first: bool = False) -> Act:
     """Type into the focused field, or into `target` after clicking it.
@@ -1863,6 +1960,7 @@ def _front_hwnd() -> int:
         return 0
 
 
+@_guarded("focus_app")
 def focus_app(name: str) -> Act:
     """Bring an application's window to the front, by name, on any platform.
 
@@ -1935,6 +2033,7 @@ def focus_app(name: str) -> Act:
         return _fail("focus_app", f"the window could not be raised: {e}", target=name)
 
 
+@_guarded("focus_window")
 def focus_window(pid: int, name: str = "", title: str = "") -> Act:
     """Bring one particular process's window to the front.
 
@@ -1968,6 +2067,7 @@ def focus_window(pid: int, name: str = "", title: str = "") -> Act:
                      target=name or title)
 
 
+@_guarded("activate")
 def activate(target: Target) -> Act:
     """Act on an element BY ITSELF, through the accessibility bridge.
 
@@ -2027,6 +2127,7 @@ def activate(target: Target) -> Act:
                origin="element")
 
 
+@_guarded("activate_by_name")
 def activate_by_name(name: str, roles: Iterable[str] = ()) -> Act:
     """Find a control in the window in front BY ITS NAME and perform it.
 

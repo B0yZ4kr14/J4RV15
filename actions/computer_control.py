@@ -725,6 +725,17 @@ def _close_app(app_name: str, confirmed_index: int | None = None) -> str:
             still_open += 1
             reason = reason or detail
 
+    # The audit line. Closing an application is one of the two things this
+    # assistant does that a person cannot undo by looking at the screen, so
+    # it is written down: which application, how many processes, how it ended.
+    try:
+        from core import guard
+        guard.record("computer_control", "close_app", target=target_name,
+                     closed=closed, still_open=still_open,
+                     result="ok" if closed else "failed")
+    except Exception:
+        pass
+
     if closed and not still_open:
         return outcome.done(
             "close_app", app=app_name, closed=target_name,

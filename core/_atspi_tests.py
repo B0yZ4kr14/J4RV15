@@ -27,12 +27,24 @@ run anywhere.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+
+# These tests ACT on controls (they call screenact.activate), and every
+# action is written to the audit log — a log the user reads to find out what
+# the assistant did. A test that says "the assistant activated Save" belongs
+# in a folder of its own, not in the user's. This one is set outright, not
+# with setdefault: XDG_STATE_HOME is usually set already, and the point is
+# to be somewhere else.
+_TMP_STATE = tempfile.mkdtemp(prefix="j4rv15-atspi-tests-")
+os.environ["XDG_STATE_HOME"] = _TMP_STATE
 
 from core import atspi, screenact, screenview  # noqa: E402
 
@@ -256,4 +268,5 @@ else:
     skip("a live session publishes controls with actions", why)
 
 print(f"{PASS} passed, {FAIL} failed" + (f", {SKIP} skipped" if SKIP else ""))
+shutil.rmtree(_TMP_STATE, ignore_errors=True)
 sys.exit(1 if FAIL else 0)

@@ -817,6 +817,18 @@ def request_close(match: Match, timeout: float = 6.0) -> tuple[bool, str]:
         processes, so the check belongs where the damage would be done rather
         than only where it is decided.
     """
+    # THE EMERGENCY STOP COMES FIRST
+    #     Closing an application is a mutation of the user's desktop, so the
+    #     brake that says "hands off" says it here too. It is asked before the
+    #     self-protection checks below, because those protect the ASSISTANT
+    #     and this one protects the USER, and the user's brake is the one
+    #     that wins.
+    try:
+        from core import guard
+        if guard.stopped():
+            return False, guard.STOP_REASON
+    except Exception:
+        pass
     # THREE CHECKS, DELIBERATELY OVERLAPPING.
     #
     # The first two ask the ranking and the process-tree map, and both of those
