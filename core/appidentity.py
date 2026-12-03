@@ -181,6 +181,42 @@ def _contains_word(phrase: str, word: str) -> bool:
     return False
 
 
+def _terminal_name() -> str:
+    """The terminal this system has, by name, or "" when it has none.
+
+    WHY NOT A FIXED NAME
+        "x-terminal-emulator" is the Debian alternative: a symlink that points
+        at whichever terminal the distribution configured. On a machine with
+        no such alternative it names nothing at all — and that is the machine
+        this was written on: Foot is the only terminal installed and
+        x-terminal-emulator does not exist, so "open the terminal" found no
+        program at all and the assistant said there was none.
+
+        So the name comes from the system's own list of programs, by the
+        category that says what a terminal IS (core/installed_apps.py).
+    """
+    try:
+        from core import installed_apps
+        return str(installed_apps.terminal_program() or "")
+    except Exception:
+        return ""
+
+
+def _resolve_alias(alias: str, value: str) -> str:
+    """The name this operating system starts the program by.
+
+    One alias is answered by the machine rather than by the table: the
+    terminal. Everything else stays a table, because everything else is a
+    difference between operating systems and not a difference between
+    machines.
+    """
+    if alias == "terminal" and _OS == "Linux":
+        found = _terminal_name()
+        if found:
+            return found
+    return value
+
+
 def launcher_name(spoken: str) -> str:
     """The name this OS starts the application by, or the word itself.
 
@@ -198,11 +234,11 @@ def launcher_name(spoken: str) -> str:
     if not key:
         return spoken
     if key in ALIASES:
-        return ALIASES[key].get(_OS, spoken)
+        return _resolve_alias(key, ALIASES[key].get(_OS, spoken))
     # Longest alias first, so "google chrome" is not decided by "chrome".
     for alias in sorted(ALIASES, key=len, reverse=True):
         if _contains_word(key, alias):
-            return ALIASES[alias].get(_OS, spoken)
+            return _resolve_alias(alias, ALIASES[alias].get(_OS, spoken))
     return spoken
 
 

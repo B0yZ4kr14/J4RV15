@@ -195,10 +195,29 @@ def _launch_macos(app_name: str) -> bool:
     return _last_resort(app_name)
 
 
+# The terminals this code knows about, in the order it tries them. A
+# FALLBACK, not the answer: the terminal a machine has is found from the
+# system's own list of programs, by the category that says what a terminal
+# IS (core/installed_apps.py) — the same way xdg-terminal-exec finds it.
+#
+# Foot is on this list because it is the terminal Omarchy installs, and it
+# was missing from it: "open the terminal" answered that there was no such
+# program on this machine, because x-terminal-emulator does not exist here
+# and neither did any of the names below.
 _LINUX_TERMINALS = [
-    "x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal",
-    "xterm", "lxterminal", "mate-terminal", "tilix", "alacritty", "kitty",
+    "foot", "footclient", "x-terminal-emulator", "gnome-terminal", "konsole",
+    "xfce4-terminal", "xterm", "lxterminal", "mate-terminal", "tilix",
+    "alacritty", "kitty",
 ]
+
+
+def _linux_terminal() -> str:
+    """The terminal this system has, by name, or "" when it has none."""
+    try:
+        from core import installed_apps
+        return str(installed_apps.terminal_program() or "")
+    except Exception:
+        return ""
 
 
 def _remember(proc) -> None:
@@ -222,9 +241,16 @@ def _remember(proc) -> None:
 
 
 def _launch_linux(app_name: str) -> bool:
-    # "terminal" means whichever one this distribution actually ships.
-    if app_name in ("x-terminal-emulator", "gnome-terminal", "terminal"):
-        for term in _LINUX_TERMINALS:
+    # "terminal" means whichever one this distribution actually ships. The
+    # one it ships is the one its own list of programs says so, and that is
+    # asked first; the names below are the fallback for a machine whose list
+    # cannot be read at all.
+    if app_name in ("x-terminal-emulator", "gnome-terminal", "terminal",
+                     "foot", "footclient"):
+        found = _linux_terminal()
+        candidates = ([found] if found else []) + \
+                    [t for t in _LINUX_TERMINALS if t != found]
+        for term in candidates:
             path = shutil.which(term)
             if not path:
                 continue
@@ -501,7 +527,11 @@ def _startable(name: str) -> bool:
     if re.fullmatch(r"[A-Za-z][A-Za-z0-9+.\-]+", scheme or "") and (rest or name.endswith(":")):
         return True
     if _SYSTEM == "Linux" and name in ("x-terminal-emulator", "gnome-terminal", "terminal"):
-        return True
+        # A terminal. Startable when this machine HAS one — and the machine's
+        # own list of programs says which. The old answer was "yes" whatever
+        # the machine had, which is how "open the terminal" claimed to have
+        # opened a program that does not exist here.
+        return bool(_linux_terminal() or shutil.which(name))
     if _SYSTEM == "Darwin":
         return True                    # `open -a` knows names the folders do not show
     return not installed_apps.catalog() or installed_apps.find(name) is not None

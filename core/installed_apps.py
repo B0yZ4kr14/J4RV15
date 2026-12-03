@@ -63,6 +63,11 @@ class App:
     kind: str                 # "appid" | "path" | "desktop" | "bundle"
     ids: list[str] = field(default_factory=list)   # language-free identity parts
     path: str = ""            # Linux: the .desktop file itself
+    # The freedesktop categories ("System", "TerminalEmulator", ...). They are
+    # what says what a program IS: the name says what it is called, and the
+    # category says what it is for. "terminal" is a category, not a name, and
+    # a system that lists its terminals has already said which ones they are.
+    categories: list[str] = field(default_factory=list)
 
 
 _lock = threading.Lock()
@@ -176,30 +181,6 @@ def _desktop_entry(path: str) -> dict:
     return out
 
 
-def _read_linux() -> list[App]:
-    apps, seen = [], set()
-    for folder in _linux_app_dirs():
-        for path in sorted(glob.glob(os.path.join(folder, "**", "*.desktop"), recursive=True)):
-            # The desktop file id: the path below applications/, "/" as "-".
-            desktop_id = os.path.relpath(path, folder)[:-len(".desktop")].replace(os.sep, "-")
-            if desktop_id in seen:
-                continue                      # an earlier folder's entry of this id wins
-            seen.add(desktop_id)
-            entry = _desktop_entry(path)
-            hidden = any(entry.get(k, "").lower() == "true" for k in ("NoDisplay", "Hidden"))
-            if hidden or entry.get("Type", "Application") != "Application" or not entry.get("_names"):
-                continue
-            ids = _ids_of(desktop_id)
-            words = entry.get("Exec", "").split()
-            # The command names the program — unless it is a runner that names
-            # every one of its apps the same (flatpak run ..., snap's wrapper).
-            if words and not (entry.get("X-Flatpak") or entry.get("X-SnapInstanceName")):
-                ids += _ids_of(os.path.basename(words[0]))
-            for name in dict.fromkeys(entry["_names"]):
-                apps.append(App(name=name, launch=desktop_id, kind="desktop", ids=ids, path=path))
-    return apps
-
-
 _FIELD_CODES = re.compile(r"%[fFuUdDnNickvm]")
 
 
@@ -217,6 +198,91 @@ def _exec_argv(exec_line: str) -> list[str]:
         if w:
             out.append(w)
     return out
+
+
+# ---------------------------------------------------------------------------
+# What an Exec line contributes to the identity of an application
+#
+# A desktop entry's Exec line does not always name the program it starts.
+# These are the launchers that start SOMETHING ELSE: the freedesktop
+# launchers, the terminal runners, the shells, the wrappers. Their own name
+# says nothing about the application, and taking it for the application's
+# identity is how one word in an Exec line can make the whole desktop answer
+# to the wrong question.
+#
+# MEASURED (2026-12, this machine)
+#     ~/.local/share/applications/Docker.desktop says
+#         Exec=xdg-terminal-exec --app-id=TUI.tile -e omarchy-launch-docker-tui
+#     The word "xdg-terminal-exec" was taken for the program's identity, so
+#     the query "terminal" matched Docker with the score of a perfect
+#     identity match (90) and beat Foot (0) — and "open the terminal" opened
+#     Docker. The words of the WRAPPER are not the words of the program.
+# ---------------------------------------------------------------------------
+_RUNNERS = frozenset({
+    # the freedesktop launchers
+    "xdg-terminal-exec", "x-terminal-emulator", "gtk-launch", "gtk4-launch",
+    "kioclient", "kioclient5", "exo-open", "mate-open", "gnome-open",
+    "xdg-open", "gapplication",
+    # shells and the things that wrap a command
+    "env", "sh", "bash", "dash", "zsh", "nohup", "setsid", "dbus-run-session",
+    "dbus-send", "command",
+    # the package wrappers, which name every app they start the same way
+    "flatpak", "flatpak-run", "snap", "snap-run", "appimagelauncher",
+    # interpreters, which run a script rather than being the program
+    "python", "python3", "perl", "ruby", "node", "bun", "deno", "java", "javaw",
+})
+
+# The runners that are told WHICH program to run. What they run is the
+# application's identity; what they are called is not.
+_TERMINAL_RUNNERS = frozenset({"xdg-terminal-exec", "x-terminal-emulator"})
+
+
+def _exec_identity(entry: dict) -> list[str]:
+    """The identity words an Exec line contributes, or none.
+
+    A plain program contributes its own name. A runner contributes nothing:
+    its name belongs to the runner. A terminal runner contributes the program
+    it was told to start, because that is the program the entry is really
+    about.
+    """
+    if entry.get("X-Flatpak") or entry.get("X-SnapInstanceName"):
+        return []                      # flatpak run ..., snap's wrapper
+    argv = _exec_argv(entry.get("Exec", ""))
+    if not argv:
+        return []
+    program = os.path.basename(argv[0])
+    if program.lower() not in _RUNNERS:
+        return _ids_of(program)
+    if program.lower() in _TERMINAL_RUNNERS:
+        for index, token in enumerate(argv[1:], start=1):
+            if token in ("-e", "--command") and index + 1 < len(argv):
+                return _ids_of(os.path.basename(argv[index + 1]))
+            if token.startswith("--command="):
+                return _ids_of(os.path.basename(token.split("=", 1)[1]))
+    return []
+
+
+def _read_linux() -> list[App]:
+    apps, seen = [], set()
+    for folder in _linux_app_dirs():
+        for path in sorted(glob.glob(os.path.join(folder, "**", "*.desktop"), recursive=True)):
+            # The desktop file id: the path below applications/, "/" as "-".
+            desktop_id = os.path.relpath(path, folder)[:-len(".desktop")].replace(os.sep, "-")
+            if desktop_id in seen:
+                continue                      # an earlier folder's entry of this id wins
+            seen.add(desktop_id)
+            entry = _desktop_entry(path)
+            hidden = any(entry.get(k, "").lower() == "true" for k in ("NoDisplay", "Hidden"))
+            if hidden or entry.get("Type", "Application") != "Application" or not entry.get("_names"):
+                continue
+            ids = _ids_of(desktop_id)
+            ids += _exec_identity(entry)
+            categories = [c.strip().lower() for c in entry.get("Categories", "").split(";")
+                          if c.strip()]
+            for name in dict.fromkeys(entry["_names"]):
+                apps.append(App(name=name, launch=desktop_id, kind="desktop", ids=ids,
+                                path=path, categories=categories))
+    return apps
 
 
 def _launch_desktop(app: App) -> bool:
@@ -390,8 +456,83 @@ def find_by_meaning(query: str) -> Optional[App]:
     return next((a for a in apps if a.name == picked), None)
 
 
+# ---------------------------------------------------------------------------
+# By category: what a program IS, as opposed to what it is called
+# ---------------------------------------------------------------------------
+TERMINAL_CATEGORY = "terminalemulator"
+
+
+def by_category(category: str) -> list[App]:
+    """Every program the system lists under this category.
+
+    The freedesktop categories are the desktop's own answer to "what is this
+    program for": a terminal says TerminalEmulator, a web browser says
+    Network and WebBrowser, a game says Game. The NAME says what a program is
+    called, and a person can call anything anything — which is why "terminal"
+    is a category and not a name, and why a list of terminal names is a guess
+    about what a machine might have while the category is a fact about what
+    it has.
+    """
+    wanted = (category or "").strip().lower()
+    out: list[App] = []
+    seen: set[str] = set()
+    for app in catalog():
+        if wanted and wanted in app.categories and app.launch not in seen:
+            seen.add(app.launch)
+            out.append(app)
+    return out
+
+
+def _exec_program(app: App) -> str:
+    """The program an entry starts, without its path ("foot")."""
+    if not app.path:
+        return ""
+    argv = _exec_argv(_desktop_entry(app.path).get("Exec", ""))
+    return os.path.basename(argv[0]) if argv else ""
+
+
+def terminal() -> Optional[App]:
+    """The terminal this system has, found the way the desktop finds it.
+
+    WHY THE CATEGORY AND NOT A LIST OF NAMES
+        This is what xdg-terminal-exec itself reads to decide which terminal
+        to start: the TerminalEmulator category. A list of names (xterm,
+        konsole, gnome-terminal, foot...) is a guess about what a machine
+        might have, and it is a guess that goes stale on the first machine
+        where the answer is different — which is why "open the terminal" did
+        nothing here: Foot is the only terminal installed and it was not on
+        the list.
+
+    WHY THE PLAIN ONE WINS
+        A distribution ships several entries for one terminal: "foot",
+        "footclient" and "foot --server". The server is a background process
+        with no window of its own, and the client is a way of attaching to a
+        server that is already running. The entry whose Exec line is a
+        program and nothing else is the one that opens a terminal.
+    """
+    import shutil
+    best: Optional[App] = None
+    best_key: tuple = ()
+    for app in by_category(TERMINAL_CATEGORY):
+        program = _exec_program(app)
+        if not program or not shutil.which(program):
+            continue                    # a terminal whose program is not installed
+        argv = _exec_argv(_desktop_entry(app.path).get("Exec", "")) if app.path else []
+        key = (0 if len(argv) <= 1 else 1, len(app.launch), app.launch)
+        if not best_key or key < best_key:
+            best, best_key = app, key
+    return best
+
+
+def terminal_program() -> str:
+    """The name of the terminal's program ("foot"), or "" when there is none."""
+    app = terminal()
+    return _exec_program(app) if app is not None else ""
+
+
 def launch(app: App) -> bool:
     """Start it the way the system starts it from its own menu. No shell."""
+
     try:
         if app.kind == "appid":
             subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{app.launch}"],
