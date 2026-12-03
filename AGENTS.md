@@ -754,16 +754,18 @@ new upstream version is renamed the same way instead of by hand. See
   `No module named pip`.
 - The baseline measured on 2026-12-03, after the brakes arrived and after
   the environment was rebuilt from scratch:
-  **1297 checks, 1297 passing** —
+  **1306 checks, 1306 passing** —
   54 (mark60) + 51 (mark59) + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
   + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 43 (guard)
-  + 29 (computer_control) + 8 (open_app) + 9 (file_processor) + 46 (j4rv15)
+  + 29 (computer_control) + 17 (open_app) + 9 (file_processor) + 46 (j4rv15)
   + 9 (validate_wayland) + 125 (providers) + 34 (audio_devices).
   The `j4rv15` suite grew from 31 to 46 — the emergency stop and its command
   came with the brakes. The `file_processor` and `validate_wayland` suites came
-  with the two bugs the December audit found. The audio_devices suite was
+  with the two bugs the December audit found, and the `open_app` suite grew
+  from 8 to 17 with the rule that a terminal is never the one already open.
+  The audio_devices suite was
   already there and was
   simply not counted; it
   grew by eight checks when the JACK rule arrived. The atspi suite counts
@@ -877,3 +879,14 @@ new upstream version is renamed the same way instead of by hand. See
   check. Identify a window by its **class** (the app's own executable name) or
   by its **pid**, and when the answer is "not found", say what the compositor
   *does* have.
+- **A terminal is never the one that is already open.** Everything else may be
+  brought to the front when it is already running — there is only one of it.
+  A terminal is a window onto a shell, and the open one may be running an
+  editor, an `ssh` session, a build; whatever is typed into it goes into THAT
+  program's standard input. Measured: "open the terminal" brought the terminal
+  running this very session, and the command meant for the shell was typed
+  into the **chat**. So `actions/open_app.py` starts a **new** terminal for a
+  terminal, waits for it, raises it, and **checks that it is the window in
+  front** (`core/screenview.py:active_window_pid()`, which — unlike
+  `front_windows()` — counts the assistant's own windows) before answering.
+  A command typed into the wrong window is worse than no terminal at all.
