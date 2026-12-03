@@ -313,9 +313,24 @@ check("a clipped signal is not a better microphone",
       hasattr(audio_devices, "_CLIPPED_PEAK"))
 
 # And the choice itself has to be the same from one run to the next.
+#
+# The NAME is compared, not the index. The index is not a stable name for a
+# device — this file says so itself, further up: the list is not the same in
+# two processes, and the server's plug devices come and go. Measured on this
+# machine: two calls one second apart saw 10 input devices and then 8, and the
+# index of the chosen microphone moved with them — the same microphone, at a
+# different number. Comparing the index made this check report a change of
+# choice where there was none; comparing the name measures what it means.
+def _chosen_name(idx):
+    try:
+        return audio_devices._device_key(idx)
+    except Exception:
+        return (idx, "")
+
+
 try:
-    first = audio_devices._best_available("input")
-    second = audio_devices._best_available("input")
+    first = _chosen_name(audio_devices._best_available("input"))
+    second = _chosen_name(audio_devices._best_available("input"))
     check("the microphone that is chosen does not change with the room noise",
           first == second, f"{first} then {second}")
 except Exception as exc:
@@ -439,6 +454,130 @@ else:
         check("the child finds the device by name, not by index",
               answered and stale.returncode >= 0,
               ((stale.stdout or "") + (stale.stderr or "")).strip()[-160:])
+
+
+# ── THE SOUND GOES THROUGH THE SERVER ───────────────────────────────────────
+#
+# On a machine with PipeWire (Omarchy) the card belongs to the sound server: it
+# opens the PCM, and its mixer is what the user's volume slider moves. Measured
+# on this machine:
+#
+#     $ aplay -D hw:0,0 -f cd /dev/zero
+#     aplay: main:850: audio open error: Dispositivo ou recurso está ocupado
+#
+# — the server holds the playback device exclusively. And when the server's own
+# sink lost that race it died and did not come back:
+#
+#     spa.alsa: 'front:0': playback open failed: Device or resource busy
+#     wireplumber: s-monitors: Failed to create ALSA node alsa_output...:
+#                  Object activation aborted: PipeWire proxy destroyed
+#
+# …after which the only sink left was "auto_null" — the Dummy Output — and the
+# desktop's default output was a hole every application played into, with
+# nothing on any screen to say so.
+#
+# So two rules hold here:
+#
+#   * the app opens the device that goes THROUGH the server, not a raw card;
+#   * and when the server's default output IS a hole, the app says so — the
+#     quietest failure there is otherwise.
+#
+check("a sink named after a hole is recognised as a hole",
+      audio_devices._sink_name_is_null("auto_null") is True
+      and audio_devices._sink_name_is_null("Dummy Output") is True)
+check("a real sink is not a hole",
+      audio_devices._sink_name_is_null("alsa_output.pci-0000_00_1f.3.analog-stereo")
+      is False)
+
+# The verdict has to be able to say the bad thing, which means the hole has to
+# be recognised without a machine whose default sink is actually broken.
+_real_default_sink = audio_devices.sound_server_default_sink
+try:
+    audio_devices.sound_server_default_sink = lambda: "auto_null"
+    _hole = audio_devices.output_verdict()
+    check("a null sink is reported as a place the sound cannot go",
+          _hole.get("ok") is False, json.dumps(_hole, ensure_ascii=False))
+    check("and the report says how to bring it back",
+          "omarchy-restart-audio" in str(_hole.get("verdict") or ""),
+          str(_hole.get("verdict")))
+    check("and the tool that plays a tone refuses to ask whether it was heard",
+          audio_devices.play_tone("")["ok"] is False)
+finally:
+    audio_devices.sound_server_default_sink = _real_default_sink
+
+check("the assistant asks where the sound goes before it speaks",
+      "output_verdict" in main_source)
+check("and the tool that plays a tone asks too",
+      "output_verdict" in (ROOT / "core" / "audio_devices.py").read_text(
+          encoding="utf-8"))
+check("and there is a validator that PROVES the sound came out",
+      (ROOT / "tools" / "validate_audio_output.py").exists())
+
+_server_sink = audio_devices.sound_server_default_sink()
+if not _server_sink:
+    skip("the sound server's default sink can be read",
+         "no sound server on this machine")
+    skip("the system default goes through the sound server",
+         "no sound server on this machine")
+else:
+    check("the sound server's default sink can be read", bool(_server_sink),
+          _server_sink)
+    route = audio_devices.server_route_device("output")
+    if route is None:
+        skip("the system default goes through the sound server",
+             "this PortAudio has no route into the server")
+    else:
+        check("the system default goes through the sound server",
+              audio_devices.resolve("", "output") == route,
+              f"{audio_devices.resolve('', 'output')} vs {route}")
+        _rname = audio_devices.device_name(route, "output")
+        check("and the route is the server's own device, not a raw card",
+              _rname.lower() in ("pipewire", "pulse"), _rname)
+
+
+# ── THE APP MUST NOT TAKE THE CARD FROM THE SERVER ──────────────────────────
+#
+# Measured on this machine, with the project's own device enumeration running
+# while the audio services restarted:
+#
+#     enumeration running  -> the sink never came back; only "auto_null" was
+#                             left, and the default output was a hole
+#     enumeration idle     -> the sink came back normally, every time
+#
+# The enumeration alone is harmless — measured on its own, it does not take the
+# card. It is the PROBING that does: opening a raw ALSA device to see whether
+# it works is opening the card, and the server holds it exclusively.
+#
+# So a raw device that addresses a card the server owns is not offered and not
+# probed. These hold that in place.
+check("a raw device on a card the server owns is recognised",
+      audio_devices._addresses_a_server_card("HDA Intel PCH: ALC3204 Analog (hw:0,0)", {"0"}) is True
+      and audio_devices._addresses_a_server_card("plughw:0,0", {"0"}) is True)
+check("so is one of the card's plugin names",
+      audio_devices._addresses_a_server_card("front", {"0"}) is True
+      and audio_devices._addresses_a_server_card("hdmi", {"0"}) is True)
+check("but the server's own route is not",
+      audio_devices._addresses_a_server_card("pipewire", {"0"}) is False
+      and audio_devices._addresses_a_server_card("pulse", {"0"}) is False)
+check("and a card the server does not own is not either",
+      audio_devices._addresses_a_server_card("hw:1,0", {"0"}) is False)
+check("and with no sound server nothing is excluded",
+      audio_devices._addresses_a_server_card("hw:0,0", set()) is False)
+
+# The rule has to be in the enumeration itself — that is the code that probes.
+check("the enumeration does not probe a card the server owns",
+      "_addresses_a_server_card" in (ROOT / "core" / "audio_devices.py").read_text(
+          encoding="utf-8"))
+
+_server_cards = audio_devices._server_cards_cached()
+if not _server_cards:
+    skip("no raw device of a server card is offered",
+         "the sound server owns no card here")
+else:
+    _listed_out = audio_devices._query().get("output") or []
+    _raw = [n for n in _listed_out
+            if audio_devices._addresses_a_server_card(n, _server_cards)]
+    check("no raw device of a server card is offered", not _raw, str(_listed_out))
 
 
 print(f"{PASS} passed, {FAIL} failed" + (f", {SKIP} skipped" if SKIP else ""))

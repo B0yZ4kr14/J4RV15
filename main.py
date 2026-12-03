@@ -2941,6 +2941,17 @@ class JarvisLive:
         if _spk_dev is not None:
             print(f"[JARVIS] 🔊 Output device: {_spk_name}")
 
+        # WHERE THE SOUND GOES
+        #     A stream that opens and writes into a null sink says it spoke and
+        #     nobody heard it — the quietest failure there is, because nothing
+        #     on the screen is wrong. Measured on this machine: the server's
+        #     default was "auto_null" (the Dummy Output) after its sink died,
+        #     and the assistant spoke into it with no error anywhere.
+        _verdict = audio_devices.output_verdict()
+        if not _verdict.get("ok"):
+            print(f"[JARVIS] ⚠️  {_verdict.get('verdict')}")
+            self.ui.write_log(f"SYS: {_verdict.get('verdict')}")
+
         # A JACK output device cannot carry this app's audio: PortAudio's JACK
         # blocking write reads four bytes past the end of every buffer it is
         # given, and a process that dies inside the audio path takes the

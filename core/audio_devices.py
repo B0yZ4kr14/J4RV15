@@ -48,6 +48,12 @@ _chosen_api: dict = {"input": None, "output": None}
 # [(index, name, rate)]. Filled in by _query(), used by _best_available().
 _usable_index: dict = {"input": [], "output": []}
 
+# The cards the sound server owns, and when they were read. A card can appear
+# (a USB speaker plugged in) and one can disappear, so the answer is not kept
+# forever — but it is not asked again for every device either.
+_server_cards_cache: Optional[set] = None
+_server_cards_cache_at: float = 0.0
+
 # A microphone that hears a person at arm's length delivers samples well above
 # this. Below it, what arrived is silence. The number is the same one the
 # settings panel uses to tell "nothing arrived" from "something arrived".
@@ -233,6 +239,225 @@ _PREFERRED_APIS = {
 # WHAT IS REFUSED
 #     An OUTPUT device on the JACK host API. The microphone stays available:
 #     it is opened with a callback, which the backend handles.
+
+
+# ── The sound server owns the hardware ───────────────────────────────────────
+#
+# WHY
+#     On a machine with PipeWire (Omarchy) or PulseAudio, the card belongs to
+#     the sound server: it opens the PCM, and its mixer is what the user's
+#     volume slider moves. An application that addresses the card directly —
+#     "hw:0,0", "front", "plughw:0,0" — plays outside that mixer, and it
+#     takes the device away from the server.
+#
+# MEASURED, on this machine (PipeWire 1.6.9, WirePlumber, Hyprland)
+#     The server holds the playback PCM exclusively:
+#         $ aplay -D hw:0,0 -f cd /dev/zero
+#         aplay: main:850: audio open error: Dispositivo ou recurso está ocupado
+#     and when that exclusive open happened while the server was reopening its
+#     own sink, the sink died and did not come back:
+#         spa.alsa: 'front:0': playback open failed: Device or resource busy
+#         pw.node: (alsa_output.pci-0000_00_1f.3.analog-stereo) suspended -> error
+#         wireplumber: s-monitors: Failed to create ALSA node alsa_output...:
+#                      Object activation aborted: PipeWire proxy destroyed
+#     After that the only sink left was "auto_null" — the Dummy Output — and
+#     the desktop's default output was a hole every application played into.
+#     `omarchy-restart-audio` (WirePlumber + PipeWire + pipewire-pulse) is
+#     what brought the sink back.
+#
+# THE ROUTE THAT GOES THROUGH THE SERVER
+#     PortAudio in this build has no PulseAudio host API (measured: the host
+#     APIs are ALSA, OSS and JACK), so the server route is the ALSA device
+#     named "pipewire" — ALSA's own plugin, which hands the stream to PipeWire
+#     instead of opening the card. Measured: a tone written to it appears on
+#     the monitor of the server's sink, which is how one proves the sound went
+#     THROUGH the server rather than around it.
+#
+# WHY IT MATTERS
+#     Two things change when the sound goes through the server: the user's
+#     volume is in the path (the slider that moves the music moves the
+#     assistant), and the application no longer competes with the server for
+#     the card. That is the difference between an assistant people can hear and
+#     an assistant nobody hears.
+
+# A sink whose name says it is a hole rather than a speaker.
+_NULL_SINK_NAMES = ("auto_null", "null", "dummy")
+
+
+def sound_server_default_sink() -> str:
+    """The sound server's default output sink. "" when there is no server.
+
+    Asked with `pactl get-default-sink`, the same question the desktop's own
+    audio panel asks — so the answer here is the answer the user sees.
+    """
+    if _platform_is() != "Linux":
+        return ""
+    import shutil
+    import subprocess
+    if not shutil.which("pactl"):
+        return ""
+    try:
+        r = subprocess.run(["pactl", "get-default-sink"],
+                           capture_output=True, text=True, timeout=10)
+    except Exception:
+        return ""
+    if r.returncode != 0:
+        return ""
+    return (r.stdout or "").strip()
+
+
+def _sink_name_is_null(name: str) -> bool:
+    """Does this sink name say "a hole" rather than "a speaker"?
+
+    Split out from default_sink_is_null() so the rule can be tested without a
+    machine whose default sink happens to be broken.
+    """
+    low = (name or "").lower()
+    return any(tok in low for tok in _NULL_SINK_NAMES)
+
+
+def default_sink_is_null() -> bool:
+    """Is the server's default output a hole — the sound has nowhere to go?
+
+    THE FAILURE THIS CATCHES IS SILENT IN THE WORST WAY
+        The stream opens, the bytes are written, the app says it spoke, and
+        nothing came out. Measured on this machine after the sink died: the
+        default was "auto_null", the Dummy Output, and every application on
+        the desktop played into it without a word.
+
+    False when there is no server to ask — a machine without one has no hole.
+    """
+    return _sink_name_is_null(sound_server_default_sink())
+
+
+def server_route_device(kind: str) -> Optional[int]:
+    """The PortAudio device that plays THROUGH the sound server.
+
+    None when there is no server, or when the host API that reaches it is not
+    there — and then the caller uses the system default, which is what it did
+    before this existed.
+
+    A host API of its own is the cleanest route (PulseAudio's, when PortAudio
+    was built with it). Otherwise the route is ALSA's own plugin device, which
+    is named after the server it hands the stream to.
+    """
+    if _platform_is() != "Linux":
+        return None
+    if not sound_server_default_sink():
+        return None
+    try:
+        import sounddevice as sd
+        devices = list(sd.query_devices())
+        apis = [str(a.get("name") or "") for a in sd.query_hostapis()]
+    except Exception:
+        return None
+
+    chan = "max_input_channels" if kind == "input" else "max_output_channels"
+
+    for idx, dev in enumerate(devices):
+        if "pulse" in _host_api_name(dev, apis).lower() and dev.get(chan, 0) > 0:
+            return idx
+
+    for idx, dev in enumerate(devices):
+        if _host_api_name(dev, apis).lower() != "alsa":
+            continue
+        name = (dev.get("name") or "").strip().lower()
+        if name in ("pipewire", "pulse") and dev.get(chan, 0) > 0:
+            return idx
+    return None
+
+
+def output_verdict() -> dict:
+    """Where does the sound go? -> {"ok", "sink", "verdict"}.
+
+    Never raises: the answer is for the person in front of the panel, and a
+    question that raises is a question with no answer.
+    """
+    sink = sound_server_default_sink()
+    if not sink:
+        return {"ok": True, "sink": "",
+                "verdict": "This platform has no sound server to ask."}
+    if default_sink_is_null():
+        return {"ok": False, "sink": sink,
+                "verdict": ("The default output is a null sink — the sound has "
+                            "nowhere to go. On Omarchy: omarchy-restart-audio")}
+    return {"ok": True, "sink": sink,
+            "verdict": f"The sound goes to {sink}."}
+
+
+def _default_alsa_card() -> str:
+    """The ALSA card the plugin names ("front", "hdmi") point at.
+
+    Read from /proc/asound/cards, where the kernel lists them in the order the
+    plugins resolve them — the first one is the default. "0" is the answer on
+    every machine that has a card at all, but a card that answers differently
+    is a card that answers differently.
+    """
+    try:
+        with open("/proc/asound/cards", "r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line and line[0].isdigit():
+                    return line.split()[0]
+    except Exception:
+        pass
+    return "0"
+
+
+def _addresses_a_server_card(name: str, server_cards: set[str]) -> bool:
+    """Does this device open a card the sound server already owns?
+
+    WHY THIS IS ASKED AT ALL
+        The server holds the playback device exclusively — a second open gets
+        "Device or resource busy" — so a process that grabs the card first
+        takes it from the server, and the server's sink is never created.
+
+    MEASURED, on this machine, with the project's own device enumeration
+    running while the audio services restarted:
+
+        enumeration running  -> the sink never came back; only "auto_null"
+                                was left, and the default output was a hole
+        enumeration idle     -> the sink came back normally, every time
+
+        And that hole is the state the desktop was found in: the default output
+        was the Dummy Output, and the assistant spoke into it with nothing on
+        any screen to say so.
+
+        The enumeration itself is harmless — measured, on its own, it does not
+        take the card. It is the PROBING that does: opening a raw ALSA device
+        to see whether it works is opening the card.
+
+    THE NAMES
+        "hw:0,0" and "plughw:0,0" carry the card number. The plugin names
+        ("front", "hdmi") do not: they are the DEFAULT card, which on a machine
+        with a built-in sound card is the card the server owns.
+    """
+    if not server_cards:
+        return False
+    low = (name or "").strip().lower()
+    found = re.search(r"(?:plu)?hw:(\d+)", low)
+    if found:
+        return found.group(1) in server_cards
+    if low.startswith(_ALSA_DIRECT_NAMES):
+        return _default_alsa_card() in server_cards
+    return False
+
+
+def _server_cards_cached(ttl: float = 5.0) -> set[str]:
+    """The cards the sound server owns, remembered for a few seconds.
+
+    The enumeration asks this once per host API per direction, and the answer
+    costs a subprocess — so it is remembered, briefly. The cards do not change
+    from one second to the next, but a card that appears (a USB speaker plugged
+    in) has to be noticed before the next answer is wrong.
+    """
+    global _server_cards_cache, _server_cards_cache_at
+    now = time.monotonic()
+    if _server_cards_cache is not None and (now - _server_cards_cache_at) < ttl:
+        return _server_cards_cache
+    _server_cards_cache = _server_cards()
+    _server_cards_cache_at = now
+    return _server_cards_cache
 
 
 def _host_api_name(dev, apis) -> str:
@@ -814,6 +1039,7 @@ def _query() -> dict[str, list[str]]:
             apis = []
 
         preferred = _PREFERRED_APIS.get(platform.system(), ())
+        server_cards = _server_cards_cached()
 
         def _collect(api_filter, kind) -> list[tuple[int, str, int]]:
             """(index, name, rate) for named, non-pseudo devices on one side
@@ -832,6 +1058,12 @@ def _query() -> dict[str, list[str]]:
                 # Refused here, so such a device is neither listed nor probed.
                 # The microphone is not affected: it is opened with a callback.
                 if kind == "output" and _is_jack_api(_host_api_name(dev, apis)):
+                    continue
+                if kind == "output" and _addresses_a_server_card(
+                        name, server_cards):
+                    # Opening a raw card to see whether it works is TAKING the
+                    # card from the server — measured: with this probing, the
+                    # server's sink never came back (see the note above).
                     continue
                 if api_filter is not None:
                     api = apis[dev["hostapi"]].lower() if dev.get("hostapi", -1) < len(apis) else ""
@@ -1145,6 +1377,23 @@ def _best_available(kind: str) -> Optional[int]:
     return None
 
 
+def _server_route_fallback(kind: str) -> Optional[int]:
+    """The route into the sound server, for when the chosen device is refused.
+
+    The same answer as for "System default": the sound goes through the server
+    or it does not go through anything the user chose. Leaving it to PortAudio's
+    default index is how the app ends up on a raw card — outside the server's
+    mixer, where the user's volume is not in the path.
+    """
+    if kind != "output":
+        return None
+    route = server_route_device("output")
+    if route is not None:
+        print(f"[Audio] The system default output goes through the sound "
+              f"server — using '{_name_of(route, kind)}'")
+    return route
+
+
 def resolve(name: str, kind: str):
     """Turn a saved device name into something sounddevice accepts.
 
@@ -1169,6 +1418,14 @@ def resolve(name: str, kind: str):
             print(f"[Audio] The system default {kind} hears nothing while "
                   f"'{name}' does — using it instead")
             return best
+        if kind == "output":
+            # The system default is whatever the sound server routes to, and
+            # the route to it is a device of its own. Leaving it to PortAudio's
+            # default index is how the app ends up on a raw card — outside the
+            # server's mixer, where the user's volume is not in the path.
+            route = _server_route_fallback(kind)
+            if route is not None:
+                return route
         return None
 
     try:
@@ -1183,6 +1440,14 @@ def resolve(name: str, kind: str):
 
         want_in  = (kind == "input")
         chan_key = "max_input_channels" if want_in else "max_output_channels"
+
+        # The server owns the cards it holds, and opening one of those cards
+        # behind its back takes the hardware away from it (measured). But when
+        # the server is NOT working — its default output is a hole — the raw
+        # card is the only route left to any sound at all, so it stays.
+        server_cards = _server_cards_cached()
+        server_is_healthy = (bool(sound_server_default_sink())
+                              and not default_sink_is_null())
 
         # The JACK outputs, by name. A saved choice that points at one cannot
         # be honoured — PortAudio's JACK blocking write reads past the end of
@@ -1202,6 +1467,15 @@ def resolve(name: str, kind: str):
                 if dev.get(chan_key, 0) <= 0:
                     continue
                 if not want_in and _is_jack_api(_host_api_name(dev, apis)):
+                    continue
+                if (not want_in and server_is_healthy
+                        and _addresses_a_server_card(
+                            (dev.get("name") or "").strip(), server_cards)):
+                    # The server owns this card and is working: opening the raw
+                    # device behind its back is taking the hardware away from
+                    # it (measured — see _addresses_a_server_card). When the
+                    # server is NOT working, the raw device is the only route
+                    # to a sound, so it stays.
                     continue
                 if api_filter is not None:
                     api = apis[dev["hostapi"]].lower() if dev.get("hostapi", -1) < len(apis) else ""
@@ -1256,7 +1530,8 @@ def resolve(name: str, kind: str):
 
         print(f"[Audio] Saved {kind} device '{wanted}' is not available and no "
               f"other device could be opened — using the system default")
-        return None
+        route = _server_route_fallback(kind)
+        return route
     except Exception as e:
         print(f"[Audio] resolve({kind}) failed: {e} — using system default")
         return None
@@ -1367,6 +1642,11 @@ def play_tone(name: str, seconds: float = 0.6) -> dict:
         return {"ok": False,
                 "verdict": "This output is on JACK, and PortAudio's JACK backend "
                            "cannot carry this app's audio."}
+    verdict = output_verdict()
+    if not verdict.get("ok"):
+        # Asking "did you hear it?" when the sound has nowhere to go is a
+        # question with a cruel answer. Say where the sound went instead.
+        return verdict
     try:
         import numpy as np
         import sounddevice as sd
