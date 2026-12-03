@@ -54,6 +54,10 @@ _usable_index: dict = {"input": [], "output": []}
 _server_cards_cache: Optional[set] = None
 _server_cards_cache_at: float = 0.0
 
+# The PipeWire node ids that are real inputs, and when they were read.
+_server_inputs_cache: Optional[set] = None
+_server_inputs_cache_at: float = 0.0
+
 # A microphone that hears a person at arm's length delivers samples well above
 # this. Below it, what arrived is silence. The number is the same one the
 # settings panel uses to tell "nothing arrived" from "something arrived".
@@ -1267,6 +1271,95 @@ def _is_another_microphone(name: str, server_cards: set[str]) -> bool:
 _CLIPPED_PEAK = 32700
 
 
+def _server_input_node_ids() -> set[str]:
+    """The PipeWire node ids that are real inputs.
+
+    Read from `pw-dump` — the whole graph in one JSON document, about 20 ms —
+    and remembered for a few seconds, because it is asked once per candidate.
+
+    A node is a real input when its media class says so: "Audio/Source" is a
+    microphone or a line input, "Stream/Input/Audio/…" is a capture stream.
+    "Audio/Sink" and "Stream/Output/Audio" are the PLAYBACK, and opening one
+    of those as a microphone captures the music.
+
+    MEASURED, on this machine (PipeWire 1.6.9), the whole node list:
+
+        id= 63 Audio/Sink            'Áudio interno Estéreo analógico'
+        id= 64 Audio/Source          'Áudio interno Estéreo analógico'
+        id= 76 Audio/Source          'Kuba Disco'
+        id= 77 Stream/Input/Audio/…  'Bluetooth internal capture stream…'
+        id= 78 Audio/Sink            'Kuba Disco'
+        id= 87 Audio/Source          'Microphone Effects'
+        id= 38 Stream/Output/Audio   'ALSA Playback [BestCine]'
+    """
+    global _server_inputs_cache, _server_inputs_cache_at
+    now = time.monotonic()
+    if _server_inputs_cache is not None and (now - _server_inputs_cache_at) < 5.0:
+        return _server_inputs_cache
+    ids: set[str] = set()
+    try:
+        import shutil
+        import subprocess
+        if shutil.which("pw-dump"):
+            r = subprocess.run(["pw-dump"], capture_output=True, text=True,
+                               timeout=15)
+            if r.returncode == 0 and r.stdout:
+                for obj in json.loads(r.stdout):
+                    if not str(obj.get("type") or "").endswith(":Node"):
+                        continue
+                    info = obj.get("info") or {}
+                    props = obj.get("props") or info.get("props") or {}
+                    media = str(props.get("media.class") or "")
+                    if media.startswith("Audio/Source") or media.startswith(
+                            "Stream/Input/Audio"):
+                        ids.add(str(obj.get("id")))
+    except Exception:
+        pass
+    _server_inputs_cache = ids
+    _server_inputs_cache_at = now
+    return ids
+
+
+def _is_a_playback_tap(idx: int, name: str) -> bool:
+    """Is this "microphone" really the system playing, captured by mistake?
+
+    PipeWire publishes every stream's node and every sink's node as a JACK
+    source, so one of them can be opened as a microphone — and what comes out
+    is the music, not the room. Measured on this machine:
+
+        "PipeWire ALSA [BestCine]/ALSA Playback [BestCine]"   pico 32767
+        "Kuba Disco-78"  (the Bluetooth speaker's own sink)    pico 32767
+        "Áudio interno Estéreo analógico" (the real mic)      pico 10932
+
+    So the assistant could "hear" the music and call it a microphone — and the
+    microphone it chose changed from one call to the next, because a tap's
+    level is whatever is playing.
+
+    HOW A TAP IS RECOGNISED
+        A JACK device that names a playback is one of them. And a JACK device
+        that carries the node id of a node the server does NOT publish as an
+        input is a sink being captured. The id is in the name because the
+        description was already taken by another node of the same card — which
+        is why "Kuba Disco" is the microphone and "Kuba Disco-78" is the
+        speaker.
+    """
+    try:
+        import sounddevice as sd
+        dev = sd.query_devices(idx)
+        apis = [str(a.get("name") or "") for a in sd.query_hostapis()]
+        if not _is_jack_api(_host_api_name(dev, apis)):
+            return False
+    except Exception:
+        return False
+    low = (name or "").strip().lower()
+    if "playback" in low:
+        return True
+    found = re.search(r"-(\d+)$", low)
+    if found:
+        return found.group(1) not in _server_input_node_ids()
+    return False
+
+
 def _best_available(kind: str) -> Optional[int]:
     """A microphone that not only OPENS but actually HEARS.
 
@@ -1316,7 +1409,8 @@ def _best_available(kind: str) -> Optional[int]:
         return None
     server_cards = _server_cards()
     candidates = [c for c in _candidate_devices(kind)
-                   if _is_another_microphone(c[1], server_cards)]
+                   if _is_another_microphone(c[1], server_cards)
+                   and not _is_a_playback_tap(c[0], c[1])]
     if not candidates:
         return None
 

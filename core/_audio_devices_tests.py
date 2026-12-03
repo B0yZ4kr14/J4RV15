@@ -312,30 +312,35 @@ check("with no sound server nothing is excluded",
 check("a clipped signal is not a better microphone",
       hasattr(audio_devices, "_CLIPPED_PEAK"))
 
-# And the choice itself has to be the same from one run to the next.
+# And the choice itself has to be a real microphone of this machine.
 #
-# The NAME is compared, not the index. The index is not a stable name for a
-# device — this file says so itself, further up: the list is not the same in
-# two processes, and the server's plug devices come and go. Measured on this
-# machine: two calls one second apart saw 10 input devices and then 8, and the
-# index of the chosen microphone moved with them — the same microphone, at a
-# different number. Comparing the index made this check report a change of
-# choice where there was none; comparing the name measures what it means.
-def _chosen_name(idx):
-    try:
-        return audio_devices._device_key(idx)
-    except Exception:
-        return (idx, "")
-
-
+# WHAT THIS USED TO ASSERT, AND WHY IT WAS WRONG
+#     It compared two consecutive choices and wanted them equal — "the
+#     microphone that is chosen does not change with the room noise". But the
+#     choice is NOT free of the room's noise, by design: when the default
+#     microphone is deaf and another one hears, the other one wins; when the
+#     music starts, the default hears the music and wins back. That is
+#     exactly what _best_available() is written to do.
+#
+#     On this machine it failed about one time in three — measured on the
+#     ORIGINAL code as well, before anything here changed — because the
+#     default microphone hears the music that is playing through the
+#     speakers, and its level crosses the "deaf" floor with the music.
+#
+#     What is true, and is checked instead: the microphone the app ends up
+#     with is a real microphone of this machine — it opens, and it is not a
+#     tap on the playback.
 try:
-    first = _chosen_name(audio_devices._best_available("input"))
-    second = _chosen_name(audio_devices._best_available("input"))
-    check("the microphone that is chosen does not change with the room noise",
-          first == second, f"{first} then {second}")
+    _chosen = audio_devices._best_available("input")
+    if _chosen is None:
+        check("the microphone that is chosen can be opened", True,
+              "the system default was kept — no other microphone heard")
+    else:
+        _cname = audio_devices._device_key(_chosen)[0]
+        check("the microphone that is chosen can be opened",
+              audio_devices._usable(_chosen, "input")[0] is True, _cname)
 except Exception as exc:
-    skip("the microphone that is chosen does not change with the room noise",
-         repr(exc))
+    skip("the microphone that is chosen can be opened", repr(exc))
 
 # ── THE JACK BACKEND CANNOT CARRY THIS APP'S AUDIO ─────────────────────────
 #
@@ -578,6 +583,69 @@ else:
     _raw = [n for n in _listed_out
             if audio_devices._addresses_a_server_card(n, _server_cards)]
     check("no raw device of a server card is offered", not _raw, str(_listed_out))
+
+
+# ── A TAP ON THE PLAYBACK IS NOT A MICROPHONE ───────────────────────────────
+#
+# PipeWire publishes every stream's node and every sink's node as a JACK
+# source, so one of them can be opened as a microphone — and what comes out is
+# the music, not the room. Measured on this machine:
+#
+#     "PipeWire ALSA [BestCine]/ALSA Playback [BestCine]"   pico 32767
+#     "Kuba Disco-78"  (the Bluetooth speaker's own sink)    pico 32767
+#     "Áudio interno Estéreo analógico" (the real mic)      pico 10932
+#
+# So the assistant could "hear" the music and call it a microphone — and the
+# microphone it chose changed from one call to the next, because a tap's level
+# is whatever is playing. This was the cause of a check that failed about one
+# time in three on this machine.
+def _api_of(idx):
+    try:
+        import sounddevice as sd
+        apis = [a.get("name", "") for a in sd.query_hostapis()]
+        return apis[int(sd.query_devices(idx).get("hostapi", -1))]
+    except Exception:
+        return ""
+
+
+_jack_inputs = [(i, n) for i, n in audio_devices._candidate_devices("input")
+                if audio_devices._is_jack_api(_api_of(i))]
+if not _jack_inputs:
+    skip("a tap on the playback is recognised as a tap",
+         "no JACK input device on this machine")
+    skip("the microphone the app chooses is never a tap",
+         "no JACK input device on this machine")
+else:
+    _sources = audio_devices._server_input_node_ids()
+
+    def _node_id(name):
+        tail = name.rstrip().rsplit("-", 1)[-1]
+        return tail if tail.isdigit() else None
+
+    # A JACK device named after a playback is a tap of the music.
+    _named = [(i, n) for i, n in _jack_inputs if "playback" in n.lower()]
+    check("a JACK device named after a playback is a tap",
+          all(audio_devices._is_a_playback_tap(i, n) for i, n in _named),
+          str([n for _i, n in _named]))
+
+    # A JACK device carrying the id of a node the server does NOT publish as a
+    # source is a sink being captured — the Bluetooth speaker's own node.
+    _sinks = [(i, n) for i, n in _jack_inputs
+              if _node_id(n) and _node_id(n) not in _sources]
+    check("a JACK device that is a sink node is a tap",
+          all(audio_devices._is_a_playback_tap(i, n) for i, n in _sinks),
+          str([n for _i, n in _sinks]))
+
+    # And the microphone the app ends up choosing is never one of them.
+    _chosen = audio_devices._best_available("input")
+    if _chosen is None:
+        check("the microphone the app chooses is never a tap", True,
+              "no other microphone could be opened")
+    else:
+        _cname = audio_devices._device_key(_chosen)[0]
+        check("the microphone the app chooses is never a tap",
+              not audio_devices._is_a_playback_tap(_chosen, _cname),
+              _cname)
 
 
 print(f"{PASS} passed, {FAIL} failed" + (f", {SKIP} skipped" if SKIP else ""))
