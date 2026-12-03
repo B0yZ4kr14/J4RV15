@@ -131,6 +131,15 @@ Measured with the REA over the installed copy: the old prefix was in all
 none — but an install that **moves** the prefix has to take the old
 folder's bytecode with it.
 
+The same trap waits for the **user's own data**. It lives inside the app
+folder, and carrying it from one prefix to another with `rsync -a` or
+`shutil.copy2` preserves the mtime — so the `__pycache__` that came along
+keeps passing Python's freshness check, pointing at the old prefix. Six
+files were caught that way here, and the REA showed the old path inside
+them. The installer's own carry-over does not have the problem: it copies
+only what the `.gitignore` calls private, and `__pycache__/` is on that
+list. A hand-made copy has to do the same.
+
 ### 3. The product's name in a sentence about the upstream
 
 The substitution reaches "Mark LX" wherever it is, including in the text
