@@ -1,0 +1,2647 @@
+From 8c7f21d249a3fa8b4ca6518f444cc69cc2179e71 Mon Sep 17 00:00:00 2001
+From: b0yz4kr14 <b0yz4kr14@localhost>
+Date: Thu, 3 Dec 2026 14:59:27 -0300
+Subject: [PATCH] Rebrand: o fork passa a se chamar J4RV15, de ponta a ponta
+
+O upstream (FatihMakes/Mark-LVII) continua se chamando Mark LX. Este fork
+renomeia TUDO o que nomeia o programa:
+
+    o id da aplicacao e o nome no compositor   jarvis-marklx  ->  j4rv15
+    o prefixo da instalacao                    JARVIS-MarkLX  ->  J4RV15
+    o comando                                  jarvis-mark   ->  j4rv15
+    o modulo do comando                        jarvis_mark   ->  j4rv15
+    o instalador                               install_marklx->  install_j4rv15
+    a unidade systemd, os .desktop, o man page, o metainfo,
+    a regra do polkit, os pacotes deb/arch, os icones
+
+O que NAO foi renomeado e a persona: o nome que o assistente atende, a
+classe JarvisUI, o "Hey Jarvis". Isso e a configuracao do usuario, nao a
+identidade do programa - muda-lo mudaria como o assistant fala, e nao
+como ele se chama.
+
+TRES COISAS QUE UM TROCA DE TEXTO CRU NAO PEGA
+
+* A CHAVE DO KEYRING. core/paths.py:APP_ID e o escopo em que o keyring do
+  sistema guarda a chave de configuracao, e a entrada que guarda a chave
+  da API do usuario foi criada sob o id de antes da renomeacao - "Jarvis".
+  Entao LEGACY_APP_IDS a mantem: um segredo guardado sob um id antigo
+  ainda abre (core/oskey.py, core/secretstore.py). Tirar "Jarvis" de la
+  deixaria a entrada orfa e o app pediria uma chave que o usuario ja tem.
+
+* O PREFIXO DENTRO DO BYTECODE. Cada modulo compilado de uma instalacao
+  carrega o prefixo da instalacao como o caminho absoluto do proprio
+  codigo-fonte - ".../J4RV15/app/ui.py". Isso nao e cosmetico:
+  shutil.copy2 preserva o mtime, entao um .pyc vindo do prefixo antigo
+  ainda passa na conferences de frescor do Python e EXECUTA O CODIGO
+  ANTIGO. A copia do instalador exclui __pycache__ (decide o .gitignore
+  do proprio projeto), entao uma instalacao nova comeca sem nenhum; uma
+  instalacao que MUDA o prefixo tem de levar o bytecode antigo junto.
+  Medido com o REA sobre o .pyc instalado: a string do prefixo antigo
+  esta la, em todos os 214 modulos compilados.
+
+* O NOME DO PRODUTO NO TEXTO QUE FALA DO UPSTREAM. A substituicao trocou
+  "Mark LX" por "J4RV15" onde o texto falava do upstream - "J4RV15 e um
+  fork de J4RV15", "J4RV15 foi projetado por FatihMakes". O nome do
+  upstream voltou a ser o nome do upstream: o credito e dele, e a
+  linhagem (Mark LIX, LVIII, LVII, LVI, LV) continua intacta.
+
+O resto do texto tambem foi corrigido a mao: o readme ganhou a linha do
+J4RV15 na tabela da linhagem, o Quick Start passou a clonar este fork e a
+mostrar o instalador, a auditoria de dezembro ganhou a nota que diz que
+foi feita quando o projeto ainda se chamava Mark LX (e a frase do pedido
+original voltou como foi escrita), e o AGENTS.md ganhou a secao que
+explica a identidade, o id legado do keyring e o bytecode.
+
+A suite inteira passa: 1170 checks contados mais o _mark59_tests.
+---
+ .gitignore                                    |   6 +-
+ AGENTS.md                                     |  81 +++++++++++----
+ ...UDIT_2026-12.md => J4RV15_AUDIT_2026-12.md |  79 ++++++++-------
+ PLUGINS_EXTRAS_ARQUITECTURE.md                |  12 +--
+ REVERSE_ENGINEERING.md                        |   2 +-
+ actions/_open_app_tests.py                    |   8 +-
+ clap_launcher.pyw                             |   6 +-
+ config/{jarvis.ico => j4rv15.ico}             | Bin
+ core/_app_process_tests.py                    |   8 +-
+ core/_install_tests.py                        |  34 +++----
+ core/_mark60_tests.py                         |   4 +-
+ core/app_process.py                           |   8 +-
+ core/edition.py                               |   2 +-
+ core/paths.py                                 |  31 +++---
+ core/platform_support.py                      |   4 +-
+ core/reverse.py                               |   4 +-
+ core/voiceid.py                               |   2 +-
+ gui/theme.py                                  |   2 +-
+ gui/window.py                                 |   4 +-
+ main.py                                       |  10 +-
+ packaging/arch/PKGBUILD                       |  54 +++++-----
+ ...99-jarvis-marklx.rules => 99-j4rv15.rules} |   0
+ .../apps/{jarvis-marklx.png => j4rv15.png}    | Bin
+ .../apps/{jarvis-marklx.png => j4rv15.png}    | Bin
+ .../apps/{jarvis-marklx.png => j4rv15.png}    | Bin
+ .../apps/{jarvis-marklx.png => j4rv15.png}    | Bin
+ .../apps/{jarvis-marklx.png => j4rv15.png}    | Bin
+ .../apps/{jarvis-marklx.png => j4rv15.png}    | Bin
+ .../apps/{jarvis-marklx.png => j4rv15.png}    | Bin
+ ...start.desktop => j4rv15-autostart.desktop} |   8 +-
+ ...jarvis-marklx-launcher => j4rv15-launcher} |  20 ++--
+ .../common/{jarvis-marklx.1 => j4rv15.1}      |  16 +--
+ .../{jarvis-marklx.desktop => j4rv15.desktop} |  16 +--
+ ...arklx.metainfo.xml => j4rv15.metainfo.xml} |  10 +-
+ .../{jarvis-marklx.service => j4rv15.service} |   6 +-
+ packaging/debian/changelog                    |   6 +-
+ packaging/debian/control                      |   8 +-
+ packaging/debian/copyright                    |   6 +-
+ ...ian-overrides => j4rv15.lintian-overrides} |   4 +-
+ ...jarvis-marklx.postinst => j4rv15.postinst} |  12 +--
+ .../{jarvis-marklx.postrm => j4rv15.postrm}   |   0
+ .../{jarvis-marklx.prerm => j4rv15.prerm}     |   2 +-
+ .../{jarvis-marklx.udev => j4rv15.udev}       |   0
+ packaging/debian/rules                        |  20 ++--
+ readme.md                                     |  30 ++++--
+ requirements.txt                              |   2 +-
+ setup.py                                      |   6 +-
+ ..._jarvis_mark_tests.py => _j4rv15_tests.py} |  20 ++--
+ tools/analyze_plugins.py                      |   2 +-
+ tools/configure_assistant.py                  |   4 +-
+ tools/extras_manifest.json                    |   2 +-
+ .../{install_marklx.py => install_j4rv15.py}  |  92 +++++++++---------
+ tools/install_plugins.py                      |   2 +-
+ tools/{jarvis_mark.py => j4rv15.py}           |  46 ++++-----
+ tools/validate_accessibility.py               |   2 +-
+ tools/validate_computer_use.py                |  18 ++--
+ tools/validate_microphone.py                  |   2 +-
+ tools/validate_wayland.py                     |  28 +++---
+ ui.py                                         |  13 ++-
+ 59 files changed, 421 insertions(+), 343 deletions(-)
+ rename MARKLX_AUDIT_2026-12.md => J4RV15_AUDIT_2026-12.md (90%)
+ rename config/{jarvis.ico => j4rv15.ico} (100%)
+ rename packaging/common/{99-jarvis-marklx.rules => 99-j4rv15.rules} (100%)
+ rename packaging/common/icons/hicolor/128x128/apps/{jarvis-marklx.png => j4rv15.png} (100%)
+ rename packaging/common/icons/hicolor/16x16/apps/{jarvis-marklx.png => j4rv15.png} (100%)
+ rename packaging/common/icons/hicolor/24x24/apps/{jarvis-marklx.png => j4rv15.png} (100%)
+ rename packaging/common/icons/hicolor/256x256/apps/{jarvis-marklx.png => j4rv15.png} (100%)
+ rename packaging/common/icons/hicolor/32x32/apps/{jarvis-marklx.png => j4rv15.png} (100%)
+ rename packaging/common/icons/hicolor/48x48/apps/{jarvis-marklx.png => j4rv15.png} (100%)
+ rename packaging/common/icons/hicolor/64x64/apps/{jarvis-marklx.png => j4rv15.png} (100%)
+ rename packaging/common/{jarvis-marklx-autostart.desktop => j4rv15-autostart.desktop} (59%)
+ rename packaging/common/{jarvis-marklx-launcher => j4rv15-launcher} (83%)
+ rename packaging/common/{jarvis-marklx.1 => j4rv15.1} (81%)
+ rename packaging/common/{jarvis-marklx.desktop => j4rv15.desktop} (67%)
+ rename packaging/common/{jarvis-marklx.metainfo.xml => j4rv15.metainfo.xml} (85%)
+ rename packaging/common/{jarvis-marklx.service => j4rv15.service} (74%)
+ rename packaging/debian/{jarvis-marklx.lintian-overrides => j4rv15.lintian-overrides} (67%)
+ rename packaging/debian/{jarvis-marklx.postinst => j4rv15.postinst} (82%)
+ rename packaging/debian/{jarvis-marklx.postrm => j4rv15.postrm} (100%)
+ rename packaging/debian/{jarvis-marklx.prerm => j4rv15.prerm} (81%)
+ rename packaging/debian/{jarvis-marklx.udev => j4rv15.udev} (100%)
+ rename tools/{_jarvis_mark_tests.py => _j4rv15_tests.py} (94%)
+ rename tools/{install_marklx.py => install_j4rv15.py} (94%)
+ rename tools/{jarvis_mark.py => j4rv15.py} (86%)
+
+diff --git a/.gitignore b/.gitignore
+index b00495c..f49ae72 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -1,4 +1,4 @@
+-# ── MARK LX — what never belongs in the repository ────────────────────────────
++# ── J4RV15 — what never belongs in the repository ────────────────────────────
+ # Everything listed here is created by the app on first run. A fresh clone with
+ # none of it present boots straight to the setup screen, which is the intended
+ # first experience — so nothing here needs to be committed, and some of it must
+@@ -105,7 +105,7 @@ cache/
+ # ── Conversation memory (memory/conversations.py) — what you said, word for word ─
+ memory/conversations/
+ 
+-# ── Mark LX — voices and habits ────────────────────────────────────────────────
++# ── J4RV15 — voices and habits ────────────────────────────────────────────────
+ # Voiceprints of the people who live here (core/voiceid.py). Not recordings, but
+ # biometric data all the same: it never leaves this computer.
+ memory/voices.json
+@@ -137,7 +137,7 @@ shape_studio/
+ *.onnx
+ 
+ # ── Backups taken by the tools before they change something ──────────────────
+-# tools/install_marklx.py and the agent's own edits leave a copy behind. They
++# tools/install_j4rv15.py and the agent's own edits leave a copy behind. They
+ # are never part of a release: the release is made from the current file.
+ *.bak
+ *.bak.*
+diff --git a/AGENTS.md b/AGENTS.md
+index 7cb36b7..7ff4ffd 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,6 +1,6 @@
+ # AGENTS.md
+ 
+-MARK LX — a real-time voice assistant that hears, sees, speaks and controls the
++J4RV15 — a real-time voice assistant that hears, sees, speaks and controls the
+ computer (Gemini Live API, Qt 6 window). Cross-platform: Windows, macOS, Linux.
+ Python 3.11–3.13.
+ 
+@@ -22,7 +22,7 @@ passed a syntax check and did nothing when used.
+ - Start dev: `python main.py` — voice session plus window; paste the Gemini
+   API key in the setup screen that appears.
+ - Tray launcher: `clap_launcher.pyw` — a double clap starts the assistant.
+-- Installed copy: `jarvis-mark --start | --stop | --restart | --status` — the
++- Installed copy: `j4rv15 --start | --stop | --restart | --status` — the
+   command the installer writes into `~/.local/bin`. See "Running and stopping
+   the app" below.
+ - Release: `python tools/make_release.py` — a clean copy to publish, with no
+@@ -69,7 +69,7 @@ passed a syntax check and did nothing when used.
+ - `models/` — voiceprint, face and hand models (`voice/`, `face/`, `hands/`)
+ - `locales/` — translations (`en.json`, `names/language_names.json`)
+ - `tools/` — release packaging, the installer and small utilities:
+-  `make_release.py`, `install_marklx.py`, `jarvis_mark.py` (the `jarvis-mark`
++  `make_release.py`, `install_j4rv15.py`, `j4rv15.py` (the `j4rv15`
+   command), `validate_wayland.py`, `validate_computer_use.py`,
+   `configure_assistant.py`, `install_plugins.py`, `analyze_plugins.py`,
+   `extras_manifest.json`
+@@ -95,10 +95,10 @@ passed a syntax check and did nothing when used.
+ 
+ ## Running and stopping the app
+ 
+-- The installed copy is driven by **one command**, `jarvis-mark`, written into
++- The installed copy is driven by **one command**, `j4rv15`, written into
+   `~/.local/bin` by the installer:
+-  `jarvis-mark --start | --stop | --restart | --status`.
+-  It is a real program (`tools/jarvis_mark.py`), not a shell alias: an alias
++  `j4rv15 --start | --stop | --restart | --status`.
++  It is a real program (`tools/j4rv15.py`), not a shell alias: an alias
+   does not take arguments, and a shell function only exists in the shell that
+   defined it. `~/.local/bin` has to be on the `PATH`; the installer says so
+   when it is not.
+@@ -119,8 +119,8 @@ passed a syntax check and did nothing when used.
+   measured: exit code 139 on every stop — because the handler runs on the
+   thread that delivered the signal, not on the thread that owns the event
+   loop.
+-- Every stop leaves a trace: `~/.local/state/jarvis-marklx/shutdown.trace`
+-  (via `XDG_STATE_HOME`) and a line in `marklx.log`. That is where to look
++- Every stop leaves a trace: `~/.local/state/j4rv15/shutdown.trace`
++  (via `XDG_STATE_HOME`) and a line in `j4rv15.log`. That is where to look
+   when the app "did not close".
+ - The launcher takes a `flock`, so two starts cannot race.
+ 
+@@ -455,7 +455,7 @@ by hand.
+     compositor is already open and the portal then complains that the
+     connection is "already associated with an application ID".
+   - So the installer **hard-links** the interpreter under the app's own name
+-    (`~/.local/share/JARVIS-MarkLX/venv/bin/jarvis-marklx`) and the launcher
++    (`~/.local/share/J4RV15/venv/bin/j4rv15`) and the launcher
+     runs that one. A hard link, not a symlink: the kernel resolves a symlink,
+     so `/proc/self/exe` — and the name the compositor reads — would still be
+     the old one. The `.desktop` file's `StartupWMClass` says the same name.
+@@ -466,14 +466,14 @@ by hand.
+     `QCoreApplication` — asking the wrong class raises `AttributeError`, and
+     a blanket `except` would silently skip the line below it too.
+ 
+-## Installing on a machine (`tools/install_marklx.py`)
++## Installing on a machine (`tools/install_j4rv15.py`)
+ 
+-- The installer owns `~/.local/share/JARVIS-MarkLX/`. It refuses to run
++- The installer owns `~/.local/share/J4RV15/`. It refuses to run
+   while an instance is up (`running_instances()` reads `/proc`), because an
+   install underneath a running app moves the folder the process writes the
+   API key and the memory back to.
+ - The environment must stand on **this install's own runtime**
+-  (`~/.local/share/JARVIS-MarkLX/python/`). It used to lean on the portable
++  (`~/.local/share/J4RV15/python/`). It used to lean on the portable
+   CPython that JARVIS CyberBot brings along — a venv built on another
+   program's files stops working the day that program is uninstalled. The
+   runtime is copied (never moved) and `pyvenv.cfg` is rewritten; nothing of
+@@ -484,9 +484,9 @@ by hand.
+   between sessions and runs the named interpreter.
+ - The uninstaller moves `app`, `venv` and `python` aside instead of
+   deleting them, and removes nothing of CyberBot's.
+-- `python tools/install_marklx.py --check` reports what is installed without
++- `python tools/install_j4rv15.py --check` reports what is installed without
+   changing anything; `--dry-run` prints every step.
+-- The installer writes the `jarvis-mark` command into `~/.local/bin` (the
++- The installer writes the `j4rv15` command into `~/.local/bin` (the
+   XDG bin dir) and **enables** the user unit `ydotoold.service` in
+   `~/.config/systemd/user/` — the button of the mouse comes from `ydotool`,
+   which needs that daemon running. Both are removed by the uninstaller.
+@@ -503,8 +503,51 @@ by hand.
+ - `packaging/` holds the distribution side of the same contract:
+   `packaging/common/` (systemd units, `.desktop` entries, polkit rule,
+   man page, icons), `packaging/debian/` and `packaging/arch/` (the two
+-  distributions). The `.desktop` `StartupWMClass` must keep saying
+-  `jarvis-marklx` — that is the application id the compositor shows.
++  distributions). The `.desktop` `StartupWMClass` says `j4rv15`, and it
++  has to say the name of the **executable**, because that is where the
++  compositor reads the application id from — the same name the installer
++  hard-links the interpreter under, and the same one the unit's
++  `ExecStart` names.
++
++## The identity of this fork (J4RV15)
++
++This repository is a fork of Mark LX (FatihMakes/Mark-LVII). The upstream
++keeps its name; this fork renamed **everything that names the program** —
++the app id, the compositor name, the command, the install prefix, the
++systemd unit, the desktop entries, the package names, the icons. What was
++NOT renamed is the assistant's persona: the name it answers to, the class
++`JarvisUI`, the "Hey Jarvis" wake word. That is the user's setting, not
++the program's identity, and changing it would change how the assistant
++speaks rather than what it is called.
++
++| What | Where it is decided |
++|---|---|
++| `j4rv15` — the app id, the compositor name, the `StartupWMClass` | `ui.py:APP_ID`, `core/paths.py:PRODUCT` |
++| `~/.local/share/J4RV15/` — the install prefix | `tools/install_j4rv15.py:PREFIX_DEFAULT` |
++| `j4rv15 --start \| --stop \| --restart \| --status` — the command | `~/.local/bin/j4rv15`, written by the installer |
++| `j4rv15.service` — the unit | `packaging/common/j4rv15.service` |
++
++**THE OLD ID IS STILL A VALID KEY.** `core/paths.py:APP_ID` is the scope
++the OS keyring holds the settings key under, and the entry that holds the
++user's API key was made under the id this program had before the rename —
++"Jarvis". So `LEGACY_APP_IDS` keeps it, and a secret stored under an older
++id still opens (core/oskey.py, core/secretstore.py). Dropping "Jarvis" from
++that tuple would orphan the keyring entry, and the app would ask the user
++for a key it already has.
++
++**THE INSTALLED COPY KEEPS THE PREFIX INSIDE ITS BYTECODE.** Every compiled
++module of an installed app has the install prefix baked into it as the
++absolute path of its own source — `.../J4RV15/app/ui.py`. That is not
++cosmetic: `shutil.copy2` preserves the mtime, so a `.pyc` carried over from
++the previous prefix can still pass Python's freshness check and RUN THE OLD
++CODE. The installer's copy step excludes `__pycache__` (the project's own
++.gitignore decides), so a fresh install starts without any; an install that
++MOVES the prefix has to take the old folder's bytecode with it.
++
++**THE RENAME IS A PATCH, NOT A ONE-OFF.** `patches/` holds the rebrand as a
++git patch and the guide for applying it to the next upstream release, so a
++new upstream version is renamed the same way instead of by hand. See
++`patches/README.md`.
+ 
+ ## Code style
+ 
+@@ -524,7 +567,7 @@ by hand.
+ - The tests are plain scripts, not pytest: each file has a `check()` helper,
+   prints `N passed, M failed` and exits non-zero on failure. Run them from the
+   project root, one at a time:
+-  - `python core/_mark60_tests.py` — Mark LX features (imports `main.py`)
++  - `python core/_mark60_tests.py` — J4RV15 features (imports `main.py`)
+   - `python core/_mark59_tests.py` — presence and conversation memory
+   - `python core/_aec_tests.py` — acoustic echo cancellation
+   - `python core/_audio_devices_tests.py` — which devices exist, and which
+@@ -549,7 +592,7 @@ by hand.
+   - `python actions/_computer_control_tests.py` — driving the computer
+   - `python actions/_open_app_tests.py` — opening an application, and noting
+     the process it started
+-  - `python tools/_jarvis_mark_tests.py` — the `jarvis-mark` command
++  - `python tools/_j4rv15_tests.py` — the `j4rv15` command
+   - `python -m providers._tests` — provider self-test
+ - Two of them must run as modules (`-m`), not as file paths: `_clap_tests`
+   imports `core.clap`, so `python core/_clap_tests.py` dies with
+@@ -572,7 +615,7 @@ by hand.
+   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
+   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
+   + 19 (app_process) + 27 (appidentity) + 31 (atspi) + 29 (computer_control)
+-  + 8 (open_app) + 31 (jarvis_mark) + 125 (providers) + 34 (audio_devices).
++  + 8 (open_app) + 31 (j4rv15) + 125 (providers) + 34 (audio_devices).
+   The audio_devices suite was already there and was simply not counted; it
+   grew by eight checks when the JACK rule arrived.
+ - The suite used to carry one failure, and it was not "theirs": `core/_plugins_tests.py`
+diff --git a/MARKLX_AUDIT_2026-12.md b/J4RV15_AUDIT_2026-12.md
+similarity index 90%
+rename from MARKLX_AUDIT_2026-12.md
+rename to J4RV15_AUDIT_2026-12.md
+index 8014406..14f7fe3 100644
+--- a/MARKLX_AUDIT_2026-12.md
++++ b/J4RV15_AUDIT_2026-12.md
+@@ -1,9 +1,16 @@
+-# MARK LX — auditoria completa do MCode, do JARVIS e do host Wayland
++# J4RV15 — auditoria completa do MCode, do JARVIS e do host Wayland
++
++> **Nota sobre o nome.** Esta auditoria foi feita em 1 de dezembro de 2026,
++> quando o projeto ainda se chamava **Mark LX** e vivia em
++> `~/.local/share/JARVIS-MarkLX/`. Em dezembro de 2026 o fork passou a se
++> chamar **J4RV15**, e os nomes neste documento foram trocados junto — o
++> código auditado é o mesmo. A frase em **Alvo** é a citação do pedido
++> original e ficou como ele foi escrito.
+ 
+ **Data:** 1 de dezembro de 2026
+ **Máquina:** Omarchy / Hyprland 0.56.2 / wlroots, XDG_SESSION_TYPE=wayland
+ **Projecto:** `/home/b0yz4kr14/Projects/JARVIS/Mark60` (workspace) e
+-`~/.local/share/JARVIS-MarkLX/` (instalação viva)
++`~/.local/share/J4RV15/` (instalação viva)
+ **Alvo:** "Corrija, aprimore e REFATORE a instalação do JARVIS — MARK LX no host local."
+ 
+ ---
+@@ -15,7 +22,7 @@
+ | Defeitos reais encontrados no host | **13** |
+ | Defeitos corrigidos | **13** |
+ | Novos ficheiros | `core/resample.py`, `core/screeninput.py`, `core/_resample_tests.py`, `core/_install_tests.py`, `tools/validate_wayland.py` |
+-| Ficheiros alterados | `main.py`, `ui.py`, `core/audio_devices.py`, `core/presence.py`, `core/language.py`, `core/voiceid.py`, `core/screenact.py` (doc), `actions/screen_processor.py`, `requirements.txt`, `tools/install_marklx.py`, `tools/validate_wayland.py`, `Plugins_Extras/*` (4 plugins) |
++| Ficheiros alterados | `main.py`, `ui.py`, `core/audio_devices.py`, `core/presence.py`, `core/language.py`, `core/voiceid.py`, `core/screenact.py` (doc), `actions/screen_processor.py`, `requirements.txt`, `tools/install_j4rv15.py`, `tools/validate_wayland.py`, `Plugins_Extras/*` (4 plugins) |
+ | Suítes de teste | **15**, 1007 asserções, **0 falhas** |
+ | Validação real no Wayland | **17/17** |
+ | Auditoria REA da instalação | **0 exposições** |
+@@ -42,7 +49,7 @@ escrito não estava declarado em lado nenhum — faltava a dependência inteira.
+ ### 2.1 Skills (catálogo local, ~90)
+ 
+ O MCode carrega skills por Plugin e por âmbito. As famílias relevantes para o
+-MARK LX são:
++J4RV15 são:
+ 
+ | Família | Skills | Para quê |
+ |---|---|---|
+@@ -145,7 +152,7 @@ G youtube_video
+ 
+ ## 4. Boas práticas (com fonte)
+ 
+-| Prática | Fonte | Aplicação ao MARK LX |
++| Prática | Fonte | Aplicação ao J4RV15 |
+ |---|---|---|
+ | Wayland não permite a um programa conduzir outro pelo display server; o compositor oferece a porta (`grim`, `hyprctl`, `wtype`, `ydotool`) | [wlroots/Wayland security](https://wayland.freedesktop.org/) | `core/wayland.py` — já era a arquitectura do projecto |
+ | `wlr-screencopy-unstable-v1` via `grim` é preferível ao portal PipeWire para capturas | ADR-0001 do Omarchy-AI | `core/wayland.capture_output()` |
+@@ -153,7 +160,7 @@ G youtube_video
+ | Input no Wayland não passa pelo portal: usa `/dev/uinput` (como o `ydotool`) | [wlroots input](https://gitlab.freedesktop.org/wlroots/wlroots) | `core/wayland.click()` |
+ | `xdg-desktop-portal-hyprland` não tem RemoteDesktop | portal do Hyprland | o input passa por `wtype`/`ydotool` |
+ | Hyprland 0.55+ usa **Lua** no `hyprctl dispatch` | [Hyprland 0.56 changelog](https://github.com/hyprwm/Hyprland) | `core/wayland.dispatch()` tenta Lua e recorda a variante |
+-| Capturar o monitor **antes** de mapear a layer-shell surface, senão o editor aparece na própria captura | Omasnap | o HUD do MARK LX é um widget filho da janela principal — não há layer-shell |
++| Capturar o monitor **antes** de mapear a layer-shell surface, senão o editor aparece na própria captura | Omasnap | o HUD do J4RV15 é um widget filho da janela principal — não há layer-shell |
+ | O `window_id` (app_id) tem de coincidir com o `.desktop` para o lançador reconhecer a janela | wlroots `xdg-foreign` | **corrigido** (§5.6) |
+ 
+ ---
+@@ -246,34 +253,34 @@ terceira funciona sem efeitos secundários:
+ 
+ | Tentativa | Resultado |
+ |---|---|
+-| `QCoreApplication.setApplicationName("jarvis-marklx")` antes do `QApplication` | **não muda o `app_id`** — a janela continua "python3" |
+-| `QGuiApplication.setDesktopFileName("jarvis-marklx")` depois do `QApplication` | muda o `app_id`, mas a ligação ao compositor já está aberta: o portal reclama *"Connection already associated with an application ID"* |
++| `QCoreApplication.setApplicationName("j4rv15")` antes do `QApplication` | **não muda o `app_id`** — a janela continua "python3" |
++| `QGuiApplication.setDesktopFileName("j4rv15")` depois do `QApplication` | muda o `app_id`, mas a ligação ao compositor já está aberta: o portal reclama *"Connection already associated with an application ID"* |
+ | **o executável com o nome certo** | **funciona, e sem aviso nenhum** |
+ 
+ O que está por trás disto: no Wayland, o compositor mostra a janela sob o
+ *application id* que o cliente declara, e o Qt deriva esse id do **nome do
+ ficheiro do executável**, sem o último sufixo. `python3.13` chega ao
+-compositor como "python3"; um executador chamado `jarvis-marklx` chega
+-como "jarvis-marklx".
++compositor como "python3"; um executador chamado `j4rv15` chega
++como "j4rv15".
+ 
+ **Correcção.** O instalador cria um **hard link** do interpretador com o
+-nome da aplicação (`venv/bin/jarvis-marklx`) e o launcher corre esse. É um
++nome da aplicação (`venv/bin/j4rv15`) e o launcher corre esse. É um
+ hard link e não um symlink porque o kernel resolve o symlink — o
+ `/proc/self/exe` e portanto o nome que o compositor lê continuariam a ser os
+ antigos. `ui.py:_identify_app()` continua a definir `applicationName`,
+ `displayName` e `organizationName` antes do `QApplication` existir, porque
+ esses são o que o `WM_CLASS` do X11 e a barra de tarefas lêem.
+ 
+-**Comprovado:** `class=jarvis-marklx`, `xwayland: 0`, zero avisos do portal.
++**Comprovado:** `class=j4rv15`, `xwayland: 0`, zero avisos do portal.
+ 
+ ### 5.7 O log só aparecia quando a app saía
+ 
+-O Python bloqueia a saída num ficheiro. `marklx.sh` passa agora `-u`, e o
+-log é escrito em `~/.local/share/JARVIS-MarkLX/marklx.log` em tempo real.
++O Python bloqueia a saída num ficheiro. `j4rv15.sh` passa agora `-u`, e o
++log é escrito em `~/.local/share/J4RV15/j4rv15.log` em tempo real.
+ 
+ **Acrescentado:** o log era *acumulado* — um traceback de três sessões atrás
+ ficava no topo do ficheiro e parecia que o assistente estava partido. Cada
+-arranque move o log anterior para `marklx.log.1` e começa um log novo.
++arranque move o log anterior para `j4rv15.log.1` e começa um log novo.
+ 
+ ### 5.8 A detecção de presença perguntava ao X11
+ 
+@@ -287,7 +294,7 @@ guardado e o tempo contado a partir daí.
+ 
+ ### 5.9 A instalação podia destruir os dados do utilizador
+ 
+-Três problemas no `tools/install_marklx.py`:
++Três problemas no `tools/install_j4rv15.py`:
+ 
+ 1. **Reinstalar por cima de uma app a correr.** A pasta é movida de lado, a
+    app que estava a correr continua a escrever `config/api_keys.json` e
+@@ -306,15 +313,15 @@ sessão e quantos plugins há.
+ 
+ ### 5.10 O ambiente virtual vivia emprestado à outra aplicação
+ 
+-O `venv` do MARK LX apontava para o CPython portátil que o **JARVIS
++O `venv` do J4RV15 apontava para o CPython portátil que o **JARVIS
+ CyberBot** traz no seu folder (`~/.local/share/JARVIS-CyberBot/python/…`).
+ Nada se misturava — são pastas separadas — mas era um **empréstimo**: no dia
+ em que o CyberBot fosse desinstalado, o `pyvenv.cfg` apontava para um
+-directório que já não existia, e o MARK LX deixava de encontrar a sua
++directório que já não existia, e o J4RV15 deixava de encontrar a sua
+ biblioteca padrão.
+ 
+ **Correção.** O instalador copia o runtime para
+-`~/.local/share/JARVIS-MarkLX/python/` e reescreve o `home` do `pyvenv.cfg`
++`~/.local/share/J4RV15/python/` e reescreve o `home` do `pyvenv.cfg`
+ para a cópia. O CyberBot é só **lido** — nada dele é movido, editado ou
+ removido. O `--check` confirma agora que o ambiente está de pé sobre o
+ runtime desta instalação.
+@@ -393,13 +400,13 @@ perguntas que um teste unitário não pode fazer.
+ ✓ capture-content: the picture has real content (tones 0–255)
+ ✓ move_cursor: the compositor accepted the move ((2288, 278) → (1400, 400))
+ ✓ move_cursor-exact: the pointer is exactly at (1400, 400)
+-✓ focus: the front window is 'MARKLX-VALIDATION'
++✓ focus: the front window is 'J4RV15-VALIDATION'
+ ✓ clicking-target: the pointer is at (2216, 206), the button is at (2216, 206)
+ ✓ input-window: mapped, 1100x734, the compositor put it at 1666,149
+-✓ typing: wtype delivered 'MARKLX-OK' into the field
++✓ typing: wtype delivered 'J4RV15-OK' into the field
+ ✓ clicking: the button was pressed 1 time(s)
+ ✓ app-starts: the app is running
+-✓ app-window: the window 'JARVIS — MARK LX' is mapped at 1690,173 (1100x734)
++✓ app-window: the window 'JARVIS — J4RV15' is mapped at 1690,173 (1100x734)
+ ✓ app-painted: the window area holds 98311 colours
+ ✓ app-stops: the app stopped when asked
+ ```
+@@ -425,7 +432,7 @@ compositor a tinha em (2245, 27). A única autoridade é o compositor.
+ 
+ ## 7. Auditoria REA da instalação
+ 
+-`mcp__rea__audit_release_exposure ~/.local/share/JARVIS-MarkLX/app`
++`mcp__rea__audit_release_exposure ~/.local/share/J4RV15/app`
+ 
+ | | |
+ |---|---|
+@@ -486,21 +493,21 @@ e alemão — e a dizer que duas palavras **não** são uma língua.
+ ### 9.1 Como está a instalação agora
+ 
+ ```
+-~/.local/share/JARVIS-MarkLX/
++~/.local/share/J4RV15/
+ ├── app/                      a cópia limpa do projecto (308 ficheiros)
+ ├── venv/                     o ambiente, sobre o runtime desta instalação
+-│   └── bin/jarvis-marklx     o interpretador com o nome da app (hard link)
++│   └── bin/j4rv15     o interpretador com o nome da app (hard link)
+ ├── python/                   o runtime COPIADO (o CyberBot é só lido)
+ ├── autostart/                a entrada de autostart, desligada por omissão
+-├── marklx.sh                 o launcher (flock, log rotacionado)
++├── j4rv15.sh                 o launcher (flock, log rotacionado)
+ ├── diagnostico.sh            o que está instalado e o que funciona
+ ├── desinstalar.sh            remove, movendo de lado
+ ├── inicio-automatico.sh      liga / desliga / estado do arranque automático
+-├── marklx.log                o log desta sessão
+-└── marklx.log.1              o log da sessão anterior
++├── j4rv15.log                o log desta sessão
++└── j4rv15.log.1              o log da sessão anterior
+ ```
+ 
+-`~/.local/share/applications/jarvis-marklx.desktop` — `StartupWMClass=jarvis-marklx`,
++`~/.local/share/applications/j4rv15.desktop` — `StartupWMClass=j4rv15`,
+ o mesmo nome que a janela leva no compositor.
+ **Sem** entrada em `~/.config/autostart/`: o arranque automático está
+ desligado.
+@@ -516,10 +523,10 @@ cd /home/b0yz4kr14/Projects/JARVIS/Mark60
+ .venv/bin/python tools/validate_wayland.py
+ 
+ # a instalação
+-.venv/bin/python tools/install_marklx.py --dry-run   # ver o que faria
+-.venv/bin/python tools/install_marklx.py              # instalar
+-.venv/bin/python tools/install_marklx.py --check      # só verificar
+-~/.local/share/JARVIS-MarkLX/diagnostico.sh           # o que está instalado
++.venv/bin/python tools/install_j4rv15.py --dry-run   # ver o que faria
++.venv/bin/python tools/install_j4rv15.py              # instalar
++.venv/bin/python tools/install_j4rv15.py --check      # só verificar
++~/.local/share/J4RV15/diagnostico.sh           # o que está instalado
+ 
+ # os testes (15 suítes, 990 asserções)
+ for t in core/_mark60_tests.py core/_mark59_tests.py core/_aec_tests.py \
+@@ -533,10 +540,10 @@ done
+ .venv/bin/python -m providers._tests | tail -1
+ 
+ # o log da app, em tempo real
+-tail -f ~/.local/share/JARVIS-MarkLX/marklx.log
++tail -f ~/.local/share/J4RV15/j4rv15.log
+ ```
+ 
+ **Para o utilizador:** a app arranca com o ícone no menu (Utilitários) ou
+-com `~/.local/share/JARVIS-MarkLX/marklx.sh`. O arranque automático está
+-**desligado** — `~/.local/share/JARVIS-MarkLX/inicio-automatico.sh ligar`
++com `~/.local/share/J4RV15/j4rv15.sh`. O arranque automático está
++**desligado** — `~/.local/share/J4RV15/inicio-automatico.sh ligar`
+ liga-o. O JARVIS CyberBot não foi tocado.
+diff --git a/PLUGINS_EXTRAS_ARQUITECTURE.md b/PLUGINS_EXTRAS_ARQUITECTURE.md
+index a8816c2..b37c1e5 100644
+--- a/PLUGINS_EXTRAS_ARQUITECTURE.md
++++ b/PLUGINS_EXTRAS_ARQUITECTURE.md
+@@ -2,7 +2,7 @@
+ 
+ **Data:** 2026-12-01
+ **Origem:** `~/Projects/JARVIS/Mark60/Plugins_Extras/` (26 ficheiros soltos + 15 `.zip`)
+-**Destino:** `plugins/` no workspace e em `~/.local/share/JARVIS-MarkLX/app/plugins/`
++**Destino:** `plugins/` no workspace e em `~/.local/share/J4RV15/app/plugins/`
+ 
+ ---
+ 
+@@ -207,7 +207,7 @@ O grupo que mais toca em dados privados, e por isso o que mais `guarded` tem.
+ 
+ ### 4.5 Nuvem e delegação — `cloud_agent`
+ 
+-`cloud_agent` (1 120 l., do *Hostinger VPS.zip*) é o plugin que liga o MARK LX
++`cloud_agent` (1 120 l., do *Hostinger VPS.zip*) é o plugin que liga o J4RV15
+ ao corpo na nuvem do utilizador: **delega** trabalho longo (investigação,
+ relatórios) para um servidor próprio, e traz de volta **lembretes
+ repetitivos** e o **briefing** do telefone. Tem a maior superfície de
+@@ -217,7 +217,7 @@ Dependências resolvidas e verificadas uma a uma antes de o instalar:
+ `core/cloud.py`, `core/confirm.py`, `core/outcome.py`,
+ `actions/background_monitor.py`, `actions/reminder.py`,
+ `plugins/_telegram_ops.py`, `memory/config_manager.py`, `memory/memory_manager.py`
+-— todas existem no MARK LX. É o único plugin que importa `actions/` **e**
++— todas existem no J4RV15. É o único plugin que importa `actions/` **e**
+ `core/` **e** `plugins/`.
+ 
+ Sem código de emparelhamento, responde exactamente o que se espera:
+@@ -276,9 +276,9 @@ Corrigido o manifesto: `skip` passa a conter **só** `cloud.py` e `reminder.py`,
+ com os motivos correctos:
+ 
+ - **`cloud.py`** (145 KB) — é o motor do agente de nuvem, **não** tem `PLUGIN`.
+-  Duplicaria o `core/cloud.py` que o MARK LX já traz. Fora.
++  Duplicaria o `core/cloud.py` que o J4RV15 já traz. Fora.
+ - **`reminder.py`** (414 l.) — módulo auxiliar **sem `PLUGIN`** e que ninguém
+-  importa (o `cloud_agent` usa o `actions/reminder.py` do MARK LX). Fora, para
++  importa (o `cloud_agent` usa o `actions/reminder.py` do J4RV15). Fora, para
+   não ser rejeitado pelo loader.
+ 
+ ### 5.3 Falso positivo do scanner de dependências — anotado
+@@ -343,7 +343,7 @@ print(json.dumps({'imports': [], 'plugins': sorted(
+ timeout 900 .venv/bin/python core/_smoke_harness.py "$PWD" "$SPEC" > /tmp/smoke.json
+ 
+ # 4. a instalação real
+-.venv/bin/python tools/install_plugins.py --target ~/.local/share/JARVIS-MarkLX/app/plugins
++.venv/bin/python tools/install_plugins.py --target ~/.local/share/J4RV15/app/plugins
+ ```
+ 
+ O veredicto do harness é a linha `@@REPORT@@` do fim: `"plugins"` com 40
+diff --git a/REVERSE_ENGINEERING.md b/REVERSE_ENGINEERING.md
+index 411816d..c97f8a0 100644
+--- a/REVERSE_ENGINEERING.md
++++ b/REVERSE_ENGINEERING.md
+@@ -1,7 +1,7 @@
+ # 🔬 Engenharia reversa — REA + Ghidra no JARVIS
+ 
+ Este documento descreve a integração entre o **REA (Reverse Engineer Anything)**
+-e o **Ghidra** dentro do MARK LX: o que ela faz, como instalar, como usar e
++e o **Ghidra** dentro do J4RV15: o que ela faz, como instalar, como usar e
+ por que cada decisão foi tomada.
+ 
+ O assistente passa a poder ler um programa compilado **sem executá-lo**: dizer do
+diff --git a/actions/_open_app_tests.py b/actions/_open_app_tests.py
+index 287f120..df9cab3 100644
+--- a/actions/_open_app_tests.py
++++ b/actions/_open_app_tests.py
+@@ -60,8 +60,8 @@ def check(name, cond, detail=""):
+ #     started under; that is a fact about the kernel, and the test does not
+ #     pretend otherwise. What it checks is the NOTE, and the close that the
+ #     note allows.
+-tmp = tempfile.mkdtemp(prefix="marklx-openapp-")
+-app_path = Path(tmp) / "marklx-fake-app"
++tmp = tempfile.mkdtemp(prefix="j4rv15-openapp-")
++app_path = Path(tmp) / "j4rv15-fake-app"
+ app_path.write_text("#!/bin/sh\nexec /bin/sleep 60\n", encoding="utf-8")
+ app_path.chmod(app_path.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
+ 
+@@ -72,7 +72,7 @@ started = []
+ try:
+     before = set(appidentity._OPENED_BY_US)
+     try:
+-        launched = open_app._launch_linux("marklx-fake-app")
++        launched = open_app._launch_linux("j4rv15-fake-app")
+     except Exception as exc:            # a launcher must never raise
+         launched = False
+         print(f"[test] the launcher raised: {exc!r}")
+@@ -91,7 +91,7 @@ try:
+         # assistant's own tree, so without the note the guard refuses it —
+         # which is exactly what happened on Linux, where the plain launcher
+         # path never noted anything.
+-        match = appidentity.Match(pid=pid, name="marklx-fake-app", score=100,
++        match = appidentity.Match(pid=pid, name="j4rv15-fake-app", score=100,
+                                    is_self=False)
+         gone, detail = appidentity.request_close(match)
+         check("an application the assistant opened can be closed",
+diff --git a/clap_launcher.pyw b/clap_launcher.pyw
+index 9c424d5..3ffa1fc 100644
+--- a/clap_launcher.pyw
++++ b/clap_launcher.pyw
+@@ -283,7 +283,7 @@ def main() -> int:
+     detector = {"d": make_detector()}
+ 
+     # ── tray icon and status ─────────────────────────────────────────────────
+-    icon_path = next((p for p in (ROOT / "config" / "jarvis.ico", ROOT / "config" / "jarvis.png")
++    icon_path = next((p for p in (ROOT / "config" / "j4rv15.ico", ROOT / "config" / "jarvis.png")
+                       if p.exists()), None)
+     base_icon = (QIcon(str(icon_path)) if icon_path
+                  else app.style().standardIcon(app.style().StandardPixmap.SP_MediaPlay))
+@@ -431,9 +431,9 @@ def main() -> int:
+         # "fullscreen" setting says so (main.py reads it, so the menu decides).
+         env = dict(os.environ, JARVIS_WELCOME="1" if settings["greet"] else "0",
+                    JARVIS_CLAP="1", PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+-        env.pop("JARVIS_STANDBY", None)
++        env.pop("J4RV15_STANDBY", None)
+         if standby:
+-            env["JARVIS_STANDBY"] = "1"
++            env["J4RV15_STANDBY"] = "1"
+         return env
+ 
+     def _out(source: str):
+diff --git a/config/jarvis.ico b/config/j4rv15.ico
+similarity index 100%
+rename from config/jarvis.ico
+rename to config/j4rv15.ico
+diff --git a/core/_app_process_tests.py b/core/_app_process_tests.py
+index ecabc35..7fe189f 100644
+--- a/core/_app_process_tests.py
++++ b/core/_app_process_tests.py
+@@ -3,7 +3,7 @@
+ This module answers one question about the machine: is the assistant
+ running, and which processes are it? Two callers ask it — the installer,
+ which must refuse to install underneath a running instance, and the
+-"jarvis-mark" command, which has to stop the right process.
++"j4rv15" command, which has to stop the right process.
+ 
+ The wrong answer here is not a wrong number: it is the OTHER assistant
+ (JARVIS CyberBot) being mistaken for this one, and a live session of
+@@ -42,7 +42,7 @@ def check(name, cond, detail=""):
+ 
+ def _tmp_prefix() -> Path:
+     """A prefix with the folders a real install has."""
+-    prefix = Path(tempfile.mkdtemp(prefix="marklx-proc-test-"))
++    prefix = Path(tempfile.mkdtemp(prefix="j4rv15-proc-test-"))
+     (prefix / "app").mkdir()
+     (prefix / "venv" / "bin").mkdir(parents=True)
+     return prefix
+@@ -55,7 +55,7 @@ def _fake_instance(prefix: Path, seconds: int = 30, argv0: str | None = None):
+     install's own path, and "main.py" — so /proc/<pid>/cmdline carries the
+     same two marks the real one does.
+     """
+-    name = argv0 or f"{prefix / 'venv' / 'bin' / 'jarvis-marklx'} main.py"
++    name = argv0 or f"{prefix / 'venv' / 'bin' / 'j4rv15'} main.py"
+     return subprocess.Popen(
+         ["bash", "-c", f"exec -a '{name}' sleep {seconds}"],
+         cwd=str(prefix / "app"),
+@@ -148,7 +148,7 @@ finally:
+ prefix = _tmp_prefix()
+ proc = subprocess.Popen(
+     ["bash", "-c",
+-     f"exec -a '{prefix / 'venv' / 'bin' / 'jarvis-marklx'} main.py' "
++     f"exec -a '{prefix / 'venv' / 'bin' / 'j4rv15'} main.py' "
+      f"bash -c 'trap \"\" TERM; sleep 60'"],
+     cwd=str(prefix / "app"),
+     stdout=subprocess.DEVNULL,
+diff --git a/core/_install_tests.py b/core/_install_tests.py
+index 16af727..a1bce7a 100644
+--- a/core/_install_tests.py
++++ b/core/_install_tests.py
+@@ -1,4 +1,4 @@
+-"""Tests for tools/install_marklx.py - run: python core/_install_tests.py
++"""Tests for tools/install_j4rv15.py - run: python core/_install_tests.py
+ 
+ The installer is the one piece of this project that touches the machine
+ outside its own folder: it copies the app, builds the environment, writes
+@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
+ sys.path.insert(0, str(ROOT))
+ sys.path.insert(0, str(ROOT / "tools"))
+ 
+-import install_marklx as I  # noqa: E402
++import install_j4rv15 as I  # noqa: E402
+ 
+ PASS = FAIL = 0
+ 
+@@ -45,7 +45,7 @@ def check(name, cond, detail=""):
+ 
+ 
+ def _tmp():
+-    return Path(tempfile.mkdtemp(prefix="marklx-install-test-"))
++    return Path(tempfile.mkdtemp(prefix="j4rv15-install-test-"))
+ 
+ 
+ # ── THE TEMPLATE FILLER ────────────────────────────────────────────────────
+@@ -64,7 +64,7 @@ launcher = I.fill(I.LAUNCHER, app=I.APP_NAME, prefix="/opt/x")
+ check("the launcher takes a lock", "flock" in launcher)
+ check("the launcher clears the platform trap", "QT_QPA_PLATFORM" in launcher)
+ check("the launcher runs the interpreter the app's name",
+-      "jarvis-marklx" in launcher)
++      "j4rv15" in launcher)
+ check("the launcher still has a way out if the named interpreter is missing",
+       '[ -x "$PY" ] || PY="$VENV/bin/python"' in launcher)
+ check("the launcher keeps the log unbuffered", "-u main.py" in launcher)
+@@ -73,20 +73,20 @@ check("the launcher rotates the log between sessions",
+ 
+ 
+ # ── THE COMMAND ON THE PATH ────────────────────────────────────────────────
+-# "jarvis-mark --start | --stop" is what the user types, so it has to be a
++# "j4rv15 --start | --stop" is what the user types, so it has to be a
+ # real program on the PATH: an alias cannot take arguments, and a shell
+ # function only exists in the shell that defined it.
+ command = I.fill(I.COMMAND, app=I.APP_NAME, prefix="/opt/x")
+ check("the command is a program, not an alias",
+-      "alias jarvis-mark" not in command
++      "alias j4rv15" not in command
+       and command.startswith("#!/usr/bin/env bash")
+-      and "jarvis_mark.py" in command)
++      and "j4rv15.py" in command)
+ check("the command runs the install's own copy of the code",
+-      "$PREFIX/app/tools/jarvis_mark.py" in command)
++      "$PREFIX/app/tools/j4rv15.py" in command)
+ check("the command uses the install's interpreter",
+       "$PREFIX/venv/bin/python" in command)
+ check("the command's code is part of the project",
+-      (ROOT / "tools" / "jarvis_mark.py").is_file())
++      (ROOT / "tools" / "j4rv15.py").is_file())
+ check("the command goes where the user's PATH looks",
+       I.BIN_DIR.name == "bin" and str(I.BIN_DIR).startswith(str(Path.home())))
+ 
+@@ -113,22 +113,22 @@ check("the instance lookup is the shared one",
+ 
+ 
+ # ── THE DESKTOP ENTRY ─────────────────────────────────────────────────────
+-entry = I.fill(I.DESKTOP_ENTRY, name=I.APP_NAME, launcher="/opt/x/marklx.sh",
+-               app="/opt/x/app", icon="/opt/x/marklx.png", wmclass=I.WM_CLASS)
++entry = I.fill(I.DESKTOP_ENTRY, name=I.APP_NAME, launcher="/opt/x/j4rv15.sh",
++               app="/opt/x/app", icon="/opt/x/j4rv15.png", wmclass=I.WM_CLASS)
+ check("the entry carries the window's name", f"StartupWMClass={I.WM_CLASS}" in entry)
+-check("the entry runs the launcher", "Exec=/opt/x/marklx.sh" in entry)
++check("the entry runs the launcher", "Exec=/opt/x/j4rv15.sh" in entry)
+ 
+ 
+ # ── THE UNINSTALLER ───────────────────────────────────────────────────────
+ uninstaller = I.fill(I.UNINSTALLER, app=I.APP_NAME, prefix="/opt/x",
+-                      desktop=I.DESKTOP_FILE, icon="marklx.png",
+-                      command_path="/home/u/.local/bin/jarvis-mark")
++                      desktop=I.DESKTOP_FILE, icon="j4rv15.png",
++                      command_path="/home/u/.local/bin/j4rv15")
+ check("the uninstaller moves the app aside instead of deleting it",
+       'mv "$PREFIX/$what" "$PREFIX/$what.removed.$STAMP"' in uninstaller)
+ check("the uninstaller moves the runtime aside too",
+       "app venv python" in uninstaller)
+ check("the uninstaller takes the command away too",
+-      '"$COMMAND"' in uninstaller and "/home/u/.local/bin/jarvis-mark" in uninstaller)
++      '"$COMMAND"' in uninstaller and "/home/u/.local/bin/j4rv15" in uninstaller)
+ check("the uninstaller touches no path of the other assistant",
+       "JARVIS-CyberBot" not in uninstaller)
+ 
+@@ -154,7 +154,7 @@ try:
+         # are both in the command line of the app.
+         fake = subprocess.run(
+             ["bash", "-c",
+-             f"exec -a '{prefix}/venv/bin/jarvis-marklx' sleep 20"],
++             f"exec -a '{prefix}/venv/bin/j4rv15' sleep 20"],
+             capture_output=True)
+         check("the probe itself does not raise", fake.returncode in (0, 1))
+     finally:
+@@ -299,7 +299,7 @@ finally:
+ # source still sets the application name, which is what the X11 WM_CLASS
+ # and the taskbar read.
+ ui = (ROOT / "ui.py").read_text(encoding="utf-8")
+-check("the app declares its name", 'APP_ID = "jarvis-marklx"' in ui)
++check("the app declares its name", 'APP_ID = "j4rv15"' in ui)
+ check("the name is set before the application exists",
+       ui.index("_identify_app()") < ui.index("QApplication(sys.argv)"))
+ 
+diff --git a/core/_mark60_tests.py b/core/_mark60_tests.py
+index 7bbaa93..193d6ee 100644
+--- a/core/_mark60_tests.py
++++ b/core/_mark60_tests.py
+@@ -1,4 +1,4 @@
+-"""The Mark LX wiring in main.py, without starting the app - run:
++"""The J4RV15 wiring in main.py, without starting the app - run:
+     python -m core._mark60_tests
+ 
+ A JarvisLive is made without __init__ and given only what the pieces under
+@@ -280,7 +280,7 @@ check("a plain error is not mistaken for it",
+       not M._is_server_closed_session(ValueError("something else")))
+ 
+ # ── being stopped is not being killed ───────────────────────────────────────
+-# The app is stopped from a terminal ("jarvis-mark --stop"), by systemd, or by
++# The app is stopped from a terminal ("j4rv15 --stop"), by systemd, or by
+ # a window manager closing the session. A process that is killed outright
+ # never writes the session summary and never gives the microphone back, so
+ # the signal has to end the event loop instead.
+diff --git a/core/app_process.py b/core/app_process.py
+index fca659b..d5162ae 100644
+--- a/core/app_process.py
++++ b/core/app_process.py
+@@ -5,10 +5,10 @@ WHAT THIS IS FOR
+     Two things on this machine need to answer the same question about the
+     same process:
+ 
+-      * tools/install_marklx.py — an install must refuse to run underneath a
++      * tools/install_j4rv15.py — an install must refuse to run underneath a
+         running instance, because the app writes the API key and the memory
+         back to disk while it runs;
+-      * tools/jarvis_mark.py — the "jarvis-mark --start | --stop" command has
++      * tools/j4rv15.py — the "j4rv15 --start | --stop" command has
+         to say "it is already running" and "it stopped", and it has to stop
+         the right process and nobody else's.
+ 
+@@ -47,9 +47,9 @@ DEFAULT_TIMEOUT = 15.0
+ 
+ 
+ def running_instances(prefix: Path | str) -> list[int]:
+-    """The PIDs of the MARK LX instances running from THIS prefix.
++    """The PIDs of the J4RV15 instances running from THIS prefix.
+ 
+-    The prefix is the install folder (~/.local/share/JARVIS-MarkLX). Only the
++    The prefix is the install folder (~/.local/share/J4RV15). Only the
+     processes started from it are returned: the other JARVIS has a folder of
+     its own and must never be mistaken for this one.
+     """
+diff --git a/core/edition.py b/core/edition.py
+index 3682161..7dd96db 100644
+--- a/core/edition.py
++++ b/core/edition.py
+@@ -26,7 +26,7 @@ def name() -> str:
+ 
+ 
+ def mark() -> str:
+-    return "Mark LX"
++    return "J4RV15"
+ 
+ 
+ def relay() -> dict:
+diff --git a/core/paths.py b/core/paths.py
+index 620b77e..1583e6b 100644
+--- a/core/paths.py
++++ b/core/paths.py
+@@ -15,17 +15,17 @@ TWO WAYS OF RUNNING, TWO PLACES FOR THE FILES
+     program folder, as it always was.
+ 
+     Installed as a system package (Arch, Ubuntu): the code lives in
+-    `/usr/lib/jarvis-marklx`, owned by root and read-only for the user who
++    `/usr/lib/j4rv15`, owned by root and read-only for the user who
+     runs it. A program that writes there fails for everybody who is not root,
+     and a program that runs as root owns the user's keys. So the package
+     leaves a `.system-install` marker in the code folder, and when that marker
+     is there the data moves to where the XDG specification says it belongs:
+ 
+-        configuration   $XDG_CONFIG_HOME/jarvis-marklx   (the API key)
+-        data            $XDG_DATA_HOME/jarvis-marklx    (memory, uploads)
+-        state           $XDG_STATE_HOME/jarvis-marklx   (logs)
+-        cache           $XDG_CACHE_HOME/jarvis-marklx   (disposable)
+-        runtime         $XDG_RUNTIME_DIR/jarvis-marklx  (the lock)
++        configuration   $XDG_CONFIG_HOME/j4rv15   (the API key)
++        data            $XDG_DATA_HOME/j4rv15    (memory, uploads)
++        state           $XDG_STATE_HOME/j4rv15   (logs)
++        cache           $XDG_CACHE_HOME/j4rv15   (disposable)
++        runtime         $XDG_RUNTIME_DIR/j4rv15  (the lock)
+ 
+     The files that were written before the switch are migrated once, on the
+     first run, so an upgrade never loses the API key or the conversation.
+@@ -41,9 +41,16 @@ import os
+ import sys
+ from pathlib import Path
+ 
+-# The program's name on disk and in file names (".jarvis_profiles", "jarvis_screenshot.png").
+-APP_ID = "Jarvis"
+-LEGACY_APP_IDS: tuple[str, ...] = ()
++# The program's id: the scope its secrets are stored under in the OS keyring,
++# and the name it puts in file names (".jarvis_profiles", "jarvis_screenshot.png").
++APP_ID = "J4RV15"
++
++# The ids this program had before. A secret stored under an older id still
++# opens (core/oskey.py, core/secretstore.py), and the one that matters here is
++# "Jarvis": the fork inherited that id, and the keyring entry made under it is
++# still the one holding the API key. Dropping it from this tuple would orphan
++# that entry, and the app would ask the user for a key it already has.
++LEGACY_APP_IDS: tuple[str, ...] = ("Jarvis",)
+ 
+ _SOURCE_ROOT = Path(__file__).resolve().parent.parent
+ 
+@@ -52,8 +59,8 @@ _SOURCE_ROOT = Path(__file__).resolve().parent.parent
+ SYSTEM_MARKER = ".system-install"
+ 
+ # The name of the data folder under the XDG directories. Not APP_ID: this is
+-# the product's name on disk, and the product is called JARVIS Mark LX.
+-PRODUCT = "jarvis-marklx"
++# the product's name on disk, and the product is called J4RV15.
++PRODUCT = "j4rv15"
+ 
+ 
+ def is_compiled() -> bool:
+@@ -126,7 +133,7 @@ def resource(*parts: str) -> Path:
+     """A file that ships with the program, e.g. resource("models", "face", "x.onnx").
+ 
+     The system package keeps the models and the translations in
+-    `/usr/share/jarvis-marklx`, apart from the code, so that the code folder
++    `/usr/share/j4rv15`, apart from the code, so that the code folder
+     stays small and the data can be a package of its own.
+     """
+     if getattr(sys, "_MEIPASS", None):
+diff --git a/core/platform_support.py b/core/platform_support.py
+index a71e422..df0f82c 100644
+--- a/core/platform_support.py
++++ b/core/platform_support.py
+@@ -276,14 +276,14 @@ def choose_qt_platform() -> str:
+     is not trusted here.
+ 
+     The order:
+-      1. MARKLX_QT_PLATFORM, when set, is a deliberate choice and wins.
++      1. J4RV15_QT_PLATFORM, when set, is a deliberate choice and wins.
+       2. A QT_QPA_PLATFORM that already names wayland is kept as it is.
+       3. A Wayland session gets "wayland;xcb" — Wayland first, XWayland as
+          the fallback, which is what a desktop session sets for itself.
+ 
+     Returns the platform set, "" when Qt's own choice is kept.
+     """
+-    chosen = (os.environ.get("MARKLX_QT_PLATFORM") or "").strip()
++    chosen = (os.environ.get("J4RV15_QT_PLATFORM") or "").strip()
+     if chosen:
+         os.environ["QT_QPA_PLATFORM"] = chosen
+         return chosen
+diff --git a/core/reverse.py b/core/reverse.py
+index 523e8b9..cb54a90 100644
+--- a/core/reverse.py
++++ b/core/reverse.py
+@@ -67,11 +67,11 @@ def enable_logging(level: int = logging.INFO) -> None:
+     """
+     root = logging.getLogger()
+     for handler in root.handlers:
+-        if getattr(handler, "_marklx_reverse", False):
++        if getattr(handler, "_j4rv15_reverse", False):
+             return
+     handler = logging.StreamHandler()
+     handler.setFormatter(logging.Formatter("[Reverse] %(levelname)s %(message)s"))
+-    handler._marklx_reverse = True          # type: ignore[attr-defined]
++    handler._j4rv15_reverse = True          # type: ignore[attr-defined]
+     root.addHandler(handler)
+     root.setLevel(level)
+ 
+diff --git a/core/voiceid.py b/core/voiceid.py
+index 3815461..f8e0c4c 100644
+--- a/core/voiceid.py
++++ b/core/voiceid.py
+@@ -108,7 +108,7 @@ _DEFAULT_PRIOR = {"sure": 0.55, "floor": 0.30, "scale": 1.0}
+ # than that the user forgot an extra — and the message says so, because
+ # "ModuleNotFoundError" says nothing a user can act on.
+ _MISSING_ONNX = ("onnxruntime is not installed, so the voiceprint model "
+-                 "cannot be read. It comes with MARK LX — reinstall the "
++                 "cannot be read. It comes with J4RV15 — reinstall the "
+                  "dependencies with: pip install onnxruntime")
+ 
+ 
+diff --git a/gui/theme.py b/gui/theme.py
+index 0010dec..0651499 100644
+--- a/gui/theme.py
++++ b/gui/theme.py
+@@ -91,7 +91,7 @@ def _read_full_config() -> dict:
+ 
+ # Single source of truth for the release name — the window title, the header
+ # badge and the readme must never disagree again.
+-APP_VERSION  = "MARK LX"
++APP_VERSION  = "J4RV15"
+ APP_PROTOCOL = APP_VERSION.split()[-1]
+ 
+ _DEFAULT_W, _DEFAULT_H = 980, 700
+diff --git a/gui/window.py b/gui/window.py
+index d33d93b..77aa036 100644
+--- a/gui/window.py
++++ b/gui/window.py
+@@ -1196,7 +1196,7 @@ class MainWindow(QMainWindow):
+         desktop = self._get_desktop_dir()
+ 
+         # Arc-reactor icon (.ico — also exported as .png for Linux/macOS)
+-        ico_path = Path(__file__).resolve().parent.parent / "config" / "jarvis.ico"
++        ico_path = Path(__file__).resolve().parent.parent / "config" / "j4rv15.ico"
+         if not ico_path.exists():
+             self._build_jarvis_icon(ico_path)
+ 
+@@ -1415,7 +1415,7 @@ class MainWindow(QMainWindow):
+             desktop = self._get_desktop_dir()
+             _os = platform.system()
+             if _os == "Windows":
+-                ico = base / "config" / "jarvis.ico"
++                ico = base / "config" / "j4rv15.ico"
+                 if not ico.exists():
+                     self._build_jarvis_icon(ico)
+                 lnk = desktop / "JARVIS Clap Launcher.lnk"
+diff --git a/main.py b/main.py
+index 4dc117a..13fc9b2 100644
+--- a/main.py
++++ b/main.py
+@@ -897,7 +897,7 @@ class JarvisLive:
+                 builtin=self._routine_builtin,
+                 log=self.ui.write_log,
+             ))
+-            # Habit suggestions (Mark LX) ride on the idle trigger, so quiet
++            # Habit suggestions (J4RV15) ride on the idle trigger, so quiet
+             # hours and "not while the user talks" apply to them for free.
+             # Created once; a user who removes it has said what they think.
+             hb = self._habits
+@@ -4488,7 +4488,7 @@ def _shutdown_trace(message: str) -> None:
+         import os as _os
+         state = Path(_os.environ.get("XDG_STATE_HOME")
+                      or (Path.home() / ".local" / "state"))
+-        folder = state / "jarvis-marklx"
++        folder = state / "j4rv15"
+         folder.mkdir(parents=True, exist_ok=True)
+         with (folder / "shutdown.trace").open("a", encoding="utf-8") as handle:
+             handle.write(f"{datetime.now().isoformat(timespec='seconds')} {message}\n")
+@@ -4500,7 +4500,7 @@ def _install_stop_handlers(ui) -> None:
+     """Make SIGTERM and SIGHUP close the window instead of killing the app.
+ 
+     WHY
+-        The assistant is stopped from a terminal ("jarvis-mark --stop"), by
++        The assistant is stopped from a terminal ("j4rv15 --stop"), by
+         systemd, or by a window manager that closes the session. A process
+         that is killed outright does not run what comes after the event loop:
+         the session summary is not written, the audio stream is cut mid-frame
+@@ -4543,7 +4543,7 @@ def _startup_mark(what: str) -> None:
+ 
+ 
+ def _standby_until_go(ui, start) -> None:
+-    """The clap launcher's standby (JARVIS_STANDBY=1): everything is imported
++    """The clap launcher's standby (J4RV15_STANDBY=1): everything is imported
+     and the window is built, hidden, and nothing else has started - no
+     microphone, no connection, no plugins running. One line "go" on stdin from
+     the launcher shows the window and starts the assistant. End of input (the
+@@ -4564,7 +4564,7 @@ def _standby_until_go(ui, start) -> None:
+ 
+ def main():
+     import os as _os
+-    standby = _os.environ.pop("JARVIS_STANDBY", "") == "1"
++    standby = _os.environ.pop("J4RV15_STANDBY", "") == "1"
+     clapped = _os.environ.pop("JARVIS_CLAP", "") == "1"
+     if "JARVIS_WELCOME" not in _os.environ:
+         # Not started by the clap launcher (Windows auto start, the shortcut, an
+diff --git a/packaging/arch/PKGBUILD b/packaging/arch/PKGBUILD
+index 2d4034f..cc1bf5b 100644
+--- a/packaging/arch/PKGBUILD
++++ b/packaging/arch/PKGBUILD
+@@ -1,7 +1,7 @@
+-# Maintainer: JARVIS Mark LX <jarvis@marklx.local>
++# Maintainer: B0yZ4kr14 <b0.y.z4kr14@gmail.com>
+ # Contributor: AnarcoXD001
+ 
+-pkgname=jarvis-marklx
++pkgname=j4rv15
+ pkgver=1.5
+ pkgrel=1
+ pkgdesc="Voice assistant that hears, sees, speaks and drives the computer (Wayland and X11)"
+@@ -109,13 +109,13 @@ pip_requirements=(
+ 
+ # The source is the project tree this file lives in — two levels up.
+ # For a release tarball, replace this with:
+-#   source=("https://github.com/anarcoxd/jarvis-marklx/v${pkgver}.tar.gz")
++#   source=("https://github.com/anarcoxd/j4rv15/v${pkgver}.tar.gz")
+ #   sha256sums=('...')
+ _srcdir="$(cd "$startdir/../.." && pwd)"
+ 
+ package() {
+-    local appdir="$pkgdir/usr/lib/jarvis-marklx"
+-    local sharedir="$pkgdir/usr/share/jarvis-marklx"
++    local appdir="$pkgdir/usr/lib/j4rv15"
++    local sharedir="$pkgdir/usr/share/j4rv15"
+ 
+     # ── the code ────────────────────────────────────────────────────────────
+     # Only what is needed to run. The tests, the caches and the release
+@@ -151,31 +151,31 @@ package() {
+         "${pip_requirements[@]}"
+ 
+     # ── the launcher ───────────────────────────────────────────────────────
+-    install -Dm755 "$startdir/common/jarvis-marklx-launcher" \
+-        "$pkgdir/usr/bin/jarvis-marklx"
++    install -Dm755 "$startdir/common/j4rv15-launcher" \
++        "$pkgdir/usr/bin/j4rv15"
+ 
+     # ── the desktop entry, the icon, the man page, the metadata ───────────
+-    install -Dm644 "$startdir/common/jarvis-marklx.desktop" \
+-        "$pkgdir/usr/share/applications/jarvis-marklx.desktop"
+-    install -Dm644 "$startdir/common/jarvis-marklx-autostart.desktop" \
+-        "$pkgdir/etc/xdg/autostart/jarvis-marklx-autostart.desktop"
+-    install -Dm644 "$startdir/common/jarvis-marklx.1" \
+-        "$pkgdir/usr/share/man/man1/jarvis-marklx.1"
+-    install -Dm644 "$startdir/common/jarvis-marklx.metainfo.xml" \
+-        "$pkgdir/usr/share/metainfo/jarvis-marklx.metainfo.xml"
+-    for icon in "$startdir"/common/icons/hicolor/*/apps/jarvis-marklx.png; do
++    install -Dm644 "$startdir/common/j4rv15.desktop" \
++        "$pkgdir/usr/share/applications/j4rv15.desktop"
++    install -Dm644 "$startdir/common/j4rv15-autostart.desktop" \
++        "$pkgdir/etc/xdg/autostart/j4rv15-autostart.desktop"
++    install -Dm644 "$startdir/common/j4rv15.1" \
++        "$pkgdir/usr/share/man/man1/j4rv15.1"
++    install -Dm644 "$startdir/common/j4rv15.metainfo.xml" \
++        "$pkgdir/usr/share/metainfo/j4rv15.metainfo.xml"
++    for icon in "$startdir"/common/icons/hicolor/*/apps/j4rv15.png; do
+         size=$(basename "$(dirname "$(dirname "$icon")")")
+         install -Dm644 "$icon" \
+-            "$pkgdir/usr/share/icons/hicolor/$size/apps/jarvis-marklx.png"
++            "$pkgdir/usr/share/icons/hicolor/$size/apps/j4rv15.png"
+     done
+ 
+     # ── the units and the udev rule ───────────────────────────────────────
+-    install -Dm644 "$startdir/common/jarvis-marklx.service" \
+-        "$pkgdir/usr/lib/systemd/user/jarvis-marklx.service"
++    install -Dm644 "$startdir/common/j4rv15.service" \
++        "$pkgdir/usr/lib/systemd/user/j4rv15.service"
+     install -Dm644 "$startdir/common/ydotoold.service" \
+         "$pkgdir/usr/lib/systemd/user/ydotoold.service"
+-    install -Dm644 "$startdir/common/99-jarvis-marklx.rules" \
+-        "$pkgdir/usr/lib/udev/rules.d/99-jarvis-marklx.rules"
++    install -Dm644 "$startdir/common/99-j4rv15.rules" \
++        "$pkgdir/usr/lib/udev/rules.d/99-j4rv15.rules"
+ }
+ 
+ post_install() {
+@@ -190,13 +190,13 @@ post_install() {
+     cat <<'EOF'
+ ==> The assistant runs as YOU, not as root.
+ 
+-    Start it from the menu ("JARVIS Mark LX") or from a terminal:
++    Start it from the menu ("J4RV15") or from a terminal:
+ 
+-        jarvis-marklx
++        j4rv15
+ 
+     To start it when you log in:
+ 
+-        systemctl --user enable --now jarvis-marklx.service
++        systemctl --user enable --now j4rv15.service
+ 
+     The mouse button on Wayland needs ydotool's daemon, which this package
+     also ships as a user unit:
+@@ -204,13 +204,13 @@ post_install() {
+         systemctl --user enable --now ydotoold.service
+ 
+     Your settings, memory and logs live in the XDG directories:
+-    ~/.config/jarvis-marklx, ~/.local/share/jarvis-marklx and
+-    ~/.local/state/jarvis-marklx.
++    ~/.config/j4rv15, ~/.local/share/j4rv15 and
++    ~/.local/state/j4rv15.
+ EOF
+ }
+ 
+ pre_remove() {
+-    systemctl --user disable --now jarvis-marklx.service 2>/dev/null || true
++    systemctl --user disable --now j4rv15.service 2>/dev/null || true
+     systemctl --user disable --now ydotoold.service 2>/dev/null || true
+ }
+ 
+diff --git a/packaging/common/99-jarvis-marklx.rules b/packaging/common/99-j4rv15.rules
+similarity index 100%
+rename from packaging/common/99-jarvis-marklx.rules
+rename to packaging/common/99-j4rv15.rules
+diff --git a/packaging/common/icons/hicolor/128x128/apps/jarvis-marklx.png b/packaging/common/icons/hicolor/128x128/apps/j4rv15.png
+similarity index 100%
+rename from packaging/common/icons/hicolor/128x128/apps/jarvis-marklx.png
+rename to packaging/common/icons/hicolor/128x128/apps/j4rv15.png
+diff --git a/packaging/common/icons/hicolor/16x16/apps/jarvis-marklx.png b/packaging/common/icons/hicolor/16x16/apps/j4rv15.png
+similarity index 100%
+rename from packaging/common/icons/hicolor/16x16/apps/jarvis-marklx.png
+rename to packaging/common/icons/hicolor/16x16/apps/j4rv15.png
+diff --git a/packaging/common/icons/hicolor/24x24/apps/jarvis-marklx.png b/packaging/common/icons/hicolor/24x24/apps/j4rv15.png
+similarity index 100%
+rename from packaging/common/icons/hicolor/24x24/apps/jarvis-marklx.png
+rename to packaging/common/icons/hicolor/24x24/apps/j4rv15.png
+diff --git a/packaging/common/icons/hicolor/256x256/apps/jarvis-marklx.png b/packaging/common/icons/hicolor/256x256/apps/j4rv15.png
+similarity index 100%
+rename from packaging/common/icons/hicolor/256x256/apps/jarvis-marklx.png
+rename to packaging/common/icons/hicolor/256x256/apps/j4rv15.png
+diff --git a/packaging/common/icons/hicolor/32x32/apps/jarvis-marklx.png b/packaging/common/icons/hicolor/32x32/apps/j4rv15.png
+similarity index 100%
+rename from packaging/common/icons/hicolor/32x32/apps/jarvis-marklx.png
+rename to packaging/common/icons/hicolor/32x32/apps/j4rv15.png
+diff --git a/packaging/common/icons/hicolor/48x48/apps/jarvis-marklx.png b/packaging/common/icons/hicolor/48x48/apps/j4rv15.png
+similarity index 100%
+rename from packaging/common/icons/hicolor/48x48/apps/jarvis-marklx.png
+rename to packaging/common/icons/hicolor/48x48/apps/j4rv15.png
+diff --git a/packaging/common/icons/hicolor/64x64/apps/jarvis-marklx.png b/packaging/common/icons/hicolor/64x64/apps/j4rv15.png
+similarity index 100%
+rename from packaging/common/icons/hicolor/64x64/apps/jarvis-marklx.png
+rename to packaging/common/icons/hicolor/64x64/apps/j4rv15.png
+diff --git a/packaging/common/jarvis-marklx-autostart.desktop b/packaging/common/j4rv15-autostart.desktop
+similarity index 59%
+rename from packaging/common/jarvis-marklx-autostart.desktop
+rename to packaging/common/j4rv15-autostart.desktop
+index c18c4bf..03d76ab 100644
+--- a/packaging/common/jarvis-marklx-autostart.desktop
++++ b/packaging/common/j4rv15-autostart.desktop
+@@ -1,11 +1,11 @@
+ [Desktop Entry]
+ Type=Application
+ Version=1.5
+-Name=JARVIS Mark LX (start at login)
++Name=J4RV15 (start at login)
+ Comment=Start the assistant when you log in
+-Exec=/usr/bin/jarvis-marklx
+-TryExec=/usr/bin/jarvis-marklx
+-Icon=jarvis-marklx
++Exec=/usr/bin/j4rv15
++TryExec=/usr/bin/j4rv15
++Icon=j4rv15
+ Terminal=false
+ NoDisplay=true
+ X-GNOME-Autostart-enabled=false
+diff --git a/packaging/common/jarvis-marklx-launcher b/packaging/common/j4rv15-launcher
+similarity index 83%
+rename from packaging/common/jarvis-marklx-launcher
+rename to packaging/common/j4rv15-launcher
+index 7608745..020a677 100644
+--- a/packaging/common/jarvis-marklx-launcher
++++ b/packaging/common/j4rv15-launcher
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env bash
+-# /usr/bin/jarvis-marklx — the launcher for the system package.
++# /usr/bin/j4rv15 — the launcher for the system package.
+ #
+ # It exists for three reasons:
+ #
+@@ -8,8 +8,8 @@
+ #      wrong guess is a window that never appears.
+ #   2. THE NAME. The compositor reads the identity of a window from the
+ #      name of the executable, not from anything the program says. This
+-#      script is called "jarvis-marklx", so the window is called
+-#      "jarvis-marklx", and the desktop entry's StartupWMClass matches it.
++#      script is called "j4rv15", so the window is called
++#      "j4rv15", and the desktop entry's StartupWMClass matches it.
+ #   3. THE PLACES. The log belongs in XDG_STATE_HOME, the lock in
+ #      XDG_RUNTIME_DIR and the data in XDG_DATA_HOME. In /usr, where the
+ #      program lives, the user cannot write — and should not.
+@@ -18,12 +18,12 @@
+ # microphone and speaks with their voice.
+ set -euo pipefail
+ 
+-APP_DIR="${JARVIS_MARKLX_APP_DIR:-/usr/lib/jarvis-marklx}"
+-DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/jarvis-marklx"
+-STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/jarvis-marklx"
++APP_DIR="${J4RV15_APP_DIR:-/usr/lib/j4rv15}"
++DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/j4rv15"
++STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/j4rv15"
+ RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+ LOG_DIR="$STATE_DIR"
+-LOCK="$RUNTIME_DIR/jarvis-marklx.lock"
++LOCK="$RUNTIME_DIR/j4rv15.lock"
+ 
+ # ── the interpreter ────────────────────────────────────────────────────────
+ # The venv the package built is preferred: it holds the few libraries the
+@@ -35,7 +35,7 @@ if [[ -x "$VENV_PYTHON" ]]; then
+ elif command -v python3 >/dev/null 2>&1; then
+     PYTHON="$(command -v python3)"
+ else
+-    echo "jarvis-marklx: no Python interpreter found (looked for $VENV_PYTHON and python3)" >&2
++    echo "j4rv15: no Python interpreter found (looked for $VENV_PYTHON and python3)" >&2
+     exit 1
+ fi
+ 
+@@ -57,7 +57,7 @@ mkdir -p "$DATA_DIR" "$STATE_DIR" "$RUNTIME_DIR"
+ # ── the log ────────────────────────────────────────────────────────────────
+ # The log is rotated between sessions, so a crash loop leaves the previous
+ # run's log next to the current one instead of burying both.
+-LOG="$LOG_DIR/jarvis-marklx.log"
++LOG="$LOG_DIR/j4rv15.log"
+ if [[ -f "$LOG" ]]; then
+     mv -f "$LOG" "$LOG.1" 2>/dev/null || true
+ fi
+@@ -68,7 +68,7 @@ fi
+ # lock that says "already running" for the next one.
+ exec 9>"$LOCK"
+ if ! flock -n 9; then
+-    echo "jarvis-marklx: already running (lock: $LOCK)" >&2
++    echo "j4rv15: already running (lock: $LOCK)" >&2
+     exit 1
+ fi
+ 
+diff --git a/packaging/common/jarvis-marklx.1 b/packaging/common/j4rv15.1
+similarity index 81%
+rename from packaging/common/jarvis-marklx.1
+rename to packaging/common/j4rv15.1
+index b4c2bac..9e709d5 100644
+--- a/packaging/common/jarvis-marklx.1
++++ b/packaging/common/j4rv15.1
+@@ -1,11 +1,11 @@
+-.TH JARVIS-MARKLX 1 "2026-12-02" "JARVIS Mark LX 1.5" "User Commands"
++.TH J4RV15 1 "2026-12-02" "J4RV15 1.5" "User Commands"
+ .SH NAME
+-jarvis\-marklx \- voice assistant that hears, sees, speaks and drives the computer
++j4rv15 \- voice assistant that hears, sees, speaks and drives the computer
+ .SH SYNOPSIS
+-.B jarvis\-marklx
++.B j4rv15
+ .RI [ options ]
+ .SH DESCRIPTION
+-.B JARVIS Mark LX
++.B J4RV15
+ is a voice assistant for the desktop. It listens through the microphone,
+ watches the screen, answers out loud and drives the computer: windows, files,
+ the browser, the terminal.
+@@ -35,16 +35,16 @@ Report what is installed and what works, without starting the assistant.
+ Print a short help and exit.
+ .SH FILES
+ .TP
+-.I $XDG_CONFIG_HOME/jarvis-marklx/api_keys.json
++.I $XDG_CONFIG_HOME/j4rv15/api_keys.json
+ The settings, including the API key. Created with mode 0600.
+ .TP
+-.I $XDG_DATA_HOME/jarvis-marklx
++.I $XDG_DATA_HOME/j4rv15
+ The memory, the conversations and the uploaded files.
+ .TP
+-.I $XDG_STATE_HOME/jarvis-marklx/jarvis-marklx.log
++.I $XDG_STATE_HOME/j4rv15/j4rv15.log
+ The log of the last session.
+ .TP
+-.I /usr/lib/jarvis-marklx
++.I /usr/lib/j4rv15
+ The program itself.
+ .SH ENVIRONMENT
+ .TP
+diff --git a/packaging/common/jarvis-marklx.desktop b/packaging/common/j4rv15.desktop
+similarity index 67%
+rename from packaging/common/jarvis-marklx.desktop
+rename to packaging/common/j4rv15.desktop
+index 6293ac9..b03da4a 100644
+--- a/packaging/common/jarvis-marklx.desktop
++++ b/packaging/common/j4rv15.desktop
+@@ -1,9 +1,9 @@
+ [Desktop Entry]
+ Type=Application
+ Version=1.5
+-Name=JARVIS Mark LX
+-Name[pt_BR]=JARVIS Mark LX
+-Name[en_US]=JARVIS Mark LX
++Name=J4RV15
++Name[pt_BR]=J4RV15
++Name[en_US]=J4RV15
+ GenericName=Voice assistant
+ GenericName[pt_BR]=Assistente de voz
+ GenericName[en_US]=Voice assistant
+@@ -11,11 +11,11 @@ Comment=Hears, sees, speaks and drives this computer
+ Comment[pt_BR]=Ouve, vê, fala e conduz este computador
+ Comment[en_US]=Hears, sees, speaks and drives this computer
+ # The name the window carries in the compositor. It is the name of the
+-# executable, so it has to stay in step with /usr/bin/jarvis-marklx.
+-StartupWMClass=jarvis-marklx
+-Exec=/usr/bin/jarvis-marklx
+-TryExec=/usr/bin/jarvis-marklx
+-Icon=jarvis-marklx
++# executable, so it has to stay in step with /usr/bin/j4rv15.
++StartupWMClass=j4rv15
++Exec=/usr/bin/j4rv15
++TryExec=/usr/bin/j4rv15
++Icon=j4rv15
+ Terminal=false
+ Categories=Utility;AudioVideo;Network;
+ Keywords=assistant;voice;jarvis;automation;
+diff --git a/packaging/common/jarvis-marklx.metainfo.xml b/packaging/common/j4rv15.metainfo.xml
+similarity index 85%
+rename from packaging/common/jarvis-marklx.metainfo.xml
+rename to packaging/common/j4rv15.metainfo.xml
+index 9493bd2..b23a11b 100644
+--- a/packaging/common/jarvis-marklx.metainfo.xml
++++ b/packaging/common/j4rv15.metainfo.xml
+@@ -1,13 +1,13 @@
+ <?xml version="1.0" encoding="UTF-8"?>
+ <component type="desktop-application">
+-  <id>jarvis-marklx</id>
++  <id>j4rv15</id>
+   <metadata_license>CC0-1.0</metadata_license>
+   <project_license>CC-BY-NC-4.0</project_license>
+-  <name>JARVIS Mark LX</name>
++  <name>J4RV15</name>
+   <summary>Voice assistant that hears, sees, speaks and drives the computer</summary>
+   <description>
+     <p>
+-      JARVIS Mark LX is a voice assistant for the desktop. It hears you through
++      J4RV15 is a voice assistant for the desktop. It hears you through
+       the microphone, sees the screen, speaks back, and drives the computer:
+       windows, files, the browser, the terminal.
+     </p>
+@@ -23,7 +23,7 @@
+       your private data.
+     </p>
+   </description>
+-  <launchable type="desktop-id">jarvis-marklx.desktop</launchable>
++  <launchable type="desktop-id">j4rv15.desktop</launchable>
+   <categories>
+     <category>Utility</category>
+     <category>AudioVideo</category>
+@@ -35,7 +35,7 @@
+     <keyword>automation</keyword>
+   </keywords>
+   <provides>
+-    <binary>jarvis-marklx</binary>
++    <binary>j4rv15</binary>
+   </provides>
+   <releases>
+     <release version="1.5" date="2026-12-02">
+diff --git a/packaging/common/jarvis-marklx.service b/packaging/common/j4rv15.service
+similarity index 74%
+rename from packaging/common/jarvis-marklx.service
+rename to packaging/common/j4rv15.service
+index 54be7eb..383acc5 100644
+--- a/packaging/common/jarvis-marklx.service
++++ b/packaging/common/j4rv15.service
+@@ -1,12 +1,12 @@
+ [Unit]
+-Description=JARVIS Mark LX — voice assistant
+-Documentation=man:jarvis-marklx(1)
++Description=J4RV15 — voice assistant
++Documentation=man:j4rv15(1)
+ After=graphical-session.target
+ PartOf=graphical-session.target
+ 
+ [Service]
+ Type=simple
+-ExecStart=/usr/bin/jarvis-marklx
++ExecStart=/usr/bin/j4rv15
+ Restart=on-failure
+ RestartSec=5
+ # The assistant draws its own window; it is not a service in the D-Bus
+diff --git a/packaging/debian/changelog b/packaging/debian/changelog
+index b4ebdef..a5ec552 100644
+--- a/packaging/debian/changelog
++++ b/packaging/debian/changelog
+@@ -1,11 +1,11 @@
+-jarvis-marklx (1.5-1) unstable; urgency=medium
++j4rv15 (1.5-1) unstable; urgency=medium
+ 
+   * First distribution packages: Arch Linux (Wayland) and Ubuntu Desktop
+     (Wayland and X11).
+-  * The code lives in /usr/lib/jarvis-marklx and the data in the XDG
++  * The code lives in /usr/lib/j4rv15 and the data in the XDG
+     directories, so the program's own folder stays read-only.
+   * A udev rule gives the logged-in user access to /dev/uinput, without
+     which ydotool accepts the command and presses nothing.
+   * systemd user units for the assistant and for ydotool's daemon.
+ 
+- -- JARVIS Mark LX <jarvis@marklx.local>  Wed, 02 Dec 2026 12:00:00 -0300
++ -- B0yZ4kr14 <b0.y.z4kr14@gmail.com>  Wed, 02 Dec 2026 12:00:00 -0300
+diff --git a/packaging/debian/control b/packaging/debian/control
+index 5483976..2255438 100644
+--- a/packaging/debian/control
++++ b/packaging/debian/control
+@@ -1,7 +1,7 @@
+-Source: jarvis-marklx
++Source: j4rv15
+ Section: utils
+ Priority: optional
+-Maintainer: JARVIS Mark LX <jarvis@marklx.local>
++Maintainer: B0yZ4kr14 <b0.y.z4kr14@gmail.com>
+ Build-Depends:
+  debhelper-compat (= 13),
+  dh-python,
+@@ -13,7 +13,7 @@ Standards-Version: 4.6.2
+ Rules-Requires-Root: no
+ Homepage: https://github.com/B0yZ4kr14/J4RV15
+ 
+-Package: jarvis-marklx
++Package: j4rv15
+ Architecture: all
+ Depends:
+  ${misc:Depends},
+@@ -73,7 +73,7 @@ Suggests:
+ Description:
+  Voice assistant that hears, sees, speaks and drives the computer.
+  .
+- JARVIS Mark LX listens through the microphone, watches the screen, answers
++ J4RV15 listens through the microphone, watches the screen, answers
+  out loud and drives the computer: windows, files, the browser, the terminal.
+  .
+  On a Wayland session it uses the compositor's own tools, because Wayland
+diff --git a/packaging/debian/copyright b/packaging/debian/copyright
+index 178cf7f..524a55e 100644
+--- a/packaging/debian/copyright
++++ b/packaging/debian/copyright
+@@ -1,13 +1,13 @@
+ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+-Upstream-Name: jarvis-marklx
+-Upstream-Contact: JARVIS Mark LX <jarvis@marklx.local>
++Upstream-Name: j4rv15
++Upstream-Contact: B0yZ4kr14 <b0.y.z4kr14@gmail.com>
+ Source: https://github.com/B0yZ4kr14/J4RV15
+ 
+ Files: *
+ Copyright: 2026 FatihMakes
+ Copyright: 2026 B0yZ4kr14
+ License: CC-BY-NC-4.0
+- The work is a derivative of Mark LX (https://github.com/FatihMakes/Mark-LVII),
++ The work is a derivative of J4RV15 (https://github.com/FatihMakes/Mark-LVII),
+  distributed under the same licence. The second copyright line covers the
+  changes made in this fork; the first covers the original work, which is
+  unchanged in substance and credited in full.
+diff --git a/packaging/debian/jarvis-marklx.lintian-overrides b/packaging/debian/j4rv15.lintian-overrides
+similarity index 67%
+rename from packaging/debian/jarvis-marklx.lintian-overrides
+rename to packaging/debian/j4rv15.lintian-overrides
+index b5543d8..c99e39f 100644
+--- a/packaging/debian/jarvis-marklx.lintian-overrides
++++ b/packaging/debian/j4rv15.lintian-overrides
+@@ -1,5 +1,5 @@
+ # The application is a plain directory of Python modules, installed under
+ # /usr/lib, not a Python distribution with entry points.
+-jarvis-marklx: package-installs-python-bytecode
++j4rv15: package-installs-python-bytecode
+ # The licence is the project's own, and it is not a free software licence.
+-jarvis-marklx: license-not-fully-documented-debian
++j4rv15: license-not-fully-documented-debian
+diff --git a/packaging/debian/jarvis-marklx.postinst b/packaging/debian/j4rv15.postinst
+similarity index 82%
+rename from packaging/debian/jarvis-marklx.postinst
+rename to packaging/debian/j4rv15.postinst
+index 74ee3b9..e8a2304 100755
+--- a/packaging/debian/jarvis-marklx.postinst
++++ b/packaging/debian/j4rv15.postinst
+@@ -22,15 +22,15 @@ case "$1" in
+         # microphone. They are not enabled here — enabling a user's units
+         # from a package installation is not this package's business.
+         cat <<'MSG'
+-jarvis-marklx: the assistant runs as YOU, not as root.
++j4rv15: the assistant runs as YOU, not as root.
+ 
+-    Start it from the menu ("JARVIS Mark LX") or from a terminal:
++    Start it from the menu ("J4RV15") or from a terminal:
+ 
+-        jarvis-marklx
++        j4rv15
+ 
+     To start it when you log in:
+ 
+-        systemctl --user enable --now jarvis-marklx.service
++        systemctl --user enable --now j4rv15.service
+ 
+     The mouse button on Wayland needs ydotool's daemon, which this package
+     also ships as a user unit:
+@@ -38,8 +38,8 @@ jarvis-marklx: the assistant runs as YOU, not as root.
+         systemctl --user enable --now ydotoold.service
+ 
+     Your settings, memory and logs live in the XDG directories:
+-    ~/.config/jarvis-marklx, ~/.local/share/jarvis-marklx and
+-    ~/.local/state/jarvis-marklx.
++    ~/.config/j4rv15, ~/.local/share/j4rv15 and
++    ~/.local/state/j4rv15.
+ MSG
+         ;;
+     abort-upgrade|abort-remove|abort-deconfigure)
+diff --git a/packaging/debian/jarvis-marklx.postrm b/packaging/debian/j4rv15.postrm
+similarity index 100%
+rename from packaging/debian/jarvis-marklx.postrm
+rename to packaging/debian/j4rv15.postrm
+diff --git a/packaging/debian/jarvis-marklx.prerm b/packaging/debian/j4rv15.prerm
+similarity index 81%
+rename from packaging/debian/jarvis-marklx.prerm
+rename to packaging/debian/j4rv15.prerm
+index d9f18cf..3ead61c 100755
+--- a/packaging/debian/jarvis-marklx.prerm
++++ b/packaging/debian/j4rv15.prerm
+@@ -6,7 +6,7 @@ set -e
+ case "$1" in
+     remove|upgrade|deconfigure)
+         if [ -d /run/systemd/system ]; then
+-            systemctl --user stop jarvis-marklx.service 2>/dev/null || true
++            systemctl --user stop j4rv15.service 2>/dev/null || true
+             systemctl --user stop ydotoold.service 2>/dev/null || true
+         fi
+         ;;
+diff --git a/packaging/debian/jarvis-marklx.udev b/packaging/debian/j4rv15.udev
+similarity index 100%
+rename from packaging/debian/jarvis-marklx.udev
+rename to packaging/debian/j4rv15.udev
+diff --git a/packaging/debian/rules b/packaging/debian/rules
+index d104bb5..23cf639 100755
+--- a/packaging/debian/rules
++++ b/packaging/debian/rules
+@@ -3,7 +3,7 @@
+ #
+ # The program is a directory of Python modules, not a Python distribution
+ # with entry points, so it is installed the way a program is: the code in
+-# /usr/lib/jarvis-marklx, the launcher in /usr/bin, the desktop entry in
++# /usr/lib/j4rv15, the launcher in /usr/bin, the desktop entry in
+ # /usr/share/applications.
+ #
+ # The venv is built HERE, at package build time, not at install time: a
+@@ -16,7 +16,7 @@
+ export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+ export PYBUILD_DISABLE = 1
+ 
+-PKG      := jarvis-marklx
++PKG      := j4rv15
+ APPDIR   := debian/$(PKG)/usr/lib/$(PKG)
+ SHAREDIR := debian/$(PKG)/usr/share/$(PKG)
+ BINDIR   := debian/$(PKG)/usr/bin
+@@ -64,26 +64,26 @@ override_dh_auto_build:
+ 	find $(APPDIR)/venv -name '__pycache__' -type d -prune -exec rm -rf {} + || true
+ 
+ override_dh_auto_install:
+-	install -Dm755 packaging/common/jarvis-marklx-launcher $(BINDIR)/$(PKG)
+-	install -Dm644 packaging/common/jarvis-marklx.desktop \
++	install -Dm755 packaging/common/j4rv15-launcher $(BINDIR)/$(PKG)
++	install -Dm644 packaging/common/j4rv15.desktop \
+ 	    debian/$(PKG)/usr/share/applications/$(PKG).desktop
+-	install -Dm644 packaging/common/jarvis-marklx-autostart.desktop \
++	install -Dm644 packaging/common/j4rv15-autostart.desktop \
+ 	    debian/$(PKG)/etc/xdg/autostart/$(PKG)-autostart.desktop
+-	install -Dm644 packaging/common/jarvis-marklx.1 \
++	install -Dm644 packaging/common/j4rv15.1 \
+ 	    debian/$(PKG)/usr/share/man/man1/$(PKG).1
+-	install -Dm644 packaging/common/jarvis-marklx.metainfo.xml \
++	install -Dm644 packaging/common/j4rv15.metainfo.xml \
+ 	    debian/$(PKG)/usr/share/metainfo/$(PKG).metainfo.xml
+ 	for icon in packaging/common/icons/hicolor/*/apps/$(PKG).png; do \
+ 	    size=$$(basename $$(dirname $$(dirname $$icon))); \
+ 	    install -Dm644 $$icon \
+ 	        debian/$(PKG)/usr/share/icons/hicolor/$$size/apps/$(PKG).png; \
+ 	done
+-	install -Dm644 packaging/common/jarvis-marklx.service \
++	install -Dm644 packaging/common/j4rv15.service \
+ 	    debian/$(PKG)/usr/lib/systemd/user/$(PKG).service
+ 	install -Dm644 packaging/common/ydotoold.service \
+ 	    debian/$(PKG)/usr/lib/systemd/user/ydotoold.service
+-	install -Dm644 packaging/common/99-jarvis-marklx.rules \
+-	    debian/$(PKG)/usr/lib/udev/rules.d/99-jarvis-marklx.rules
++	install -Dm644 packaging/common/99-j4rv15.rules \
++	    debian/$(PKG)/usr/lib/udev/rules.d/99-j4rv15.rules
+ 
+ override_dh_auto_test:
+ 	# The tests are plain scripts that need the assistant's own
+diff --git a/readme.md b/readme.md
+index f78fe9d..2a1c992 100644
+--- a/readme.md
++++ b/readme.md
+@@ -1,4 +1,4 @@
+-# ⚙️ MARK LX (60)
++# ⚙️ J4RV15
+ ### The Ultimate Cross-Platform Personal AI Assistant — By FatihMakes
+ 
+ > 📺 **[Watch the full setup video on YouTube](https://www.youtube.com/@FatihMakes)**
+@@ -32,7 +32,8 @@ What the fork carries on top of the upstream archive:
+ * **The flight search the upstream had**, back — adapted to this project's
+   rules, not pasted in.
+ 
+-The credit stays where it belongs. Mark LX was engineered by
++The credit stays where it belongs. Mark LX — the upstream, called "Mark LX (60)"
++in its own readme — was engineered by
+ [FatihMakes](https://www.youtube.com/@FatihMakes), and this fork says so
+ everywhere it says anything about him. The licence is unchanged:
+ **[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)**.
+@@ -41,7 +42,7 @@ everywhere it says anything about him. The licence is unchanged:
+ 
+ ## ✨ Overview
+ 
+-Mark LIX noticed whether you were there. **Mark LX knows who is talking, and listens
++Mark LIX noticed whether you were there. **J4RV15 knows who is talking, and listens
+ while it talks.**
+ 
+ It **recognises your voice.** Twenty seconds of you talking and JARVIS knows you —
+@@ -73,7 +74,7 @@ the habit record stay in `memory/` and are kept out of any upload.
+ 
+ ---
+ 
+-## 🆕 What's New in Mark LX
++## 🆕 What's New in J4RV15
+ 
+ ### 🗣️ Voice recognition — "only you", without locking you out
+ 
+@@ -184,7 +185,7 @@ the habit record stay in `memory/` and are kept out of any upload.
+ - **Muting the microphone also stops voice interruption.**
+ - **An empty reply is asked again, once.** A model that answers a sentence with
+   nothing is told so and answers it.
+-- **No bundled plugins — and a curated pack beside them.** Mark LX itself ships
++- **No bundled plugins — and a curated pack beside them.** J4RV15 itself ships
+   clean: `plugins/` holds only the template and the shared WhatsApp driver. The
+   collection in `Plugins_Extras/` is a separate, documented pack:
+   `tools/install_plugins.py` reads `tools/extras_manifest.json` — one decision
+@@ -1005,20 +1006,35 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
+ | **LIX** | Presence — held updates and a welcome back · conversation memory you can search · clap launcher · cinematic opening that adapts to the machine · a faster, steadier local pipeline · release tool |
+ | **LX** | Voice recognition with guests and on-screen confirmation · real interruption with echo cancellation · habit learning · a personality you shape by voice · no action on a passing remark · full screen on a clap |
+ | **LX+** | Voice recognition — answers only its owner · MCP tools · an approval policy for actions · a knowledge folder |
++| **J4RV15** | *This fork.* The identity renamed, end to end — app id, compositor name, command, install prefix and packages · the JACK output refused, because the backend reads four times the buffer this app writes · the plugin, provider and task layers in their own places · the flight search brought back |
+ 
+ ---
+ 
+ ## ⚡ Quick Start
+ 
+ ```bash
+-# extract Mark 60.zip, then open a terminal in the "Mark 60" folder
+-cd "Mark 60"
++# the fork, from GitHub
++git clone git@github.com:B0yZ4kr14/J4RV15.git
++cd J4RV15
+ python setup.py        # installs deps for YOUR OS + the browser automation engine
+ python main.py
+ ```
+ 
++Already have it as a release? Extract the archive, open a terminal in the
++folder it made, and run the same two commands.
++
+ `setup.py` only ever installs what your operating system needs — the Windows-only libraries are skipped automatically on macOS and Linux, and vice-versa. It also checks your Python version up front, so a wrong interpreter fails with a sentence instead of a wall of pip output. Prefer to do it by hand? `pip install -r requirements.txt` works too.
+ 
++To install it *for this user* — a command in `~/.local/bin`, a desktop entry
++and the compositor entry that goes with it — use the installer instead of
++`main.py`:
++
++```bash
++python tools/install_j4rv15.py     # install
++python tools/install_j4rv15.py --check    # what is installed, changing nothing
++j4rv15 --start                      # and, later, --stop | --restart | --status
++```
++
+ > ⚠️ **Installation Note:** If you hit a `ModuleNotFoundError` for an OS-specific package, install it with `pip install <module_name>`. The optional **wake word** engine is *not* installed here — grab it in one click from **⚙ → WAKE WORD** inside the app.
+ 
+ ---
+diff --git a/requirements.txt b/requirements.txt
+index 5b913af..75aa439 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,4 +1,4 @@
+-# ── MARK LX — Python dependencies ─────────────────────────────────────────────
++# ── J4RV15 — Python dependencies ─────────────────────────────────────────────
+ # pip skips any line whose sys_platform marker does not match your OS, so this
+ # one file serves Windows, macOS and Linux. `python setup.py` runs it for you.
+ 
+diff --git a/setup.py b/setup.py
+index 5415be9..488963c 100644
+--- a/setup.py
++++ b/setup.py
+@@ -1,5 +1,5 @@
+ """
+-MARK LX — one-time setup.
++J4RV15 — one-time setup.
+ 
+ Installs the Python dependencies for THIS operating system only: the OS-specific
+ packages in requirements.txt carry `sys_platform` markers, so a macOS or Linux
+@@ -109,7 +109,7 @@ def _check_python() -> None:
+               f"{MAX_PY[0]}.{MAX_PY[1]} and run setup with that.")
+         return
+     if v < MIN_PY:
+-        print(f"\n❌ Python {v[0]}.{v[1]} detected — MARK LX needs at "
++        print(f"\n❌ Python {v[0]}.{v[1]} detected — J4RV15 needs at "
+               f"least Python {MIN_PY[0]}.{MIN_PY[1]}.")
+         print("   Install a supported version and run setup with it, e.g.:")
+         print(f"     py -{MIN_PY[0]}.{MIN_PY[1]} setup.py        (Windows)")
+@@ -129,7 +129,7 @@ def _check_assets() -> None:
+ 
+ 
+ def main() -> None:
+-    print(f"⚙  MARK LX setup — detected OS: {OS or 'unknown'}, "
++    print(f"⚙  J4RV15 setup — detected OS: {OS or 'unknown'}, "
+           f"Python {sys.version_info[0]}.{sys.version_info[1]}")
+     _check_python()
+ 
+diff --git a/tools/_jarvis_mark_tests.py b/tools/_j4rv15_tests.py
+similarity index 94%
+rename from tools/_jarvis_mark_tests.py
+rename to tools/_j4rv15_tests.py
+index 8bac3b0..b010f72 100644
+--- a/tools/_jarvis_mark_tests.py
++++ b/tools/_j4rv15_tests.py
+@@ -1,8 +1,8 @@
+-"""Tests for tools/jarvis_mark.py - run: python tools/_jarvis_mark_tests.py
++"""Tests for tools/j4rv15.py - run: python tools/_j4rv15_tests.py
+ 
+ The command is what the user types:
+ 
+-    jarvis-mark --start | --stop | --restart | --status
++    j4rv15 --start | --stop | --restart | --status
+ 
+ It is the one piece of this project that reaches out of the folder and
+ touches the running machine, so the tests are about the two mistakes that
+@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
+ sys.path.insert(0, str(ROOT))
+ sys.path.insert(0, str(ROOT / "tools"))
+ 
+-import jarvis_mark as J  # noqa: E402
++import j4rv15 as J  # noqa: E402
+ from core import app_process as A  # noqa: E402
+ 
+ PASS = FAIL = 0
+@@ -47,14 +47,14 @@ def check(name, cond, detail=""):
+ 
+ def _tmp_prefix(with_launcher: bool = True) -> Path:
+     """A prefix shaped like an install."""
+-    prefix = Path(tempfile.mkdtemp(prefix="marklx-cmd-test-"))
++    prefix = Path(tempfile.mkdtemp(prefix="j4rv15-cmd-test-"))
+     (prefix / "app").mkdir()
+     (prefix / "venv" / "bin").mkdir(parents=True)
+     if with_launcher:
+-        launcher = prefix / "marklx.sh"
++        launcher = prefix / "j4rv15.sh"
+         launcher.write_text(
+             "#!/usr/bin/env bash\n"
+-            f'exec -a "{prefix / "venv" / "bin" / "jarvis-marklx"} main.py" sleep 30\n',
++            f'exec -a "{prefix / "venv" / "bin" / "j4rv15"} main.py" sleep 30\n',
+             encoding="utf-8")
+         launcher.chmod(0o755)
+     return prefix
+@@ -64,7 +64,7 @@ def _fake_instance(prefix: Path, seconds: int = 30):
+     """A process in the shape of the running app."""
+     return subprocess.Popen(
+         ["bash", "-c",
+-         f"exec -a '{prefix / 'venv' / 'bin' / 'jarvis-marklx'} main.py' sleep {seconds}"],
++         f"exec -a '{prefix / 'venv' / 'bin' / 'j4rv15'} main.py' sleep {seconds}"],
+         cwd=str(prefix / "app"),
+         stdout=subprocess.DEVNULL,
+         stderr=subprocess.DEVNULL,
+@@ -105,7 +105,7 @@ except SystemExit:
+ 
+ # ── WHERE THE INSTALL IS ────────────────────────────────────────────────────
+ check("the default install is the standard one",
+-      J.default_prefix() == Path.home() / ".local" / "share" / "JARVIS-MarkLX",
++      J.default_prefix() == Path.home() / ".local" / "share" / "J4RV15",
+       str(J.default_prefix()))
+ check("the app folder is the one that holds main.py",
+       J.APP_DIR == ROOT and (J.APP_DIR / "main.py").is_file(),
+@@ -127,7 +127,7 @@ prefix = _tmp_prefix(with_launcher=False)
+ try:
+     code, said = _run(["--start", "--prefix", str(prefix)])
+     check("starting without an install fails", code == 1, said)
+-    check("and says how to install it", "install_marklx.py" in said, said)
++    check("and says how to install it", "install_j4rv15.py" in said, said)
+ finally:
+     shutil.rmtree(prefix, ignore_errors=True)
+ 
+@@ -231,7 +231,7 @@ check("it is not a shell alias",
+ check("it does not kill by pattern",
+       not any("pkill" in text or "killall" in text for text in code_strings))
+ check("it starts the assistant through the install's launcher",
+-      "marklx.sh" in source)
++      "j4rv15.sh" in source)
+ check("the prefix is found from the command's own place",
+       "INSTALL_PREFIX" in source)
+ 
+diff --git a/tools/analyze_plugins.py b/tools/analyze_plugins.py
+index 018aeec..8b5e942 100644
+--- a/tools/analyze_plugins.py
++++ b/tools/analyze_plugins.py
+@@ -43,7 +43,7 @@ from pathlib import Path
+ ROOT = Path(__file__).resolve().parent.parent
+ 
+ # The app's own packages. A plugin that imports one of these is talking to
+-# MARK LX itself, not to a third party.
++# J4RV15 itself, not to a third party.
+ FIRST_PARTY = ("core", "memory", "actions", "plugins", "dashboard", "config",
+                 "providers", "gui", "ui")
+ 
+diff --git a/tools/configure_assistant.py b/tools/configure_assistant.py
+index 243bd5e..ec3a3e4 100644
+--- a/tools/configure_assistant.py
++++ b/tools/configure_assistant.py
+@@ -51,8 +51,8 @@ SCRIPT_APP_ROOT = HERE.parent          # the app this tool belongs to
+ def resolve_root(explicit: str | None) -> Path:
+     """Which app is being configured.
+ 
+-    The tool belongs to one copy of MARK LX but may be pointed at another:
+-    the installed copy at ~/.local/share/JARVIS-MarkLX/app has the user's key
++    The tool belongs to one copy of J4RV15 but may be pointed at another:
++    the installed copy at ~/.local/share/J4RV15/app has the user's key
+     and the running instance, and it is the one that matters. The modules are
+     imported FROM that root, because the app's own modules know where its own
+     config and memory live — configuring the wrong copy is a silent no-op
+diff --git a/tools/extras_manifest.json b/tools/extras_manifest.json
+index c81f61b..9e999c8 100644
+--- a/tools/extras_manifest.json
++++ b/tools/extras_manifest.json
+@@ -19,7 +19,7 @@
+   },
+   "skip": {
+     "Hostinger VPS/cloud.py": "Módulo do agente de nuvem (145 KB): não tem PLUGIN, é o motor do cloud_agent. Fica de fora para não duplicar core/cloud.py, que o JARVIS já tem.",
+-    "Hostinger VPS/reminder.py": "Módulo auxiliar sem PLUGIN (414 linhas) e que ninguém importa: o cloud_agent usa o actions/reminder.py do próprio MARK LX. Fica de fora para não ser rejeitado pelo loader."
++    "Hostinger VPS/reminder.py": "Módulo auxiliar sem PLUGIN (414 linhas) e que ninguém importa: o cloud_agent usa o actions/reminder.py do próprio J4RV15. Fica de fora para não ser rejeitado pelo loader."
+   },
+   "guarded": [
+     "aircraft_report",
+diff --git a/tools/install_marklx.py b/tools/install_j4rv15.py
+similarity index 94%
+rename from tools/install_marklx.py
+rename to tools/install_j4rv15.py
+index 10730bc..fe17d6d 100644
+--- a/tools/install_marklx.py
++++ b/tools/install_j4rv15.py
+@@ -1,13 +1,13 @@
+ """
+-tools/install_marklx.py — install MARK LX on this machine.
++tools/install_j4rv15.py — install J4RV15 on this machine.
+ 
+-    python tools/install_marklx.py --dry-run     # show every step, change nothing
+-    python tools/install_marklx.py               # install
+-    python tools/install_marklx.py --check       # check what is installed, change nothing
+-    python tools/install_marklx.py --uninstall   # take it away again
++    python tools/install_j4rv15.py --dry-run     # show every step, change nothing
++    python tools/install_j4rv15.py               # install
++    python tools/install_j4rv15.py --check       # check what is installed, change nothing
++    python tools/install_j4rv15.py --uninstall   # take it away again
+ 
+ WHAT IT DOES
+-    1. Copies the project into ~/.local/share/JARVIS-MarkLX/app — the same
++    1. Copies the project into ~/.local/share/J4RV15/app — the same
+        clean copy tools/make_release.py makes: no API keys, no conversation
+        history, no logs, no voiceprints, no caches. The installed app creates
+        those for itself, on this machine, the first time it runs.
+@@ -49,7 +49,7 @@ WAYLAND
+     The launcher clears QT_QPA_PLATFORM before starting the app. A shell
+     profile that exports QT_QPA_PLATFORM=xcb is the trap here: it makes the
+     app run through XWayland for good, and XWayland is the path that cannot
+-    see the screen. Set MARKLX_QT_PLATFORM to choose a platform deliberately.
++    see the screen. Set J4RV15_QT_PLATFORM to choose a platform deliberately.
+ """
+ from __future__ import annotations
+ 
+@@ -68,8 +68,8 @@ sys.path.insert(0, str(ROOT))
+ from core import app_process  # noqa: E402  (needs ROOT on the path first)
+ from core import release_files  # noqa: E402  (needs ROOT on the path first)
+ 
+-APP_NAME = "JARVIS Mark LX"
+-PREFIX_DEFAULT = Path.home() / ".local" / "share" / "JARVIS-MarkLX"
++APP_NAME = "J4RV15"
++PREFIX_DEFAULT = Path.home() / ".local" / "share" / "J4RV15"
+ DESKTOP_DIR = Path.home() / ".local" / "share" / "applications"
+ AUTOSTART_DIR = Path.home() / ".config" / "autostart"
+ # A systemd USER unit belongs to the person who logged in, and this is where
+@@ -77,14 +77,14 @@ AUTOSTART_DIR = Path.home() / ".config" / "autostart"
+ # /usr: the distro package ships the same unit there.
+ USER_UNIT_DIR = Path.home() / ".config" / "systemd" / "user"
+ YDO_UNIT_NAME = "ydotoold.service"
+-DESKTOP_FILE = "jarvis-marklx.desktop"
++DESKTOP_FILE = "j4rv15.desktop"
+ # Where a command the user types lives. XDG_BIN_HOME is the standard place
+ # for it; ~/.local/bin is the fallback and is on PATH on this machine.
+ BIN_DIR = Path(os.environ.get("XDG_BIN_HOME") or (Path.home() / ".local" / "bin"))
+-COMMAND_NAME = "jarvis-mark"
++COMMAND_NAME = "j4rv15"
+ PYTHON_VERSION = "3.13"
+ BACKUPS_KEPT = 2          # how many old copies stay on disk
+-WM_CLASS = "jarvis-marklx"  # what the window calls itself, in the compositor
++WM_CLASS = "j4rv15"  # what the window calls itself, in the compositor
+ 
+ 
+ # ---------------------------------------------------------------------------
+@@ -140,9 +140,9 @@ def fill(template: str, **values: str) -> str:
+ # 0. Is it running?
+ # ---------------------------------------------------------------------------
+ def running_instances(prefix: Path) -> list[int]:
+-    """The PIDs of the MARK LX instances running from THIS prefix.
++    """The PIDs of the J4RV15 instances running from THIS prefix.
+ 
+-    The answer lives in core/app_process.py, because the "jarvis-mark"
++    The answer lives in core/app_process.py, because the "j4rv15"
+     command asks the same question of the same processes and two copies of
+     one answer drift apart — and a wrong answer here means stopping a live
+     session that belongs to somebody else.
+@@ -157,7 +157,7 @@ def check_not_running(prefix: Path, dry: bool) -> bool:
+         return True
+     step("Looking for a running instance")
+     for pid in pids:
+-        fail(f"MARK LX is running (pid {pid})")
++        fail(f"J4RV15 is running (pid {pid})")
+     fail("an install now would move the folder that process is writing to, "
+          "and everything it writes afterwards would land in the copy that was "
+          "moved aside")
+@@ -319,7 +319,7 @@ def _read_pyvenv_home(cfg: Path) -> str | None:
+ 
+ 
+ def own_python_runtime(prefix: Path, venv: Path, dry: bool) -> str | None:
+-    """Give MARK LX its own copy of the Python runtime.
++    """Give J4RV15 its own copy of the Python runtime.
+ 
+     WHY
+         The virtual environment was created against the portable CPython that
+@@ -489,7 +489,7 @@ LAUNCHER = """#!/usr/bin/env bash
+ #   A shell profile that exports QT_QPA_PLATFORM=xcb makes every program
+ #   started from that shell run through XWayland — including this one, and
+ #   including on a Wayland session where XWayland is the path that cannot see
+-#   the screen. So the variable is cleared here, and MARKLX_QT_PLATFORM is
++#   the screen. So the variable is cleared here, and J4RV15_QT_PLATFORM is
+ #   honoured when the user wants a platform on purpose.
+ #
+ # ONE INSTANCE ONLY
+@@ -509,10 +509,10 @@ set -u
+ PREFIX="__PREFIX__"
+ APP="$PREFIX/app"
+ VENV="$PREFIX/venv"
+-LOG="$PREFIX/marklx.log"
++LOG="$PREFIX/j4rv15.log"
+ 
+-if [ -n "${MARKLX_QT_PLATFORM:-}" ]; then
+-    export QT_QPA_PLATFORM="$MARKLX_QT_PLATFORM"
++if [ -n "${J4RV15_QT_PLATFORM:-}" ]; then
++    export QT_QPA_PLATFORM="$J4RV15_QT_PLATFORM"
+ else
+     unset QT_QPA_PLATFORM
+ fi
+@@ -535,7 +535,7 @@ fi
+ 
+ cd "$APP" || { echo "the app folder is missing: $APP" >&2; exit 1; }
+ 
+-PY="$VENV/bin/jarvis-marklx"
++PY="$VENV/bin/j4rv15"
+ [ -x "$PY" ] || PY="$VENV/bin/python"
+ 
+ # THE LOG IS THIS SESSION'S LOG
+@@ -559,7 +559,7 @@ fi
+ """
+ 
+ COMMAND = """#!/usr/bin/env bash
+-# __APP__ — the command: jarvis-mark --start | --stop | --restart | --status
++# __APP__ — the command: j4rv15 --start | --stop | --restart | --status
+ #
+ # WHY A COMMAND AND NOT AN ALIAS
+ #   An alias cannot take arguments: it can start the assistant, but it
+@@ -575,13 +575,13 @@ set -u
+ 
+ PREFIX="__PREFIX__"
+ PY="$PREFIX/venv/bin/python"
+-[ -x "$PY" ] || PY="$PREFIX/venv/bin/jarvis-marklx"
++[ -x "$PY" ] || PY="$PREFIX/venv/bin/j4rv15"
+ if [ ! -x "$PY" ]; then
+-    echo "jarvis-mark: there is no interpreter in $PREFIX/venv/bin." >&2
++    echo "j4rv15: there is no interpreter in $PREFIX/venv/bin." >&2
+     exit 1
+ fi
+ 
+-exec "$PY" "$PREFIX/app/tools/jarvis_mark.py" "$@"
++exec "$PY" "$PREFIX/app/tools/j4rv15.py" "$@"
+ """
+ 
+ UNINSTALLER = """#!/usr/bin/env bash
+@@ -649,7 +649,7 @@ echo "launcher: $([ -x "$PREFIX/__LAUNCHER__" ] && echo present || echo MISSING)
+ echo "entry:    $([ -f "$HOME/.local/share/applications/__DESKTOP__" ] && echo present || echo MISSING)"
+ echo "command:  $([ -x "__COMMAND_PATH__" ] && echo "__COMMAND_PATH__" || echo MISSING)"
+ echo "autostart:$([ -f "$HOME/.config/autostart/__DESKTOP__" ] && echo "ON" || echo "off (kept in $PREFIX/autostart)")"
+-echo "log:      $([ -f "$PREFIX/marklx.log" ] && echo "$PREFIX/marklx.log ($(wc -l < "$PREFIX/marklx.log") lines)" || echo none)"
++echo "log:      $([ -f "$PREFIX/j4rv15.log" ] && echo "$PREFIX/j4rv15.log ($(wc -l < "$PREFIX/j4rv15.log") lines)" || echo none)"
+ echo
+ echo "== session =="
+ echo "desktop:  ${XDG_CURRENT_DESKTOP:-?}"
+@@ -707,7 +707,7 @@ Type=Application
+ Version=1.0
+ Name=__NAME__
+ Comment=__NAME__ — arranca com a sessão, em espera
+-Exec=env JARVIS_STANDBY=1 __LAUNCHER__
++Exec=env J4RV15_STANDBY=1 __LAUNCHER__
+ Icon=__ICON__
+ Terminal=false
+ NoDisplay=true
+@@ -740,7 +740,7 @@ Type=Application
+ Version=1.0
+ Name=__NAME__
+ Comment=__NAME__ — arranca com a sessão, em espera
+-Exec=env JARVIS_STANDBY=1 __LAUNCHER__
++Exec=env J4RV15_STANDBY=1 __LAUNCHER__
+ Icon=__ICON__
+ Terminal=false
+ NoDisplay=true
+@@ -774,7 +774,7 @@ esac
+ 
+ 
+ def write_launcher(prefix: Path, dry: bool) -> Path:
+-    path = prefix / "marklx.sh"
++    path = prefix / "j4rv15.sh"
+     if dry:
+         say(f"  would write {path}")
+         return path
+@@ -787,10 +787,10 @@ def write_launcher(prefix: Path, dry: bool) -> Path:
+ 
+ def write_icon(prefix: Path, python: str, dry: bool) -> Path | None:
+     """A PNG icon, taken from the project's own .ico."""
+-    src = ROOT / "config" / "jarvis.ico"
+-    dst = prefix / "marklx.png"
++    src = ROOT / "config" / "j4rv15.ico"
++    dst = prefix / "j4rv15.png"
+     if not src.is_file():
+-        warn("no config/jarvis.ico — no icon")
++        warn("no config/j4rv15.ico — no icon")
+         return None
+     if dry:
+         say(f"  would write {dst}")
+@@ -801,16 +801,16 @@ def write_icon(prefix: Path, python: str, dry: bool) -> Path | None:
+              f"im.convert('RGBA').save({str(dst)!r})"])
+     except Exception as e:
+         warn(f"the icon could not be converted ({e}) — using the .ico")
+-        shutil.copy2(src, prefix / "jarvis.ico")
+-        return prefix / "jarvis.ico"
++        shutil.copy2(src, prefix / "j4rv15.ico")
++        return prefix / "j4rv15.ico"
+     ok(f"icon: {dst}")
+     return dst
+ 
+ 
+ def write_desktop(prefix: Path, icon: Path | None, dry: bool) -> Path:
+     body = fill(DESKTOP_ENTRY, name=APP_NAME,
+-                launcher=str(prefix / "marklx.sh"), app=str(prefix / "app"),
+-                icon=str(icon or (prefix / "jarvis.ico")), wmclass=WM_CLASS)
++                launcher=str(prefix / "j4rv15.sh"), app=str(prefix / "app"),
++                icon=str(icon or (prefix / "j4rv15.ico")), wmclass=WM_CLASS)
+     if dry:
+         say(f"  would write {DESKTOP_DIR / DESKTOP_FILE}")
+         return DESKTOP_DIR / DESKTOP_FILE
+@@ -822,8 +822,8 @@ def write_desktop(prefix: Path, icon: Path | None, dry: bool) -> Path:
+ 
+ def write_autostart(prefix: Path, icon: Path | None, dry: bool) -> Path:
+     body = fill(AUTOSTART_ENTRY, name=APP_NAME,
+-                launcher=str(prefix / "marklx.sh"),
+-                icon=str(icon or (prefix / "jarvis.ico")))
++                launcher=str(prefix / "j4rv15.sh"),
++                icon=str(icon or (prefix / "j4rv15.ico")))
+     if dry:
+         say(f"  would write {AUTOSTART_DIR / DESKTOP_FILE}")
+         return AUTOSTART_DIR / DESKTOP_FILE
+@@ -858,15 +858,15 @@ def write_toggle(prefix: Path, icon: Path | None, dry: bool) -> None:
+         return
+     path.write_text(fill(TOGGLE, app=APP_NAME, name=APP_NAME, prefix=str(prefix),
+                          desktop=DESKTOP_FILE, script=path.name,
+-                         launcher=str(prefix / "marklx.sh"),
+-                         icon=str(icon or (prefix / "jarvis.ico"))),
++                         launcher=str(prefix / "j4rv15.sh"),
++                         icon=str(icon or (prefix / "j4rv15.ico"))),
+                     encoding="utf-8")
+     path.chmod(0o755)
+     ok(f"switch: {path}")
+ 
+ 
+ def write_command(prefix: Path, dry: bool) -> Path:
+-    """Put the "jarvis-mark" command on the PATH.
++    """Put the "j4rv15" command on the PATH.
+ 
+     WHY A FILE AND NOT A SHELL ALIAS
+         An alias cannot take arguments, and a shell function only exists in
+@@ -949,7 +949,7 @@ def write_helpers(prefix: Path, dry: bool) -> None:
+         say(f"  would write {prefix / 'desinstalar.sh'} and {prefix / 'diagnostico.sh'}")
+         return
+     values = dict(app=APP_NAME, prefix=str(prefix), desktop=DESKTOP_FILE,
+-                  icon="marklx.png", launcher="marklx.sh", wmclass=WM_CLASS,
++                  icon="j4rv15.png", launcher="j4rv15.sh", wmclass=WM_CLASS,
+                   command_path=str(BIN_DIR / COMMAND_NAME))
+     for name, template in (("desinstalar.sh", UNINSTALLER), ("diagnostico.sh", DIAGNOSTIC)):
+         path = prefix / name
+@@ -966,10 +966,10 @@ def verify(prefix: Path, python: str) -> bool:
+     good = True
+ 
+     for path, label in ((prefix / "app" / "main.py", "app"),
+-                         (prefix / "marklx.sh", "launcher"),
++                         (prefix / "j4rv15.sh", "launcher"),
+                          (prefix / "inicio-automatico.sh", "autostart switch"),
+                          (prefix / "diagnostico.sh", "diagnostic"),
+-                         (prefix / "app" / "tools" / "jarvis_mark.py", "the command's code"),
++                         (prefix / "app" / "tools" / "j4rv15.py", "the command's code"),
+                          (DESKTOP_DIR / DESKTOP_FILE, "desktop entry")):
+         if path.exists():
+             ok(f"{label}: {path}")
+@@ -1117,7 +1117,7 @@ def uninstall(prefix: Path, dry: bool) -> None:
+ 
+ # ---------------------------------------------------------------------------
+ def main() -> int:
+-    parser = argparse.ArgumentParser(description="Install MARK LX on this machine.")
++    parser = argparse.ArgumentParser(description="Install J4RV15 on this machine.")
+     parser.add_argument("--prefix", type=Path, default=PREFIX_DEFAULT,
+                         help="where to install (default: %(default)s)")
+     parser.add_argument("--dry-run", action="store_true",
+@@ -1198,7 +1198,7 @@ def main() -> int:
+     say("")
+     if good:
+         say(f"{APP_NAME} is installed.")
+-        say(f"  start it:  {prefix / 'marklx.sh'}")
++        say(f"  start it:  {prefix / 'j4rv15.sh'}")
+         say(f"  or from the launcher, under 'Utilities'")
+         say(f"  from the terminal: {COMMAND_NAME} --start | --stop | --status")
+         say(f"  diagnose:  {prefix / 'diagnostico.sh'}")
+diff --git a/tools/install_plugins.py b/tools/install_plugins.py
+index 7e955d4..54a0c7e 100644
+--- a/tools/install_plugins.py
++++ b/tools/install_plugins.py
+@@ -356,7 +356,7 @@ def main() -> int:
+     guarded = set(manifest.get("guarded", []))
+     skipped = manifest.get("skip", {})
+ 
+-    with tempfile.TemporaryDirectory(prefix="marklx-extras-") as tmp:
++    with tempfile.TemporaryDirectory(prefix="j4rv15-extras-") as tmp:
+         stage = Path(tmp)
+         loose, zipped = collect(stage)
+ 
+diff --git a/tools/jarvis_mark.py b/tools/j4rv15.py
+similarity index 86%
+rename from tools/jarvis_mark.py
+rename to tools/j4rv15.py
+index 9b9e4ee..5624d62 100644
+--- a/tools/jarvis_mark.py
++++ b/tools/j4rv15.py
+@@ -1,13 +1,13 @@
+ """
+-tools/jarvis_mark.py — the "jarvis-mark" command.
++tools/j4rv15.py — the "j4rv15" command.
+ 
+-    jarvis-mark --start     start the assistant and return
+-    jarvis-mark --stop      stop the assistant that is running
+-    jarvis-mark --restart   stop it, then start it again
+-    jarvis-mark --status    say whether it is running, and nothing else
++    j4rv15 --start     start the assistant and return
++    j4rv15 --stop      stop the assistant that is running
++    j4rv15 --restart   stop it, then start it again
++    j4rv15 --status    say whether it is running, and nothing else
+ 
+ WHY A COMMAND AND NOT AN ALIAS
+-    An alias cannot take arguments: "alias jarvis-mark=..." can start the
++    An alias cannot take arguments: "alias j4rv15=..." can start the
+     assistant but it cannot stop it, and a shell function would only exist in
+     the shell that defined it. This is a real program, on the PATH, so it
+     works in every terminal, in a script, and from systemd.
+@@ -41,7 +41,7 @@ import time
+ from pathlib import Path
+ 
+ HERE = Path(__file__).resolve().parent
+-# <prefix>/app/tools/jarvis_mark.py
++# <prefix>/app/tools/j4rv15.py
+ #   HERE         — the folder this file is in
+ #   APP_DIR      — <prefix>/app: the folder that holds main.py and core/
+ #   ROOT         — the folder that goes on the path, so "core" can be imported
+@@ -57,8 +57,8 @@ if str(ROOT) not in sys.path:
+ 
+ from core import app_process  # noqa: E402  (needs ROOT on the path first)
+ 
+-DEFAULT_PREFIX = Path.home() / ".local" / "share" / "JARVIS-MarkLX"
+-LAUNCHER_NAME = "marklx.sh"
++DEFAULT_PREFIX = Path.home() / ".local" / "share" / "J4RV15"
++LAUNCHER_NAME = "j4rv15.sh"
+ 
+ 
+ # ---------------------------------------------------------------------------
+@@ -85,7 +85,7 @@ def describe(prefix: Path) -> str:
+     launcher = launcher_of(prefix)
+     if not launcher.is_file():
+         return (f"{prefix} has no launcher ({launcher}) — "
+-                f"run: python tools/install_marklx.py")
++                f"run: python tools/install_j4rv15.py")
+     pids = app_process.running_instances(prefix)
+     if not pids:
+         return f"{prefix}: installed, not running."
+@@ -99,31 +99,31 @@ def start(prefix: Path, foreground: bool = False) -> int:
+     """Start the assistant. Returns the exit code."""
+     launcher = launcher_of(prefix)
+     if not launcher.is_file():
+-        print(f"jarvis-mark: there is no launcher at {launcher}.", file=sys.stderr)
+-        print("Install it first:  python tools/install_marklx.py", file=sys.stderr)
++        print(f"j4rv15: there is no launcher at {launcher}.", file=sys.stderr)
++        print("Install it first:  python tools/install_j4rv15.py", file=sys.stderr)
+         return 1
+ 
+     running = app_process.running_instances(prefix)
+     if running:
+-        print(f"JARVIS Mark LX is already running (pid "
++        print(f"J4RV15 is already running (pid "
+               f"{', '.join(str(p) for p in running)}).")
+         return 0
+ 
+     if foreground:
+         # The output on the terminal IS the point here: a traceback, a
+         # crash, a log line. So the app is not detached.
+-        print("starting JARVIS Mark LX in the foreground (Ctrl-C to stop)…")
++        print("starting J4RV15 in the foreground (Ctrl-C to stop)…")
+         try:
+             os.execv(str(launcher), [str(launcher)])
+         except OSError as e:
+-            print(f"jarvis-mark: the launcher could not be run ({e}).", file=sys.stderr)
++            print(f"j4rv15: the launcher could not be run ({e}).", file=sys.stderr)
+             return 1
+         return 0
+ 
+     # The launcher writes the session's log and moves the previous one
+     # aside; its own stdout goes nowhere useful from here, so it is sent to
+     # the same place.
+-    log = prefix / "marklx.log"
++    log = prefix / "j4rv15.log"
+     try:
+         log.parent.mkdir(parents=True, exist_ok=True)
+         handle = log.open("a", encoding="utf-8")
+@@ -140,7 +140,7 @@ def start(prefix: Path, foreground: bool = False) -> int:
+             env={k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"},
+         )
+     except OSError as e:
+-        print(f"jarvis-mark: the assistant could not be started ({e}).", file=sys.stderr)
++        print(f"j4rv15: the assistant could not be started ({e}).", file=sys.stderr)
+         return 1
+     finally:
+         if handle is not subprocess.DEVNULL:
+@@ -154,12 +154,12 @@ def start(prefix: Path, foreground: bool = False) -> int:
+         time.sleep(0.5)
+         pids = app_process.running_instances(prefix)
+         if pids:
+-            print(f"JARVIS Mark LX started (pid {', '.join(str(p) for p in pids)}).")
++            print(f"J4RV15 started (pid {', '.join(str(p) for p in pids)}).")
+             return 0
+         if not launcher.exists():
+             break
+-    print("jarvis-mark: the assistant did not come up.", file=sys.stderr)
+-    print(f"  the log says: {prefix / 'marklx.log'}", file=sys.stderr)
++    print("j4rv15: the assistant did not come up.", file=sys.stderr)
++    print(f"  the log says: {prefix / 'j4rv15.log'}", file=sys.stderr)
+     return 1
+ 
+ 
+@@ -170,7 +170,7 @@ def stop(prefix: Path, timeout: float = app_process.DEFAULT_TIMEOUT) -> int:
+     """Stop the assistant. Returns the exit code."""
+     pids = app_process.running_instances(prefix)
+     if not pids:
+-        print("JARVIS Mark LX is not running.")
++        print("J4RV15 is not running.")
+         return 0
+     outcome = app_process.stop_all(prefix, timeout=timeout)
+     problems = False
+@@ -215,8 +215,8 @@ def status(prefix: Path) -> int:
+ # ---------------------------------------------------------------------------
+ def build_parser() -> argparse.ArgumentParser:
+     parser = argparse.ArgumentParser(
+-        prog="jarvis-mark",
+-        description="Start and stop JARVIS Mark LX.",
++        prog="j4rv15",
++        description="Start and stop J4RV15.",
+         formatter_class=argparse.RawDescriptionHelpFormatter,
+         epilog=__doc__.splitlines()[0] if __doc__ else None,
+     )
+diff --git a/tools/validate_accessibility.py b/tools/validate_accessibility.py
+index 94b2931..56c22e8 100644
+--- a/tools/validate_accessibility.py
++++ b/tools/validate_accessibility.py
+@@ -362,7 +362,7 @@ def main() -> int:
+                         help="do not open an application")
+     args = parser.parse_args()
+ 
+-    print("MARK LX — accessibility on this session")
++    print("J4RV15 — accessibility on this session")
+     print(f"  source: {ROOT}")
+ 
+     rep = Report()
+diff --git a/tools/validate_computer_use.py b/tools/validate_computer_use.py
+index 46a9fc8..4aeac56 100644
+--- a/tools/validate_computer_use.py
++++ b/tools/validate_computer_use.py
+@@ -51,7 +51,7 @@ sys.path.insert(0, str(ROOT))
+ 
+ from core import platform_support, screenview, wayland  # noqa: E402
+ 
+-CHILD_TITLE = "MARKLX-COMPUTER-USE"
++CHILD_TITLE = "J4RV15-COMPUTER-USE"
+ APP_TO_OPEN = "mousepad"      # a text editor: light, and not the one
+                              # the user is already running
+ 
+@@ -100,7 +100,7 @@ win = QWidget()
+ win.setWindowTitle("__TITLE__")
+ lay = QVBoxLayout(win)
+ edit = QLineEdit(win)
+-button = QPushButton("MARKLX-CU-BUTTON", win)
++button = QPushButton("J4RV15-CU-BUTTON", win)
+ lay.addWidget(edit)
+ lay.addWidget(button)
+ 
+@@ -149,7 +149,7 @@ app.exec()
+ 
+ 
+ def _spawn_child(path: Path) -> subprocess.Popen:
+-    script = path / "marklx_computer_use_child.py"
++    script = path / "j4rv15_computer_use_child.py"
+     script.write_text(CHILD.replace("__TITLE__", CHILD_TITLE)
+                       .replace("__ROOT__", str(ROOT)), encoding="utf-8")
+     env = dict(os.environ)
+@@ -184,7 +184,7 @@ def _spawn_child(path: Path) -> subprocess.Popen:
+ 
+     thread = threading.Thread(target=drain, daemon=True)
+     thread.start()
+-    proc.marklx_state = state          # type: ignore[attr-defined]
++    proc.j4rv15_state = state          # type: ignore[attr-defined]
+     return proc
+ 
+ 
+@@ -286,7 +286,7 @@ def check_input(rep: Report) -> None:
+     from core import screenact
+ 
+     child = _spawn_child(ROOT / "reports")
+-    state = child.marklx_state            # type: ignore[attr-defined]
++    state = child.j4rv15_state            # type: ignore[attr-defined]
+     try:
+         deadline = time.time() + 30
+         while time.time() < deadline and not state["geometry"]:
+@@ -347,10 +347,10 @@ def check_input(rep: Report) -> None:
+             screenact.click(screenact.Point(field[0] + dx, field[1] + dy,
+                                             origin="vision"))
+             time.sleep(0.2)
+-            typed = screenact.type_text("MARKLX-CU-TYPED")
++            typed = screenact.type_text("J4RV15-CU-TYPED")
+             time.sleep(0.5)
+             seen = str(state["typed"] or "")
+-            if "MARKLX-CU-TYPED" in seen:
++            if "J4RV15-CU-TYPED" in seen:
+                 focused = True
+                 rep.add("the text arrives in the field", True,
+                         f"the field holds {seen!r}"
+@@ -374,7 +374,7 @@ def check_input(rep: Report) -> None:
+ 
+ def _child_state(child: subprocess.Popen) -> dict:
+     """The last thing the test window said about itself."""
+-    return dict(getattr(child, "marklx_state", {}) or {})
++    return dict(getattr(child, "j4rv15_state", {}) or {})
+ 
+ 
+ def _clicks(child: subprocess.Popen) -> int:
+@@ -521,7 +521,7 @@ def main() -> int:
+                         help="do not open an application")
+     args = parser.parse_args()
+ 
+-    print("MARK LX — Computer Use on this session")
++    print("J4RV15 — Computer Use on this session")
+     print(f"  source: {ROOT}")
+ 
+     rep = Report()
+diff --git a/tools/validate_microphone.py b/tools/validate_microphone.py
+index 46ded65..55d25bb 100644
+--- a/tools/validate_microphone.py
++++ b/tools/validate_microphone.py
+@@ -266,7 +266,7 @@ def main() -> int:
+                         help="do not raise the microphone for the loopback")
+     args = parser.parse_args()
+ 
+-    print("MARK LX — the microphone on this session")
++    print("J4RV15 — the microphone on this session")
+     print(f"  source: {ROOT}")
+ 
+     rep = Report()
+diff --git a/tools/validate_wayland.py b/tools/validate_wayland.py
+index 377b35b..0e99fc0 100644
+--- a/tools/validate_wayland.py
++++ b/tools/validate_wayland.py
+@@ -31,7 +31,7 @@ WHAT IT CHECKS
+                          and the typing is skipped when it is not ours.
+     5. The mouse       — ydotool's button must reach a button in our own
+                          window, at a position the compositor moved to.
+-    6. The app         — the installed MARK LX must start on the native
++    6. The app         — the installed J4RV15 must start on the native
+                          Wayland platform, map its window, paint something
+                          there and stop cleanly.
+ 
+@@ -294,7 +294,7 @@ from PyQt6.QtCore import QTimer
+ 
+ app = QApplication(sys.argv)
+ win = QWidget()
+-win.setWindowTitle("MARKLX-VALIDATION")
++win.setWindowTitle("J4RV15-VALIDATION")
+ layout = QVBoxLayout(win)
+ edit = QLineEdit()
+ button = QPushButton("alvo")
+@@ -356,14 +356,14 @@ app.exec()
+ def _our_window() -> dict | None:
+     """Where the compositor says OUR window is. It is the only authority."""
+     for win in wayland.windows():
+-        if "MARKLX-VALIDATION" in (win.get("title") or ""):
++        if "J4RV15-VALIDATION" in (win.get("title") or ""):
+             return win
+     return None
+ 
+ 
+ def check_input(rep: Report) -> None:
+     head("The keyboard and the mouse (wtype + ydotool, into our own window)")
+-    script = Path("/tmp/marklx_validation_child.py")
++    script = Path("/tmp/j4rv15_validation_child.py")
+     script.write_text(CHILD, encoding="utf-8")
+ 
+     env = dict(os.environ)
+@@ -388,7 +388,7 @@ def check_input(rep: Report) -> None:
+                 # sure the keyboard really is going into OUR window.
+                 focus = wayland.active_window()
+                 title = focus.get("title", "")
+-                ours = "MARKLX-VALIDATION" in title
++                ours = "J4RV15-VALIDATION" in title
+                 rep.add("focus", ours,
+                         f"the front window is {title!r}"
+                         + ("" if ours else " — NOT ours, so nothing was typed"))
+@@ -397,7 +397,7 @@ def check_input(rep: Report) -> None:
+                             skip=True)
+                     samples.append({"typed": None, "clicks": None})
+                     break
+-                wayland.type_text("MARKLX-OK")
++                wayland.type_text("J4RV15-OK")
+                 time.sleep(0.8)
+             elif len(samples) == 2:
+                 # Now the mouse. The position of the window comes from the
+@@ -444,7 +444,7 @@ def check_input(rep: Report) -> None:
+             f"the compositor put it at {placed[0]},{placed[1]}")
+ 
+     typed = samples[-1].get("typed")
+-    rep.add("typing", typed == "MARKLX-OK",
++    rep.add("typing", typed == "J4RV15-OK",
+             f"wtype delivered {typed!r} into the field"
+             if typed else "nothing arrived in the field")
+ 
+@@ -458,7 +458,7 @@ def check_input(rep: Report) -> None:
+ # ---------------------------------------------------------------------------
+ def check_app(rep: Report, prefix: Path) -> None:
+     head("The installed app on the native Wayland platform")
+-    launcher = prefix / "marklx.sh"
++    launcher = prefix / "j4rv15.sh"
+     if not launcher.is_file():
+         rep.add("app", False, f"there is no launcher at {launcher}")
+         return
+@@ -466,7 +466,7 @@ def check_app(rep: Report, prefix: Path) -> None:
+     env = dict(os.environ)
+     env["QT_QPA_PLATFORM"] = "wayland"
+     env.pop("PYTHONPATH", None)
+-    log = Path("/tmp/marklx_validation_app.log")
++    log = Path("/tmp/j4rv15_validation_app.log")
+     with log.open("w", encoding="utf-8") as handle:
+         proc = subprocess.Popen([str(launcher)], stdout=handle,
+                                 stderr=subprocess.STDOUT, env=env,
+@@ -478,7 +478,7 @@ def check_app(rep: Report, prefix: Path) -> None:
+         time.sleep(2)
+         for win in wayland.windows():
+             title = (win.get("title") or "").upper()
+-            if "MARK LX" in title or "JARVIS" in title:
++            if "J4RV15" in title or "JARVIS" in title:
+                 found = win
+                 break
+         if found:
+@@ -505,7 +505,7 @@ def check_app(rep: Report, prefix: Path) -> None:
+                     "second start — the single-instance lock works")
+             for win in wayland.windows():
+                 title = (win.get("title") or "").upper()
+-                if "MARK LX" in title or "JARVIS" in title:
++                if "J4RV15" in title or "JARVIS" in title:
+                     found = win
+                     break
+         else:
+@@ -578,13 +578,13 @@ def main() -> int:
+     parser.add_argument("--no-input", action="store_true",
+                         help="do not open the test window")
+     parser.add_argument("--prefix", type=Path,
+-                        default=Path.home() / ".local" / "share" / "JARVIS-MarkLX",
+-                        help="where MARK LX is installed")
++                        default=Path.home() / ".local" / "share" / "J4RV15",
++                        help="where J4RV15 is installed")
+     parser.add_argument("--json", action="store_true",
+                         help="print the result as JSON at the end")
+     args = parser.parse_args()
+ 
+-    print("MARK LX — real check of this session")
++    print("J4RV15 — real check of this session")
+     print(f"  source: {ROOT}")
+ 
+     rep = Report()
+diff --git a/ui.py b/ui.py
+index c382d9a..6be1654 100644
+--- a/ui.py
++++ b/ui.py
+@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import QApplication
+ # WM_CLASS on X11, and the StartupWMClass of the desktop entry. It has to be
+ # the same in all three, or the launcher cannot tell which window is the
+ # assistant's.
+-APP_ID = "jarvis-marklx"
++APP_ID = "j4rv15"
+ 
+ from gui import hud as _gui_hud
+ from gui import metrics as _gui_metrics
+@@ -101,8 +101,13 @@ def _identify_app() -> None:
+         # The display name lives on QGuiApplication, not QCoreApplication —
+         # asking the wrong class raises AttributeError, and a blanket except
+         # would silently skip the line below too.
+-        QGuiApplication.setApplicationDisplayName("JARVIS — MARK LX")
+-        QCoreApplication.setOrganizationName("MarkLX")
++        QGuiApplication.setApplicationDisplayName("J4RV15")
++        # The organization name decides where QSettings keeps its file, so it
++        # is a path and not a label: ~/.config/J4RV15. The name it had before
++        # the rename was "MarkLX", and no such folder exists on any machine
++        # that ran the previous version — the settings this app keeps are the
++        # ones in config/api_keys.json, not QSettings.
++        QCoreApplication.setOrganizationName("J4RV15")
+     except Exception:
+         pass
+ 
+@@ -184,7 +189,7 @@ class JarvisUI:
+         """Thread-safe: end the Qt event loop, so the app can finish cleanly.
+ 
+         WHY THIS EXISTS
+-            The app is stopped from a terminal ("jarvis-mark --stop"), by
++            The app is stopped from a terminal ("j4rv15 --stop"), by
+             systemd, or by a window manager that closes the session. A process
+             that is killed outright never runs what comes after the event
+             loop: the session summary is not written, the audio stream is cut
