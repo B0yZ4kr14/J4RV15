@@ -1489,13 +1489,11 @@ Your voice is streamed to Google's Gemini Live API while a session is open; that
 ## 👤 Connect with the Developer
 
 **J4RV15 is developed by [B0.y_Z4kr14](https://github.com/B0yZ4kr14)** — a
-developer building a real-world JARVIS-style assistant, and the author of
-[tsijukebox](https://github.com/B0yZ4kr14/tsijukebox).
+developer building a real-world JARVIS-style assistant.
 
 | Platform | Link |
 | --- | --- |
 | GitHub | [B0yZ4kr14](https://github.com/B0yZ4kr14) |
-| tsijukebox | [B0yZ4kr14/tsijukebox](https://github.com/B0yZ4kr14/tsijukebox) |
 
 ⭐ **Star the repository to support the journey.**
 
@@ -1570,52 +1568,4 @@ Este software é liberado ao **DOMÍNIO PÚBLICO** sem quaisquer restrições:
 Este repositório é um **fork** de [Mark LX](https://github.com/FatihMakes/Mark-LVII), e a licença do upstream — **CC BY-NC 4.0**, que exige atribuição e **proíbe o uso comercial** — continua valendo para o código que veio de lá. Um fork não pode entregar a terceiros o que o autor não entregou.
 
 O que é **domínio público** aqui é o que este fork **escreveu**: o rebrand J4RV15, o Wayland nativo, as três travas, o reparo do JACK, o playbook de Hyprland. O que é **CC BY-NC 4.0** é o que veio do upstream, com a atribuição a **FatihMakes** mantida aqui e no `LICENSE`.
-
----
-
-## 👨‍💻 Créditos
-
-<div align="center">
-
-<img src="docs/assets/B0.y_Z4kr14-avatar.png" alt="B0.y_Z4kr14" width="200">
-
-### **B0.y_Z4kr14**
-
-⚔️ Desenvolvedor Libertário · 🏴 TecnoLibertária · 🐍 Don't Tread On Me
-
-[![GitHub](https://img.shields.io/badge/GitHub-B0yZ4kr14-00d4ff?style=for-the-badge&logo=github&logoColor=white)](https://github.com/B0yZ4kr14)
-
-</div>
-
----
-
-## 🌟 Agradecimentos
-🐍 **TSi Telecom**
-
-🐍 **Ludwig von Mises**
-
-🐍 **Murray Rothbard**
-
-🐍 **Immanuel Kant**
-
-🐍 **Ayn Rand**
-
-🐍 **rothbardbrasil.com**
-
-🌿 **AbilideBoB**
-
-🐍 **Yeshua**
-
-🐍 **YHWH**
-
----
-
-<div align="center">
-
-### 🏴 Desenvolvido com  🔥<img width="30" height="46" alt="image" src="https://github.com/user-attachments/assets/e313988f-35ba-406f-bb5f-2c0dd1bc319c" />🔥  e Liberdade
-
-**J4RV15** © 2026 B0.y_Z4kr14 · Domínio Público Absoluto
-
-🐍 **Don't Tread On Me** 🐍
-</div>
 
