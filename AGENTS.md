@@ -72,6 +72,7 @@ passed a syntax check and did nothing when used.
 - `tools/` — release packaging, the installer and small utilities:
   `make_release.py`, `install_j4rv15.py`, `j4rv15.py` (the `j4rv15`
   command), `validate_wayland.py`, `validate_computer_use.py`,
+  `validate_microphone.py`, `validate_audio_output.py`,
   `configure_assistant.py`, `install_plugins.py`, `analyze_plugins.py`,
   `extras_manifest.json`
 - `packaging/` — Linux packaging: `debian/` and `arch/` build files plus
@@ -553,6 +554,43 @@ that is wrong on the day it is used.
   `main.py`'s playback, the greeting, the test tone. The MICROPHONE is not
   refused — it is opened with a callback, and the callback path converts the
   format properly.
+- **The sound server owns the card, and the app must not take it.** On a
+  machine with PipeWire (Omarchy) the server holds the playback device
+  exclusively — `aplay -D hw:0,0` answers *"Device or resource busy"*. An
+  application that opens the raw device is taking the card away from the
+  server, and the server's sink is then never created. Measured here, with
+  this project's own device enumeration running while the audio services
+  restarted:
+
+  | | |
+  |---|---|
+  | enumeration running | the sink never came back; only `auto_null` was left, and the default output was a hole |
+  | enumeration idle | the sink came back normally, every time |
+
+  The enumeration **alone** is harmless — measured on its own, it does not take
+  the card. It is the **probing** that does: opening a raw ALSA device to see
+  whether it works *is* opening the card. So
+  `core/audio_devices.py:_addresses_a_server_card()` keeps a raw device that
+  addresses a card the server owns out of the list and out of the probes.
+  When the server is **not** working (its default output is a hole), the raw
+  card stays — it is then the only route left to any sound at all.
+- **The output goes THROUGH the sound server.** `resolve()` returns the
+  server's own device — the ALSA `pipewire` plugin here, because this
+  PortAudio has no PulseAudio host API (measured: the host APIs are ALSA, OSS
+  and JACK) — so the user's own volume is in the path, and the app does not
+  compete with the server for the card.
+- **A null default sink is reported, not played into.** When the server's
+  default output is the Dummy Output the sound has nowhere to go: the stream
+  opens, the bytes are written, the app says it spoke and nothing comes out —
+  the quietest failure there is, because nothing on the screen is wrong.
+  `core/audio_devices.py:output_verdict()` says so, `main.py` puts it in the
+  activity log, and the repair is the one Omarchy documents:
+  `omarchy-restart-audio`.
+- `python tools/validate_audio_output.py` is the check that proves the sound
+  came out: it writes a tone through the very device the project opens and
+  measures it on the **monitor of the server's sink** — the sink's own copy of
+  what it played, which is the difference between "the bytes were written"
+  and "the sound came out". On this machine it reports **8 ok, 0 failed**.
 - **A child process is told WHICH device, not which number.** The device list
   is not the same in two processes: measured here, one child saw 16 devices
   and the next saw 11, with the same hardware, because the sound server's
@@ -687,8 +725,8 @@ new upstream version is renamed the same way instead of by hand. See
   - `python core/_mark60_tests.py` — J4RV15 features (imports `main.py`)
   - `python core/_mark59_tests.py` — presence and conversation memory
   - `python core/_aec_tests.py` — acoustic echo cancellation
-  - `python core/_audio_devices_tests.py` — which devices exist, and which
-    of them the app may open
+  - `python core/_audio_devices_tests.py` — which devices exist, which of them
+    the app may open, and the route the sound takes through the sound server
   - `python -m core._clap_tests` — clap detection
   - `python core/_habits_tests.py` — habit learning
   - `python core/_voice_tests.py` — voiceprint matching
@@ -713,6 +751,8 @@ new upstream version is renamed the same way instead of by hand. See
     the process it started
   - `python actions/_file_processor_tests.py` — running a script on the
     interpreter this app runs on
+  - `python actions/_audio_output_tests.py` — where the voice goes, and how
+    the sound is brought back
   - `python tools/_j4rv15_tests.py` — the `j4rv15` command
   - `python tools/_validate_wayland_tests.py` — which window the Wayland
     validator is allowed to call the app's
@@ -754,13 +794,13 @@ new upstream version is renamed the same way instead of by hand. See
   `No module named pip`.
 - The baseline measured on 2026-12-03, after the brakes arrived and after
   the environment was rebuilt from scratch:
-  **1306 checks, 1306 passing** —
+  **1337 checks, 1337 passing** —
   54 (mark60) + 51 (mark59) + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
   + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 43 (guard)
-  + 29 (computer_control) + 17 (open_app) + 9 (file_processor) + 46 (j4rv15)
-  + 9 (validate_wayland) + 125 (providers) + 34 (audio_devices).
+  + 29 (computer_control) + 17 (open_app) + 9 (file_processor) + 13 (audio_output)
+  + 46 (j4rv15) + 9 (validate_wayland) + 125 (providers) + 52 (audio_devices).
   The `j4rv15` suite grew from 31 to 46 — the emergency stop and its command
   came with the brakes. The `file_processor` and `validate_wayland` suites came
   with the two bugs the December audit found, and the `open_app` suite grew
@@ -768,7 +808,11 @@ new upstream version is renamed the same way instead of by hand. See
   The audio_devices suite was
   already there and was
   simply not counted; it
-  grew by eight checks when the JACK rule arrived. The atspi suite counts
+  grew by eight checks when the JACK rule arrived and by eighteen more when
+  the sound server's rules arrived — the route through the server, the null
+  sink, and the card the server owns. The `audio_output` suite came with the
+  action that says where the voice goes and brings the sound back. The atspi
+  suite counts
   31 or 36 depending on what is on the screen: its live part asks the
   accessibility bridge about the window in front, and a window with more
   controls publishes more of them.
@@ -788,6 +832,18 @@ new upstream version is renamed the same way instead of by hand. See
 - `python tools/validate_accessibility.py` is the other one: it proves the
   assistant can act on a CONTROL BY NAME rather than on a coordinate. On
   this machine it reports **20 ok, 0 failed**.
+- `python tools/validate_audio_output.py` proves the other half of the voice:
+  the sound comes out. It writes a tone through the very device the project
+  opens and measures it on the monitor of the sound server's sink. On this
+  machine it reports **8 ok, 0 failed** — and it says so out loud when the
+  server's default output is a hole where no sound can go.
+- `actions/audio_output.py` is the way to reach that in words: `status` says
+  where the sound is going, `repair` restarts the sound services the way
+  Omarchy documents it — on a thread, so the conversation does not wait for
+  it — and then says whether the sink came back. The repair is not this
+  project's own: it calls `omarchy-restart-audio`, the command the Omarchy
+  documentation names first, and it checks the sink afterwards instead of
+  believing the command's exit code.
 - Each module has a matching test file (`core/aec.py` → `core/_aec_tests.py`,
   `core/voiceid.py` → `core/_voice_tests.py`, `actions/computer_control.py` →
   `actions/_computer_control_tests.py`, `providers/` →
