@@ -32,6 +32,13 @@ What the fork carries on top of the upstream archive:
 * **The flight search the upstream had**, back — adapted to this project's
   rules, not pasted in.
 
+**About the version names below.** *Mark LIX, Mark LVIII, Mark LVII, Mark LVI,
+Mark LV* are the **upstream's** releases, not this fork's, and they are kept
+exactly as they are: each of those sections says what that release did, and
+rewriting them would rewrite a history this fork did not live. What came
+after Mark LX is **J4RV15** — that is the release you are reading, and the
+one this fork installs, runs and updates.
+
 The credit stays where it belongs. Mark LX — the upstream, called "Mark LX (60)"
 in its own readme — was engineered by
 [FatihMakes](https://www.youtube.com/@FatihMakes), and this fork says so
@@ -408,7 +415,7 @@ full, no finding resting on a snippet.
 
 ### 🗓️ Routines
 
-Before this Mark, the same idea was written four times by hand: a briefing fired at
+Before that Mark, the same idea was written four times by hand: a briefing fired at
 connect, a check-in on a fifteen-minute timer, a news watch on a thirty-minute loop,
 and reminders that were only ever a system notification. A routine is the shape
 they share — **when**, and **what**:
@@ -445,7 +452,7 @@ when it next happens, a switch to turn each one off.
 `ui.py` was a single 6,484-line file. It is now the `gui/` package — theme, metrics,
 HUD, widgets, overlays, providers panel, window, style and reactor — and `ui.py`
 keeps `JarvisUI` and **re-exports every name it ever defined**, so every plugin
-written against an older Mark still imports what it imported.
+written against an older release still imports what it imported.
 
 The reactor core is a real 3-D projection — sphere, gyro rings, orbit and platform,
 depth-cued so the far side dims — drawn with QPainter and numpy. Static layers are
@@ -885,7 +892,7 @@ This is not only tidiness. Every bundled skill is declared to the model on **eve
 * JARVIS **answered the video's soundtrack.** The microphone now follows the video's sound.
 * Qt's multimedia backend printed an ffmpeg banner to the console on every play, containing the **signed streaming URL with the viewer's IP address in it**. Silenced at startup.
 * **Every launch paid 201 ms for a plugin nobody had asked to use.** Discovery executes every file in `plugins/`, and `youtube_video` imported `requests` and `youtube_transcript_api` at module scope. Deferring one of them would have saved nothing — the transcript library imports `requests` itself. Both are now checked with `find_spec`, which answers "is it installed?" without executing anything, and loaded on first use: **plugin discovery 211 ms → 39 ms**.
-* A plugin that needed a file from a **newer Mark** was rejected with *"pip install core"*. The loader could not tell this project's own packages from a third-party one, so it told people to install a same-named stranger from an index — wrong, and a supply-chain hazard dressed up as a fix. First-party names now say the app is behind the plugin and that there is nothing to install.
+* A plugin that needed a file from a **newer release** was rejected with *"pip install core"*. The loader could not tell this project's own packages from a third-party one, so it told people to install a same-named stranger from an index — wrong, and a supply-chain hazard dressed up as a fix. First-party names now say the app is behind the plugin and that there is nothing to install.
 
 > Built on the Mark LI–LV foundation: the **🧑‍🎤 Holographic Avatar**, **👄 Lip-Sync**, **🎚️ Push-to-Talk**, **🔇 Self-Echo Guard**, **🧩 Plugin System**, **♾️ Unlimited Sessions**, **🎨 Live Theming** and **🎙️ Wake Word** are all still here.
 
@@ -988,9 +995,9 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 
 ---
 
-## 🗺️ Mark Roadmap
+## 🗺️ Roadmap
 
-| Mark | Focus |
+| Version | Focus |
 |---|---|
 | **XLIX** | Auto-start · clipboard intelligence · assistant customization |
 | **L** | Session memory · background monitoring · proactive 2.0 · instant vision |
@@ -1000,7 +1007,7 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 | **LIV** | Holographic avatar · viseme lip-sync · facial acting · face-as-status · push-to-talk · self-echo guard · runtime self-knowledge & limits |
 | **LV** | Video on the HUD · model ladder with measured fallback · split settings drawers · trimmed bundled skill list |
 | **LVI** | Choose your engine · local & third-party models · Whisper + Piper in ~50 languages · language-following voice · ElevenLabs · tool budget for small models · verified outcomes instead of claimed ones · close an app by name · untrusted-content boundary · platform honesty on Wayland and macOS · hardened phone dashboard |
-| *shared* | The last five above also shipped to LIII, LIV and LV at the same time — moving up a Mark never loses them |
+| *shared* | The last five above also shipped to LIII, LIV and LV at the same time — moving up a version never loses them |
 | **LVII** | Background tasks · agents as files · deep research with quotes checked in code · one routine engine for briefing, check-ins, news watch and reminders · quiet hours · command-center HUD · 3-D reactor core · re-measured model ladder |
 | **LVIII** | Deck HUD · one pop-up at a time, fitted to the window · built-in camera plugins (Face Lock, Gesture Control, Holo Desk) |
 | **LIX** | Presence — held updates and a welcome back · conversation memory you can search · clap launcher · cinematic opening that adapts to the machine · a faster, steadier local pipeline · release tool |
@@ -1063,7 +1070,7 @@ j4rv15 --start                      # and, later, --stop | --restart | --status
 ## 🗂️ Project Structure
 
 ```
-Mark 60/
+J4RV15/
 ├── main.py                   # Core loop — Gemini Live session, audio I/O, viseme extraction, tool dispatch
 ├── ui.py                     # JarvisUI — what main.py builds and plugins receive as `player`;
 │                             #   re-exports every name the old single-file ui.py defined
@@ -1204,7 +1211,7 @@ Mark 60/
 
 ## 🔒 Your Data
 
-Everything stays on your machine. There is no MARK server, no telemetry and no account.
+Everything stays on your machine. There is no J4RV15 server, no telemetry and no account.
 
 | What | Where | Notes |
 |---|---|---|
@@ -1220,7 +1227,7 @@ All of them are listed in `.gitignore`, so a fork or a pull request cannot leak 
 
 Your voice is streamed to Google's Gemini Live API while a session is open; that is the one thing that leaves your computer, and it stops when you mute or close the app.
 
-**Mark LVI changes what that sentence can say about you.** Choose a local engine — Whisper on your CPU, a model served by Ollama or LM Studio, your system's own voice — and nothing leaves the machine at all: no audio, no transcript, no key, no account. Choose a hosted provider instead and your audio and text go to that vendor rather than to Google. The panel says which is which, and the assistant never quietly switches between them.
+**Since Mark LVI, that sentence can say more about you.** Choose a local engine — Whisper on your CPU, a model served by Ollama or LM Studio, your system's own voice — and nothing leaves the machine at all: no audio, no transcript, no key, no account. Choose a hosted provider instead and your audio and text go to that vendor rather than to Google. The panel says which is which, and the assistant never quietly switches between them.
 
 ---
 
