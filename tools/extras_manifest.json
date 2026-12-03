@@ -19,7 +19,7 @@
   },
   "skip": {
     "Hostinger VPS/cloud.py": "Módulo do agente de nuvem (145 KB): não tem PLUGIN, é o motor do cloud_agent. Fica de fora para não duplicar core/cloud.py, que o JARVIS já tem.",
-    "Hostinger VPS/reminder.py": "Módulo auxiliar sem PLUGIN (414 linhas) e que ninguém importa: o cloud_agent usa o actions/reminder.py do próprio MARK LX. Fica de fora para não ser rejeitado pelo loader."
+    "Hostinger VPS/reminder.py": "Módulo auxiliar sem PLUGIN (414 linhas) e que ninguém importa: o cloud_agent usa o actions/reminder.py do próprio J4RV15. Fica de fora para não ser rejeitado pelo loader."
   },
   "guarded": [
     "aircraft_report",

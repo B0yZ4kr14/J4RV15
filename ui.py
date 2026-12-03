@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import QApplication
 # WM_CLASS on X11, and the StartupWMClass of the desktop entry. It has to be
 # the same in all three, or the launcher cannot tell which window is the
 # assistant's.
-APP_ID = "jarvis-marklx"
+APP_ID = "j4rv15"
 
 from gui import hud as _gui_hud
 from gui import metrics as _gui_metrics
@@ -101,8 +101,13 @@ def _identify_app() -> None:
         # The display name lives on QGuiApplication, not QCoreApplication —
         # asking the wrong class raises AttributeError, and a blanket except
         # would silently skip the line below too.
-        QGuiApplication.setApplicationDisplayName("JARVIS — MARK LX")
-        QCoreApplication.setOrganizationName("MarkLX")
+        QGuiApplication.setApplicationDisplayName("J4RV15")
+        # The organization name decides where QSettings keeps its file, so it
+        # is a path and not a label: ~/.config/J4RV15. The name it had before
+        # the rename was "MarkLX", and no such folder exists on any machine
+        # that ran the previous version — the settings this app keeps are the
+        # ones in config/api_keys.json, not QSettings.
+        QCoreApplication.setOrganizationName("J4RV15")
     except Exception:
         pass
 
@@ -184,7 +189,7 @@ class JarvisUI:
         """Thread-safe: end the Qt event loop, so the app can finish cleanly.
 
         WHY THIS EXISTS
-            The app is stopped from a terminal ("jarvis-mark --stop"), by
+            The app is stopped from a terminal ("j4rv15 --stop"), by
             systemd, or by a window manager that closes the session. A process
             that is killed outright never runs what comes after the event
             loop: the session summary is not written, the audio stream is cut

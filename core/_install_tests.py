@@ -1,4 +1,4 @@
-"""Tests for tools/install_marklx.py - run: python core/_install_tests.py
+"""Tests for tools/install_j4rv15.py - run: python core/_install_tests.py
 
 The installer is the one piece of this project that touches the machine
 outside its own folder: it copies the app, builds the environment, writes
@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
-import install_marklx as I  # noqa: E402
+import install_j4rv15 as I  # noqa: E402
 
 PASS = FAIL = 0
 
@@ -45,7 +45,7 @@ def check(name, cond, detail=""):
 
 
 def _tmp():
-    return Path(tempfile.mkdtemp(prefix="marklx-install-test-"))
+    return Path(tempfile.mkdtemp(prefix="j4rv15-install-test-"))
 
 
 # ── THE TEMPLATE FILLER ────────────────────────────────────────────────────
@@ -64,7 +64,7 @@ launcher = I.fill(I.LAUNCHER, app=I.APP_NAME, prefix="/opt/x")
 check("the launcher takes a lock", "flock" in launcher)
 check("the launcher clears the platform trap", "QT_QPA_PLATFORM" in launcher)
 check("the launcher runs the interpreter the app's name",
-      "jarvis-marklx" in launcher)
+      "j4rv15" in launcher)
 check("the launcher still has a way out if the named interpreter is missing",
       '[ -x "$PY" ] || PY="$VENV/bin/python"' in launcher)
 check("the launcher keeps the log unbuffered", "-u main.py" in launcher)
@@ -73,20 +73,20 @@ check("the launcher rotates the log between sessions",
 
 
 # ── THE COMMAND ON THE PATH ────────────────────────────────────────────────
-# "jarvis-mark --start | --stop" is what the user types, so it has to be a
+# "j4rv15 --start | --stop" is what the user types, so it has to be a
 # real program on the PATH: an alias cannot take arguments, and a shell
 # function only exists in the shell that defined it.
 command = I.fill(I.COMMAND, app=I.APP_NAME, prefix="/opt/x")
 check("the command is a program, not an alias",
-      "alias jarvis-mark" not in command
+      "alias j4rv15" not in command
       and command.startswith("#!/usr/bin/env bash")
-      and "jarvis_mark.py" in command)
+      and "j4rv15.py" in command)
 check("the command runs the install's own copy of the code",
-      "$PREFIX/app/tools/jarvis_mark.py" in command)
+      "$PREFIX/app/tools/j4rv15.py" in command)
 check("the command uses the install's interpreter",
       "$PREFIX/venv/bin/python" in command)
 check("the command's code is part of the project",
-      (ROOT / "tools" / "jarvis_mark.py").is_file())
+      (ROOT / "tools" / "j4rv15.py").is_file())
 check("the command goes where the user's PATH looks",
       I.BIN_DIR.name == "bin" and str(I.BIN_DIR).startswith(str(Path.home())))
 
@@ -113,22 +113,22 @@ check("the instance lookup is the shared one",
 
 
 # ── THE DESKTOP ENTRY ─────────────────────────────────────────────────────
-entry = I.fill(I.DESKTOP_ENTRY, name=I.APP_NAME, launcher="/opt/x/marklx.sh",
-               app="/opt/x/app", icon="/opt/x/marklx.png", wmclass=I.WM_CLASS)
+entry = I.fill(I.DESKTOP_ENTRY, name=I.APP_NAME, launcher="/opt/x/j4rv15.sh",
+               app="/opt/x/app", icon="/opt/x/j4rv15.png", wmclass=I.WM_CLASS)
 check("the entry carries the window's name", f"StartupWMClass={I.WM_CLASS}" in entry)
-check("the entry runs the launcher", "Exec=/opt/x/marklx.sh" in entry)
+check("the entry runs the launcher", "Exec=/opt/x/j4rv15.sh" in entry)
 
 
 # ── THE UNINSTALLER ───────────────────────────────────────────────────────
 uninstaller = I.fill(I.UNINSTALLER, app=I.APP_NAME, prefix="/opt/x",
-                      desktop=I.DESKTOP_FILE, icon="marklx.png",
-                      command_path="/home/u/.local/bin/jarvis-mark")
+                      desktop=I.DESKTOP_FILE, icon="j4rv15.png",
+                      command_path="/home/u/.local/bin/j4rv15")
 check("the uninstaller moves the app aside instead of deleting it",
       'mv "$PREFIX/$what" "$PREFIX/$what.removed.$STAMP"' in uninstaller)
 check("the uninstaller moves the runtime aside too",
       "app venv python" in uninstaller)
 check("the uninstaller takes the command away too",
-      '"$COMMAND"' in uninstaller and "/home/u/.local/bin/jarvis-mark" in uninstaller)
+      '"$COMMAND"' in uninstaller and "/home/u/.local/bin/j4rv15" in uninstaller)
 check("the uninstaller touches no path of the other assistant",
       "JARVIS-CyberBot" not in uninstaller)
 
@@ -154,7 +154,7 @@ try:
         # are both in the command line of the app.
         fake = subprocess.run(
             ["bash", "-c",
-             f"exec -a '{prefix}/venv/bin/jarvis-marklx' sleep 20"],
+             f"exec -a '{prefix}/venv/bin/j4rv15' sleep 20"],
             capture_output=True)
         check("the probe itself does not raise", fake.returncode in (0, 1))
     finally:
@@ -299,7 +299,7 @@ finally:
 # source still sets the application name, which is what the X11 WM_CLASS
 # and the taskbar read.
 ui = (ROOT / "ui.py").read_text(encoding="utf-8")
-check("the app declares its name", 'APP_ID = "jarvis-marklx"' in ui)
+check("the app declares its name", 'APP_ID = "j4rv15"' in ui)
 check("the name is set before the application exists",
       ui.index("_identify_app()") < ui.index("QApplication(sys.argv)"))
 

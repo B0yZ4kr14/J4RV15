@@ -6,7 +6,7 @@ set -e
 case "$1" in
     remove|upgrade|deconfigure)
         if [ -d /run/systemd/system ]; then
-            systemctl --user stop jarvis-marklx.service 2>/dev/null || true
+            systemctl --user stop j4rv15.service 2>/dev/null || true
             systemctl --user stop ydotoold.service 2>/dev/null || true
         fi
         ;;

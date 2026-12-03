@@ -266,7 +266,7 @@ def main() -> int:
                         help="do not raise the microphone for the loopback")
     args = parser.parse_args()
 
-    print("MARK LX — the microphone on this session")
+    print("J4RV15 — the microphone on this session")
     print(f"  source: {ROOT}")
 
     rep = Report()

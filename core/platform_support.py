@@ -276,14 +276,14 @@ def choose_qt_platform() -> str:
     is not trusted here.
 
     The order:
-      1. MARKLX_QT_PLATFORM, when set, is a deliberate choice and wins.
+      1. J4RV15_QT_PLATFORM, when set, is a deliberate choice and wins.
       2. A QT_QPA_PLATFORM that already names wayland is kept as it is.
       3. A Wayland session gets "wayland;xcb" — Wayland first, XWayland as
          the fallback, which is what a desktop session sets for itself.
 
     Returns the platform set, "" when Qt's own choice is kept.
     """
-    chosen = (os.environ.get("MARKLX_QT_PLATFORM") or "").strip()
+    chosen = (os.environ.get("J4RV15_QT_PLATFORM") or "").strip()
     if chosen:
         os.environ["QT_QPA_PLATFORM"] = chosen
         return chosen

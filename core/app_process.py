@@ -5,10 +5,10 @@ WHAT THIS IS FOR
     Two things on this machine need to answer the same question about the
     same process:
 
-      * tools/install_marklx.py — an install must refuse to run underneath a
+      * tools/install_j4rv15.py — an install must refuse to run underneath a
         running instance, because the app writes the API key and the memory
         back to disk while it runs;
-      * tools/jarvis_mark.py — the "jarvis-mark --start | --stop" command has
+      * tools/j4rv15.py — the "j4rv15 --start | --stop" command has
         to say "it is already running" and "it stopped", and it has to stop
         the right process and nobody else's.
 
@@ -47,9 +47,9 @@ DEFAULT_TIMEOUT = 15.0
 
 
 def running_instances(prefix: Path | str) -> list[int]:
-    """The PIDs of the MARK LX instances running from THIS prefix.
+    """The PIDs of the J4RV15 instances running from THIS prefix.
 
-    The prefix is the install folder (~/.local/share/JARVIS-MarkLX). Only the
+    The prefix is the install folder (~/.local/share/J4RV15). Only the
     processes started from it are returned: the other JARVIS has a folder of
     its own and must never be mistaken for this one.
     """

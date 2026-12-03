@@ -43,7 +43,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 # The app's own packages. A plugin that imports one of these is talking to
-# MARK LX itself, not to a third party.
+# J4RV15 itself, not to a third party.
 FIRST_PARTY = ("core", "memory", "actions", "plugins", "dashboard", "config",
                 "providers", "gui", "ui")
 

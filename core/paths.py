@@ -15,17 +15,17 @@ TWO WAYS OF RUNNING, TWO PLACES FOR THE FILES
     program folder, as it always was.
 
     Installed as a system package (Arch, Ubuntu): the code lives in
-    `/usr/lib/jarvis-marklx`, owned by root and read-only for the user who
+    `/usr/lib/j4rv15`, owned by root and read-only for the user who
     runs it. A program that writes there fails for everybody who is not root,
     and a program that runs as root owns the user's keys. So the package
     leaves a `.system-install` marker in the code folder, and when that marker
     is there the data moves to where the XDG specification says it belongs:
 
-        configuration   $XDG_CONFIG_HOME/jarvis-marklx   (the API key)
-        data            $XDG_DATA_HOME/jarvis-marklx    (memory, uploads)
-        state           $XDG_STATE_HOME/jarvis-marklx   (logs)
-        cache           $XDG_CACHE_HOME/jarvis-marklx   (disposable)
-        runtime         $XDG_RUNTIME_DIR/jarvis-marklx  (the lock)
+        configuration   $XDG_CONFIG_HOME/j4rv15   (the API key)
+        data            $XDG_DATA_HOME/j4rv15    (memory, uploads)
+        state           $XDG_STATE_HOME/j4rv15   (logs)
+        cache           $XDG_CACHE_HOME/j4rv15   (disposable)
+        runtime         $XDG_RUNTIME_DIR/j4rv15  (the lock)
 
     The files that were written before the switch are migrated once, on the
     first run, so an upgrade never loses the API key or the conversation.
@@ -41,9 +41,16 @@ import os
 import sys
 from pathlib import Path
 
-# The program's name on disk and in file names (".jarvis_profiles", "jarvis_screenshot.png").
-APP_ID = "Jarvis"
-LEGACY_APP_IDS: tuple[str, ...] = ()
+# The program's id: the scope its secrets are stored under in the OS keyring,
+# and the name it puts in file names (".jarvis_profiles", "jarvis_screenshot.png").
+APP_ID = "J4RV15"
+
+# The ids this program had before. A secret stored under an older id still
+# opens (core/oskey.py, core/secretstore.py), and the one that matters here is
+# "Jarvis": the fork inherited that id, and the keyring entry made under it is
+# still the one holding the API key. Dropping it from this tuple would orphan
+# that entry, and the app would ask the user for a key it already has.
+LEGACY_APP_IDS: tuple[str, ...] = ("Jarvis",)
 
 _SOURCE_ROOT = Path(__file__).resolve().parent.parent
 
@@ -52,8 +59,8 @@ _SOURCE_ROOT = Path(__file__).resolve().parent.parent
 SYSTEM_MARKER = ".system-install"
 
 # The name of the data folder under the XDG directories. Not APP_ID: this is
-# the product's name on disk, and the product is called JARVIS Mark LX.
-PRODUCT = "jarvis-marklx"
+# the product's name on disk, and the product is called J4RV15.
+PRODUCT = "j4rv15"
 
 
 def is_compiled() -> bool:
@@ -126,7 +133,7 @@ def resource(*parts: str) -> Path:
     """A file that ships with the program, e.g. resource("models", "face", "x.onnx").
 
     The system package keeps the models and the translations in
-    `/usr/share/jarvis-marklx`, apart from the code, so that the code folder
+    `/usr/share/j4rv15`, apart from the code, so that the code folder
     stays small and the data can be a package of its own.
     """
     if getattr(sys, "_MEIPASS", None):

@@ -67,11 +67,11 @@ def enable_logging(level: int = logging.INFO) -> None:
     """
     root = logging.getLogger()
     for handler in root.handlers:
-        if getattr(handler, "_marklx_reverse", False):
+        if getattr(handler, "_j4rv15_reverse", False):
             return
     handler = logging.StreamHandler()
     handler.setFormatter(logging.Formatter("[Reverse] %(levelname)s %(message)s"))
-    handler._marklx_reverse = True          # type: ignore[attr-defined]
+    handler._j4rv15_reverse = True          # type: ignore[attr-defined]
     root.addHandler(handler)
     root.setLevel(level)
 

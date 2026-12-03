@@ -1,7 +1,7 @@
-Source: jarvis-marklx
+Source: j4rv15
 Section: utils
 Priority: optional
-Maintainer: JARVIS Mark LX <jarvis@marklx.local>
+Maintainer: B0yZ4kr14 <b0.y.z4kr14@gmail.com>
 Build-Depends:
  debhelper-compat (= 13),
  dh-python,
@@ -13,7 +13,7 @@ Standards-Version: 4.6.2
 Rules-Requires-Root: no
 Homepage: https://github.com/B0yZ4kr14/J4RV15
 
-Package: jarvis-marklx
+Package: j4rv15
 Architecture: all
 Depends:
  ${misc:Depends},
@@ -73,7 +73,7 @@ Suggests:
 Description:
  Voice assistant that hears, sees, speaks and drives the computer.
  .
- JARVIS Mark LX listens through the microphone, watches the screen, answers
+ J4RV15 listens through the microphone, watches the screen, answers
  out loud and drives the computer: windows, files, the browser, the terminal.
  .
  On a Wayland session it uses the compositor's own tools, because Wayland

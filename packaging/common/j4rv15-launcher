@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# /usr/bin/jarvis-marklx — the launcher for the system package.
+# /usr/bin/j4rv15 — the launcher for the system package.
 #
 # It exists for three reasons:
 #
@@ -8,8 +8,8 @@
 #      wrong guess is a window that never appears.
 #   2. THE NAME. The compositor reads the identity of a window from the
 #      name of the executable, not from anything the program says. This
-#      script is called "jarvis-marklx", so the window is called
-#      "jarvis-marklx", and the desktop entry's StartupWMClass matches it.
+#      script is called "j4rv15", so the window is called
+#      "j4rv15", and the desktop entry's StartupWMClass matches it.
 #   3. THE PLACES. The log belongs in XDG_STATE_HOME, the lock in
 #      XDG_RUNTIME_DIR and the data in XDG_DATA_HOME. In /usr, where the
 #      program lives, the user cannot write — and should not.
@@ -18,12 +18,12 @@
 # microphone and speaks with their voice.
 set -euo pipefail
 
-APP_DIR="${JARVIS_MARKLX_APP_DIR:-/usr/lib/jarvis-marklx}"
-DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/jarvis-marklx"
-STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/jarvis-marklx"
+APP_DIR="${J4RV15_APP_DIR:-/usr/lib/j4rv15}"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/j4rv15"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/j4rv15"
 RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 LOG_DIR="$STATE_DIR"
-LOCK="$RUNTIME_DIR/jarvis-marklx.lock"
+LOCK="$RUNTIME_DIR/j4rv15.lock"
 
 # ── the interpreter ────────────────────────────────────────────────────────
 # The venv the package built is preferred: it holds the few libraries the
@@ -35,7 +35,7 @@ if [[ -x "$VENV_PYTHON" ]]; then
 elif command -v python3 >/dev/null 2>&1; then
     PYTHON="$(command -v python3)"
 else
-    echo "jarvis-marklx: no Python interpreter found (looked for $VENV_PYTHON and python3)" >&2
+    echo "j4rv15: no Python interpreter found (looked for $VENV_PYTHON and python3)" >&2
     exit 1
 fi
 
@@ -57,7 +57,7 @@ mkdir -p "$DATA_DIR" "$STATE_DIR" "$RUNTIME_DIR"
 # ── the log ────────────────────────────────────────────────────────────────
 # The log is rotated between sessions, so a crash loop leaves the previous
 # run's log next to the current one instead of burying both.
-LOG="$LOG_DIR/jarvis-marklx.log"
+LOG="$LOG_DIR/j4rv15.log"
 if [[ -f "$LOG" ]]; then
     mv -f "$LOG" "$LOG.1" 2>/dev/null || true
 fi
@@ -68,7 +68,7 @@ fi
 # lock that says "already running" for the next one.
 exec 9>"$LOCK"
 if ! flock -n 9; then
-    echo "jarvis-marklx: already running (lock: $LOCK)" >&2
+    echo "j4rv15: already running (lock: $LOCK)" >&2
     exit 1
 fi
 

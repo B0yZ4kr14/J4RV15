@@ -2,7 +2,7 @@
 
 **Data:** 2026-12-01
 **Origem:** `~/Projects/JARVIS/Mark60/Plugins_Extras/` (26 ficheiros soltos + 15 `.zip`)
-**Destino:** `plugins/` no workspace e em `~/.local/share/JARVIS-MarkLX/app/plugins/`
+**Destino:** `plugins/` no workspace e em `~/.local/share/J4RV15/app/plugins/`
 
 ---
 
@@ -207,7 +207,7 @@ O grupo que mais toca em dados privados, e por isso o que mais `guarded` tem.
 
 ### 4.5 Nuvem e delegação — `cloud_agent`
 
-`cloud_agent` (1 120 l., do *Hostinger VPS.zip*) é o plugin que liga o MARK LX
+`cloud_agent` (1 120 l., do *Hostinger VPS.zip*) é o plugin que liga o J4RV15
 ao corpo na nuvem do utilizador: **delega** trabalho longo (investigação,
 relatórios) para um servidor próprio, e traz de volta **lembretes
 repetitivos** e o **briefing** do telefone. Tem a maior superfície de
@@ -217,7 +217,7 @@ Dependências resolvidas e verificadas uma a uma antes de o instalar:
 `core/cloud.py`, `core/confirm.py`, `core/outcome.py`,
 `actions/background_monitor.py`, `actions/reminder.py`,
 `plugins/_telegram_ops.py`, `memory/config_manager.py`, `memory/memory_manager.py`
-— todas existem no MARK LX. É o único plugin que importa `actions/` **e**
+— todas existem no J4RV15. É o único plugin que importa `actions/` **e**
 `core/` **e** `plugins/`.
 
 Sem código de emparelhamento, responde exactamente o que se espera:
@@ -276,9 +276,9 @@ Corrigido o manifesto: `skip` passa a conter **só** `cloud.py` e `reminder.py`,
 com os motivos correctos:
 
 - **`cloud.py`** (145 KB) — é o motor do agente de nuvem, **não** tem `PLUGIN`.
-  Duplicaria o `core/cloud.py` que o MARK LX já traz. Fora.
+  Duplicaria o `core/cloud.py` que o J4RV15 já traz. Fora.
 - **`reminder.py`** (414 l.) — módulo auxiliar **sem `PLUGIN`** e que ninguém
-  importa (o `cloud_agent` usa o `actions/reminder.py` do MARK LX). Fora, para
+  importa (o `cloud_agent` usa o `actions/reminder.py` do J4RV15). Fora, para
   não ser rejeitado pelo loader.
 
 ### 5.3 Falso positivo do scanner de dependências — anotado
@@ -343,7 +343,7 @@ print(json.dumps({'imports': [], 'plugins': sorted(
 timeout 900 .venv/bin/python core/_smoke_harness.py "$PWD" "$SPEC" > /tmp/smoke.json
 
 # 4. a instalação real
-.venv/bin/python tools/install_plugins.py --target ~/.local/share/JARVIS-MarkLX/app/plugins
+.venv/bin/python tools/install_plugins.py --target ~/.local/share/J4RV15/app/plugins
 ```
 
 O veredicto do harness é a linha `@@REPORT@@` do fim: `"plugins"` com 40

@@ -1196,7 +1196,7 @@ class MainWindow(QMainWindow):
         desktop = self._get_desktop_dir()
 
         # Arc-reactor icon (.ico — also exported as .png for Linux/macOS)
-        ico_path = Path(__file__).resolve().parent.parent / "config" / "jarvis.ico"
+        ico_path = Path(__file__).resolve().parent.parent / "config" / "j4rv15.ico"
         if not ico_path.exists():
             self._build_jarvis_icon(ico_path)
 
@@ -1415,7 +1415,7 @@ class MainWindow(QMainWindow):
             desktop = self._get_desktop_dir()
             _os = platform.system()
             if _os == "Windows":
-                ico = base / "config" / "jarvis.ico"
+                ico = base / "config" / "j4rv15.ico"
                 if not ico.exists():
                     self._build_jarvis_icon(ico)
                 lnk = desktop / "JARVIS Clap Launcher.lnk"

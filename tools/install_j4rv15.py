@@ -1,13 +1,13 @@
 """
-tools/install_marklx.py — install MARK LX on this machine.
+tools/install_j4rv15.py — install J4RV15 on this machine.
 
-    python tools/install_marklx.py --dry-run     # show every step, change nothing
-    python tools/install_marklx.py               # install
-    python tools/install_marklx.py --check       # check what is installed, change nothing
-    python tools/install_marklx.py --uninstall   # take it away again
+    python tools/install_j4rv15.py --dry-run     # show every step, change nothing
+    python tools/install_j4rv15.py               # install
+    python tools/install_j4rv15.py --check       # check what is installed, change nothing
+    python tools/install_j4rv15.py --uninstall   # take it away again
 
 WHAT IT DOES
-    1. Copies the project into ~/.local/share/JARVIS-MarkLX/app — the same
+    1. Copies the project into ~/.local/share/J4RV15/app — the same
        clean copy tools/make_release.py makes: no API keys, no conversation
        history, no logs, no voiceprints, no caches. The installed app creates
        those for itself, on this machine, the first time it runs.
@@ -49,7 +49,7 @@ WAYLAND
     The launcher clears QT_QPA_PLATFORM before starting the app. A shell
     profile that exports QT_QPA_PLATFORM=xcb is the trap here: it makes the
     app run through XWayland for good, and XWayland is the path that cannot
-    see the screen. Set MARKLX_QT_PLATFORM to choose a platform deliberately.
+    see the screen. Set J4RV15_QT_PLATFORM to choose a platform deliberately.
 """
 from __future__ import annotations
 
@@ -68,8 +68,8 @@ sys.path.insert(0, str(ROOT))
 from core import app_process  # noqa: E402  (needs ROOT on the path first)
 from core import release_files  # noqa: E402  (needs ROOT on the path first)
 
-APP_NAME = "JARVIS Mark LX"
-PREFIX_DEFAULT = Path.home() / ".local" / "share" / "JARVIS-MarkLX"
+APP_NAME = "J4RV15"
+PREFIX_DEFAULT = Path.home() / ".local" / "share" / "J4RV15"
 DESKTOP_DIR = Path.home() / ".local" / "share" / "applications"
 AUTOSTART_DIR = Path.home() / ".config" / "autostart"
 # A systemd USER unit belongs to the person who logged in, and this is where
@@ -77,14 +77,14 @@ AUTOSTART_DIR = Path.home() / ".config" / "autostart"
 # /usr: the distro package ships the same unit there.
 USER_UNIT_DIR = Path.home() / ".config" / "systemd" / "user"
 YDO_UNIT_NAME = "ydotoold.service"
-DESKTOP_FILE = "jarvis-marklx.desktop"
+DESKTOP_FILE = "j4rv15.desktop"
 # Where a command the user types lives. XDG_BIN_HOME is the standard place
 # for it; ~/.local/bin is the fallback and is on PATH on this machine.
 BIN_DIR = Path(os.environ.get("XDG_BIN_HOME") or (Path.home() / ".local" / "bin"))
-COMMAND_NAME = "jarvis-mark"
+COMMAND_NAME = "j4rv15"
 PYTHON_VERSION = "3.13"
 BACKUPS_KEPT = 2          # how many old copies stay on disk
-WM_CLASS = "jarvis-marklx"  # what the window calls itself, in the compositor
+WM_CLASS = "j4rv15"  # what the window calls itself, in the compositor
 
 
 # ---------------------------------------------------------------------------
@@ -140,9 +140,9 @@ def fill(template: str, **values: str) -> str:
 # 0. Is it running?
 # ---------------------------------------------------------------------------
 def running_instances(prefix: Path) -> list[int]:
-    """The PIDs of the MARK LX instances running from THIS prefix.
+    """The PIDs of the J4RV15 instances running from THIS prefix.
 
-    The answer lives in core/app_process.py, because the "jarvis-mark"
+    The answer lives in core/app_process.py, because the "j4rv15"
     command asks the same question of the same processes and two copies of
     one answer drift apart — and a wrong answer here means stopping a live
     session that belongs to somebody else.
@@ -157,7 +157,7 @@ def check_not_running(prefix: Path, dry: bool) -> bool:
         return True
     step("Looking for a running instance")
     for pid in pids:
-        fail(f"MARK LX is running (pid {pid})")
+        fail(f"J4RV15 is running (pid {pid})")
     fail("an install now would move the folder that process is writing to, "
          "and everything it writes afterwards would land in the copy that was "
          "moved aside")
@@ -319,7 +319,7 @@ def _read_pyvenv_home(cfg: Path) -> str | None:
 
 
 def own_python_runtime(prefix: Path, venv: Path, dry: bool) -> str | None:
-    """Give MARK LX its own copy of the Python runtime.
+    """Give J4RV15 its own copy of the Python runtime.
 
     WHY
         The virtual environment was created against the portable CPython that
@@ -489,7 +489,7 @@ LAUNCHER = """#!/usr/bin/env bash
 #   A shell profile that exports QT_QPA_PLATFORM=xcb makes every program
 #   started from that shell run through XWayland — including this one, and
 #   including on a Wayland session where XWayland is the path that cannot see
-#   the screen. So the variable is cleared here, and MARKLX_QT_PLATFORM is
+#   the screen. So the variable is cleared here, and J4RV15_QT_PLATFORM is
 #   honoured when the user wants a platform on purpose.
 #
 # ONE INSTANCE ONLY
@@ -509,10 +509,10 @@ set -u
 PREFIX="__PREFIX__"
 APP="$PREFIX/app"
 VENV="$PREFIX/venv"
-LOG="$PREFIX/marklx.log"
+LOG="$PREFIX/j4rv15.log"
 
-if [ -n "${MARKLX_QT_PLATFORM:-}" ]; then
-    export QT_QPA_PLATFORM="$MARKLX_QT_PLATFORM"
+if [ -n "${J4RV15_QT_PLATFORM:-}" ]; then
+    export QT_QPA_PLATFORM="$J4RV15_QT_PLATFORM"
 else
     unset QT_QPA_PLATFORM
 fi
@@ -535,7 +535,7 @@ fi
 
 cd "$APP" || { echo "the app folder is missing: $APP" >&2; exit 1; }
 
-PY="$VENV/bin/jarvis-marklx"
+PY="$VENV/bin/j4rv15"
 [ -x "$PY" ] || PY="$VENV/bin/python"
 
 # THE LOG IS THIS SESSION'S LOG
@@ -559,7 +559,7 @@ fi
 """
 
 COMMAND = """#!/usr/bin/env bash
-# __APP__ — the command: jarvis-mark --start | --stop | --restart | --status
+# __APP__ — the command: j4rv15 --start | --stop | --restart | --status
 #
 # WHY A COMMAND AND NOT AN ALIAS
 #   An alias cannot take arguments: it can start the assistant, but it
@@ -575,13 +575,13 @@ set -u
 
 PREFIX="__PREFIX__"
 PY="$PREFIX/venv/bin/python"
-[ -x "$PY" ] || PY="$PREFIX/venv/bin/jarvis-marklx"
+[ -x "$PY" ] || PY="$PREFIX/venv/bin/j4rv15"
 if [ ! -x "$PY" ]; then
-    echo "jarvis-mark: there is no interpreter in $PREFIX/venv/bin." >&2
+    echo "j4rv15: there is no interpreter in $PREFIX/venv/bin." >&2
     exit 1
 fi
 
-exec "$PY" "$PREFIX/app/tools/jarvis_mark.py" "$@"
+exec "$PY" "$PREFIX/app/tools/j4rv15.py" "$@"
 """
 
 UNINSTALLER = """#!/usr/bin/env bash
@@ -649,7 +649,7 @@ echo "launcher: $([ -x "$PREFIX/__LAUNCHER__" ] && echo present || echo MISSING)
 echo "entry:    $([ -f "$HOME/.local/share/applications/__DESKTOP__" ] && echo present || echo MISSING)"
 echo "command:  $([ -x "__COMMAND_PATH__" ] && echo "__COMMAND_PATH__" || echo MISSING)"
 echo "autostart:$([ -f "$HOME/.config/autostart/__DESKTOP__" ] && echo "ON" || echo "off (kept in $PREFIX/autostart)")"
-echo "log:      $([ -f "$PREFIX/marklx.log" ] && echo "$PREFIX/marklx.log ($(wc -l < "$PREFIX/marklx.log") lines)" || echo none)"
+echo "log:      $([ -f "$PREFIX/j4rv15.log" ] && echo "$PREFIX/j4rv15.log ($(wc -l < "$PREFIX/j4rv15.log") lines)" || echo none)"
 echo
 echo "== session =="
 echo "desktop:  ${XDG_CURRENT_DESKTOP:-?}"
@@ -707,7 +707,7 @@ Type=Application
 Version=1.0
 Name=__NAME__
 Comment=__NAME__ — arranca com a sessão, em espera
-Exec=env JARVIS_STANDBY=1 __LAUNCHER__
+Exec=env J4RV15_STANDBY=1 __LAUNCHER__
 Icon=__ICON__
 Terminal=false
 NoDisplay=true
@@ -740,7 +740,7 @@ Type=Application
 Version=1.0
 Name=__NAME__
 Comment=__NAME__ — arranca com a sessão, em espera
-Exec=env JARVIS_STANDBY=1 __LAUNCHER__
+Exec=env J4RV15_STANDBY=1 __LAUNCHER__
 Icon=__ICON__
 Terminal=false
 NoDisplay=true
@@ -774,7 +774,7 @@ esac
 
 
 def write_launcher(prefix: Path, dry: bool) -> Path:
-    path = prefix / "marklx.sh"
+    path = prefix / "j4rv15.sh"
     if dry:
         say(f"  would write {path}")
         return path
@@ -787,10 +787,10 @@ def write_launcher(prefix: Path, dry: bool) -> Path:
 
 def write_icon(prefix: Path, python: str, dry: bool) -> Path | None:
     """A PNG icon, taken from the project's own .ico."""
-    src = ROOT / "config" / "jarvis.ico"
-    dst = prefix / "marklx.png"
+    src = ROOT / "config" / "j4rv15.ico"
+    dst = prefix / "j4rv15.png"
     if not src.is_file():
-        warn("no config/jarvis.ico — no icon")
+        warn("no config/j4rv15.ico — no icon")
         return None
     if dry:
         say(f"  would write {dst}")
@@ -801,16 +801,16 @@ def write_icon(prefix: Path, python: str, dry: bool) -> Path | None:
              f"im.convert('RGBA').save({str(dst)!r})"])
     except Exception as e:
         warn(f"the icon could not be converted ({e}) — using the .ico")
-        shutil.copy2(src, prefix / "jarvis.ico")
-        return prefix / "jarvis.ico"
+        shutil.copy2(src, prefix / "j4rv15.ico")
+        return prefix / "j4rv15.ico"
     ok(f"icon: {dst}")
     return dst
 
 
 def write_desktop(prefix: Path, icon: Path | None, dry: bool) -> Path:
     body = fill(DESKTOP_ENTRY, name=APP_NAME,
-                launcher=str(prefix / "marklx.sh"), app=str(prefix / "app"),
-                icon=str(icon or (prefix / "jarvis.ico")), wmclass=WM_CLASS)
+                launcher=str(prefix / "j4rv15.sh"), app=str(prefix / "app"),
+                icon=str(icon or (prefix / "j4rv15.ico")), wmclass=WM_CLASS)
     if dry:
         say(f"  would write {DESKTOP_DIR / DESKTOP_FILE}")
         return DESKTOP_DIR / DESKTOP_FILE
@@ -822,8 +822,8 @@ def write_desktop(prefix: Path, icon: Path | None, dry: bool) -> Path:
 
 def write_autostart(prefix: Path, icon: Path | None, dry: bool) -> Path:
     body = fill(AUTOSTART_ENTRY, name=APP_NAME,
-                launcher=str(prefix / "marklx.sh"),
-                icon=str(icon or (prefix / "jarvis.ico")))
+                launcher=str(prefix / "j4rv15.sh"),
+                icon=str(icon or (prefix / "j4rv15.ico")))
     if dry:
         say(f"  would write {AUTOSTART_DIR / DESKTOP_FILE}")
         return AUTOSTART_DIR / DESKTOP_FILE
@@ -858,15 +858,15 @@ def write_toggle(prefix: Path, icon: Path | None, dry: bool) -> None:
         return
     path.write_text(fill(TOGGLE, app=APP_NAME, name=APP_NAME, prefix=str(prefix),
                          desktop=DESKTOP_FILE, script=path.name,
-                         launcher=str(prefix / "marklx.sh"),
-                         icon=str(icon or (prefix / "jarvis.ico"))),
+                         launcher=str(prefix / "j4rv15.sh"),
+                         icon=str(icon or (prefix / "j4rv15.ico"))),
                     encoding="utf-8")
     path.chmod(0o755)
     ok(f"switch: {path}")
 
 
 def write_command(prefix: Path, dry: bool) -> Path:
-    """Put the "jarvis-mark" command on the PATH.
+    """Put the "j4rv15" command on the PATH.
 
     WHY A FILE AND NOT A SHELL ALIAS
         An alias cannot take arguments, and a shell function only exists in
@@ -949,7 +949,7 @@ def write_helpers(prefix: Path, dry: bool) -> None:
         say(f"  would write {prefix / 'desinstalar.sh'} and {prefix / 'diagnostico.sh'}")
         return
     values = dict(app=APP_NAME, prefix=str(prefix), desktop=DESKTOP_FILE,
-                  icon="marklx.png", launcher="marklx.sh", wmclass=WM_CLASS,
+                  icon="j4rv15.png", launcher="j4rv15.sh", wmclass=WM_CLASS,
                   command_path=str(BIN_DIR / COMMAND_NAME))
     for name, template in (("desinstalar.sh", UNINSTALLER), ("diagnostico.sh", DIAGNOSTIC)):
         path = prefix / name
@@ -966,10 +966,10 @@ def verify(prefix: Path, python: str) -> bool:
     good = True
 
     for path, label in ((prefix / "app" / "main.py", "app"),
-                         (prefix / "marklx.sh", "launcher"),
+                         (prefix / "j4rv15.sh", "launcher"),
                          (prefix / "inicio-automatico.sh", "autostart switch"),
                          (prefix / "diagnostico.sh", "diagnostic"),
-                         (prefix / "app" / "tools" / "jarvis_mark.py", "the command's code"),
+                         (prefix / "app" / "tools" / "j4rv15.py", "the command's code"),
                          (DESKTOP_DIR / DESKTOP_FILE, "desktop entry")):
         if path.exists():
             ok(f"{label}: {path}")
@@ -1117,7 +1117,7 @@ def uninstall(prefix: Path, dry: bool) -> None:
 
 # ---------------------------------------------------------------------------
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Install MARK LX on this machine.")
+    parser = argparse.ArgumentParser(description="Install J4RV15 on this machine.")
     parser.add_argument("--prefix", type=Path, default=PREFIX_DEFAULT,
                         help="where to install (default: %(default)s)")
     parser.add_argument("--dry-run", action="store_true",
@@ -1198,7 +1198,7 @@ def main() -> int:
     say("")
     if good:
         say(f"{APP_NAME} is installed.")
-        say(f"  start it:  {prefix / 'marklx.sh'}")
+        say(f"  start it:  {prefix / 'j4rv15.sh'}")
         say(f"  or from the launcher, under 'Utilities'")
         say(f"  from the terminal: {COMMAND_NAME} --start | --stop | --status")
         say(f"  diagnose:  {prefix / 'diagnostico.sh'}")

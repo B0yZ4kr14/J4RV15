@@ -1,7 +1,7 @@
 # 🔬 Engenharia reversa — REA + Ghidra no JARVIS
 
 Este documento descreve a integração entre o **REA (Reverse Engineer Anything)**
-e o **Ghidra** dentro do MARK LX: o que ela faz, como instalar, como usar e
+e o **Ghidra** dentro do J4RV15: o que ela faz, como instalar, como usar e
 por que cada decisão foi tomada.
 
 O assistente passa a poder ler um programa compilado **sem executá-lo**: dizer do

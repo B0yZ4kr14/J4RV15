@@ -31,7 +31,7 @@ WHAT IT CHECKS
                          and the typing is skipped when it is not ours.
     5. The mouse       — ydotool's button must reach a button in our own
                          window, at a position the compositor moved to.
-    6. The app         — the installed MARK LX must start on the native
+    6. The app         — the installed J4RV15 must start on the native
                          Wayland platform, map its window, paint something
                          there and stop cleanly.
 
@@ -294,7 +294,7 @@ from PyQt6.QtCore import QTimer
 
 app = QApplication(sys.argv)
 win = QWidget()
-win.setWindowTitle("MARKLX-VALIDATION")
+win.setWindowTitle("J4RV15-VALIDATION")
 layout = QVBoxLayout(win)
 edit = QLineEdit()
 button = QPushButton("alvo")
@@ -356,14 +356,14 @@ app.exec()
 def _our_window() -> dict | None:
     """Where the compositor says OUR window is. It is the only authority."""
     for win in wayland.windows():
-        if "MARKLX-VALIDATION" in (win.get("title") or ""):
+        if "J4RV15-VALIDATION" in (win.get("title") or ""):
             return win
     return None
 
 
 def check_input(rep: Report) -> None:
     head("The keyboard and the mouse (wtype + ydotool, into our own window)")
-    script = Path("/tmp/marklx_validation_child.py")
+    script = Path("/tmp/j4rv15_validation_child.py")
     script.write_text(CHILD, encoding="utf-8")
 
     env = dict(os.environ)
@@ -388,7 +388,7 @@ def check_input(rep: Report) -> None:
                 # sure the keyboard really is going into OUR window.
                 focus = wayland.active_window()
                 title = focus.get("title", "")
-                ours = "MARKLX-VALIDATION" in title
+                ours = "J4RV15-VALIDATION" in title
                 rep.add("focus", ours,
                         f"the front window is {title!r}"
                         + ("" if ours else " — NOT ours, so nothing was typed"))
@@ -397,7 +397,7 @@ def check_input(rep: Report) -> None:
                             skip=True)
                     samples.append({"typed": None, "clicks": None})
                     break
-                wayland.type_text("MARKLX-OK")
+                wayland.type_text("J4RV15-OK")
                 time.sleep(0.8)
             elif len(samples) == 2:
                 # Now the mouse. The position of the window comes from the
@@ -444,7 +444,7 @@ def check_input(rep: Report) -> None:
             f"the compositor put it at {placed[0]},{placed[1]}")
 
     typed = samples[-1].get("typed")
-    rep.add("typing", typed == "MARKLX-OK",
+    rep.add("typing", typed == "J4RV15-OK",
             f"wtype delivered {typed!r} into the field"
             if typed else "nothing arrived in the field")
 
@@ -458,7 +458,7 @@ def check_input(rep: Report) -> None:
 # ---------------------------------------------------------------------------
 def check_app(rep: Report, prefix: Path) -> None:
     head("The installed app on the native Wayland platform")
-    launcher = prefix / "marklx.sh"
+    launcher = prefix / "j4rv15.sh"
     if not launcher.is_file():
         rep.add("app", False, f"there is no launcher at {launcher}")
         return
@@ -466,7 +466,7 @@ def check_app(rep: Report, prefix: Path) -> None:
     env = dict(os.environ)
     env["QT_QPA_PLATFORM"] = "wayland"
     env.pop("PYTHONPATH", None)
-    log = Path("/tmp/marklx_validation_app.log")
+    log = Path("/tmp/j4rv15_validation_app.log")
     with log.open("w", encoding="utf-8") as handle:
         proc = subprocess.Popen([str(launcher)], stdout=handle,
                                 stderr=subprocess.STDOUT, env=env,
@@ -478,7 +478,7 @@ def check_app(rep: Report, prefix: Path) -> None:
         time.sleep(2)
         for win in wayland.windows():
             title = (win.get("title") or "").upper()
-            if "MARK LX" in title or "JARVIS" in title:
+            if "J4RV15" in title or "JARVIS" in title:
                 found = win
                 break
         if found:
@@ -505,7 +505,7 @@ def check_app(rep: Report, prefix: Path) -> None:
                     "second start — the single-instance lock works")
             for win in wayland.windows():
                 title = (win.get("title") or "").upper()
-                if "MARK LX" in title or "JARVIS" in title:
+                if "J4RV15" in title or "JARVIS" in title:
                     found = win
                     break
         else:
@@ -578,13 +578,13 @@ def main() -> int:
     parser.add_argument("--no-input", action="store_true",
                         help="do not open the test window")
     parser.add_argument("--prefix", type=Path,
-                        default=Path.home() / ".local" / "share" / "JARVIS-MarkLX",
-                        help="where MARK LX is installed")
+                        default=Path.home() / ".local" / "share" / "J4RV15",
+                        help="where J4RV15 is installed")
     parser.add_argument("--json", action="store_true",
                         help="print the result as JSON at the end")
     args = parser.parse_args()
 
-    print("MARK LX — real check of this session")
+    print("J4RV15 — real check of this session")
     print(f"  source: {ROOT}")
 
     rep = Report()

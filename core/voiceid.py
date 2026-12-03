@@ -108,7 +108,7 @@ _DEFAULT_PRIOR = {"sure": 0.55, "floor": 0.30, "scale": 1.0}
 # than that the user forgot an extra — and the message says so, because
 # "ModuleNotFoundError" says nothing a user can act on.
 _MISSING_ONNX = ("onnxruntime is not installed, so the voiceprint model "
-                 "cannot be read. It comes with MARK LX — reinstall the "
+                 "cannot be read. It comes with J4RV15 — reinstall the "
                  "dependencies with: pip install onnxruntime")
 
 

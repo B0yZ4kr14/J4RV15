@@ -1,4 +1,4 @@
-# ── MARK LX — what never belongs in the repository ────────────────────────────
+# ── J4RV15 — what never belongs in the repository ────────────────────────────
 # Everything listed here is created by the app on first run. A fresh clone with
 # none of it present boots straight to the setup screen, which is the intended
 # first experience — so nothing here needs to be committed, and some of it must
@@ -105,7 +105,7 @@ cache/
 # ── Conversation memory (memory/conversations.py) — what you said, word for word ─
 memory/conversations/
 
-# ── Mark LX — voices and habits ────────────────────────────────────────────────
+# ── J4RV15 — voices and habits ────────────────────────────────────────────────
 # Voiceprints of the people who live here (core/voiceid.py). Not recordings, but
 # biometric data all the same: it never leaves this computer.
 memory/voices.json
@@ -137,7 +137,7 @@ shape_studio/
 *.onnx
 
 # ── Backups taken by the tools before they change something ──────────────────
-# tools/install_marklx.py and the agent's own edits leave a copy behind. They
+# tools/install_j4rv15.py and the agent's own edits leave a copy behind. They
 # are never part of a release: the release is made from the current file.
 *.bak
 *.bak.*

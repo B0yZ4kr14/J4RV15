@@ -1,4 +1,4 @@
-# ⚙️ MARK LX (60)
+# ⚙️ J4RV15
 ### The Ultimate Cross-Platform Personal AI Assistant — By FatihMakes
 
 > 📺 **[Watch the full setup video on YouTube](https://www.youtube.com/@FatihMakes)**
@@ -32,7 +32,8 @@ What the fork carries on top of the upstream archive:
 * **The flight search the upstream had**, back — adapted to this project's
   rules, not pasted in.
 
-The credit stays where it belongs. Mark LX was engineered by
+The credit stays where it belongs. Mark LX — the upstream, called "Mark LX (60)"
+in its own readme — was engineered by
 [FatihMakes](https://www.youtube.com/@FatihMakes), and this fork says so
 everywhere it says anything about him. The licence is unchanged:
 **[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)**.
@@ -41,7 +42,7 @@ everywhere it says anything about him. The licence is unchanged:
 
 ## ✨ Overview
 
-Mark LIX noticed whether you were there. **Mark LX knows who is talking, and listens
+Mark LIX noticed whether you were there. **J4RV15 knows who is talking, and listens
 while it talks.**
 
 It **recognises your voice.** Twenty seconds of you talking and JARVIS knows you —
@@ -73,7 +74,7 @@ the habit record stay in `memory/` and are kept out of any upload.
 
 ---
 
-## 🆕 What's New in Mark LX
+## 🆕 What's New in J4RV15
 
 ### 🗣️ Voice recognition — "only you", without locking you out
 
@@ -184,7 +185,7 @@ the habit record stay in `memory/` and are kept out of any upload.
 - **Muting the microphone also stops voice interruption.**
 - **An empty reply is asked again, once.** A model that answers a sentence with
   nothing is told so and answers it.
-- **No bundled plugins — and a curated pack beside them.** Mark LX itself ships
+- **No bundled plugins — and a curated pack beside them.** J4RV15 itself ships
   clean: `plugins/` holds only the template and the shared WhatsApp driver. The
   collection in `Plugins_Extras/` is a separate, documented pack:
   `tools/install_plugins.py` reads `tools/extras_manifest.json` — one decision
@@ -1005,19 +1006,34 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 | **LIX** | Presence — held updates and a welcome back · conversation memory you can search · clap launcher · cinematic opening that adapts to the machine · a faster, steadier local pipeline · release tool |
 | **LX** | Voice recognition with guests and on-screen confirmation · real interruption with echo cancellation · habit learning · a personality you shape by voice · no action on a passing remark · full screen on a clap |
 | **LX+** | Voice recognition — answers only its owner · MCP tools · an approval policy for actions · a knowledge folder |
+| **J4RV15** | *This fork.* The identity renamed, end to end — app id, compositor name, command, install prefix and packages · the JACK output refused, because the backend reads four times the buffer this app writes · the plugin, provider and task layers in their own places · the flight search brought back |
 
 ---
 
 ## ⚡ Quick Start
 
 ```bash
-# extract Mark 60.zip, then open a terminal in the "Mark 60" folder
-cd "Mark 60"
+# the fork, from GitHub
+git clone git@github.com:B0yZ4kr14/J4RV15.git
+cd J4RV15
 python setup.py        # installs deps for YOUR OS + the browser automation engine
 python main.py
 ```
 
+Already have it as a release? Extract the archive, open a terminal in the
+folder it made, and run the same two commands.
+
 `setup.py` only ever installs what your operating system needs — the Windows-only libraries are skipped automatically on macOS and Linux, and vice-versa. It also checks your Python version up front, so a wrong interpreter fails with a sentence instead of a wall of pip output. Prefer to do it by hand? `pip install -r requirements.txt` works too.
+
+To install it *for this user* — a command in `~/.local/bin`, a desktop entry
+and the compositor entry that goes with it — use the installer instead of
+`main.py`:
+
+```bash
+python tools/install_j4rv15.py     # install
+python tools/install_j4rv15.py --check    # what is installed, changing nothing
+j4rv15 --start                      # and, later, --stop | --restart | --status
+```
 
 > ⚠️ **Installation Note:** If you hit a `ModuleNotFoundError` for an OS-specific package, install it with `pip install <module_name>`. The optional **wake word** engine is *not* installed here — grab it in one click from **⚙ → WAKE WORD** inside the app.
 

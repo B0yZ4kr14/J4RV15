@@ -283,7 +283,7 @@ def main() -> int:
     detector = {"d": make_detector()}
 
     # ── tray icon and status ─────────────────────────────────────────────────
-    icon_path = next((p for p in (ROOT / "config" / "jarvis.ico", ROOT / "config" / "jarvis.png")
+    icon_path = next((p for p in (ROOT / "config" / "j4rv15.ico", ROOT / "config" / "jarvis.png")
                       if p.exists()), None)
     base_icon = (QIcon(str(icon_path)) if icon_path
                  else app.style().standardIcon(app.style().StandardPixmap.SP_MediaPlay))
@@ -431,9 +431,9 @@ def main() -> int:
         # "fullscreen" setting says so (main.py reads it, so the menu decides).
         env = dict(os.environ, JARVIS_WELCOME="1" if settings["greet"] else "0",
                    JARVIS_CLAP="1", PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
-        env.pop("JARVIS_STANDBY", None)
+        env.pop("J4RV15_STANDBY", None)
         if standby:
-            env["JARVIS_STANDBY"] = "1"
+            env["J4RV15_STANDBY"] = "1"
         return env
 
     def _out(source: str):

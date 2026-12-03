@@ -51,7 +51,7 @@ sys.path.insert(0, str(ROOT))
 
 from core import platform_support, screenview, wayland  # noqa: E402
 
-CHILD_TITLE = "MARKLX-COMPUTER-USE"
+CHILD_TITLE = "J4RV15-COMPUTER-USE"
 APP_TO_OPEN = "mousepad"      # a text editor: light, and not the one
                              # the user is already running
 
@@ -100,7 +100,7 @@ win = QWidget()
 win.setWindowTitle("__TITLE__")
 lay = QVBoxLayout(win)
 edit = QLineEdit(win)
-button = QPushButton("MARKLX-CU-BUTTON", win)
+button = QPushButton("J4RV15-CU-BUTTON", win)
 lay.addWidget(edit)
 lay.addWidget(button)
 
@@ -149,7 +149,7 @@ app.exec()
 
 
 def _spawn_child(path: Path) -> subprocess.Popen:
-    script = path / "marklx_computer_use_child.py"
+    script = path / "j4rv15_computer_use_child.py"
     script.write_text(CHILD.replace("__TITLE__", CHILD_TITLE)
                       .replace("__ROOT__", str(ROOT)), encoding="utf-8")
     env = dict(os.environ)
@@ -184,7 +184,7 @@ def _spawn_child(path: Path) -> subprocess.Popen:
 
     thread = threading.Thread(target=drain, daemon=True)
     thread.start()
-    proc.marklx_state = state          # type: ignore[attr-defined]
+    proc.j4rv15_state = state          # type: ignore[attr-defined]
     return proc
 
 
@@ -286,7 +286,7 @@ def check_input(rep: Report) -> None:
     from core import screenact
 
     child = _spawn_child(ROOT / "reports")
-    state = child.marklx_state            # type: ignore[attr-defined]
+    state = child.j4rv15_state            # type: ignore[attr-defined]
     try:
         deadline = time.time() + 30
         while time.time() < deadline and not state["geometry"]:
@@ -347,10 +347,10 @@ def check_input(rep: Report) -> None:
             screenact.click(screenact.Point(field[0] + dx, field[1] + dy,
                                             origin="vision"))
             time.sleep(0.2)
-            typed = screenact.type_text("MARKLX-CU-TYPED")
+            typed = screenact.type_text("J4RV15-CU-TYPED")
             time.sleep(0.5)
             seen = str(state["typed"] or "")
-            if "MARKLX-CU-TYPED" in seen:
+            if "J4RV15-CU-TYPED" in seen:
                 focused = True
                 rep.add("the text arrives in the field", True,
                         f"the field holds {seen!r}"
@@ -374,7 +374,7 @@ def check_input(rep: Report) -> None:
 
 def _child_state(child: subprocess.Popen) -> dict:
     """The last thing the test window said about itself."""
-    return dict(getattr(child, "marklx_state", {}) or {})
+    return dict(getattr(child, "j4rv15_state", {}) or {})
 
 
 def _clicks(child: subprocess.Popen) -> int:
@@ -521,7 +521,7 @@ def main() -> int:
                         help="do not open an application")
     args = parser.parse_args()
 
-    print("MARK LX — Computer Use on this session")
+    print("J4RV15 — Computer Use on this session")
     print(f"  source: {ROOT}")
 
     rep = Report()

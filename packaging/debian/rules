@@ -3,7 +3,7 @@
 #
 # The program is a directory of Python modules, not a Python distribution
 # with entry points, so it is installed the way a program is: the code in
-# /usr/lib/jarvis-marklx, the launcher in /usr/bin, the desktop entry in
+# /usr/lib/j4rv15, the launcher in /usr/bin, the desktop entry in
 # /usr/share/applications.
 #
 # The venv is built HERE, at package build time, not at install time: a
@@ -16,7 +16,7 @@
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 export PYBUILD_DISABLE = 1
 
-PKG      := jarvis-marklx
+PKG      := j4rv15
 APPDIR   := debian/$(PKG)/usr/lib/$(PKG)
 SHAREDIR := debian/$(PKG)/usr/share/$(PKG)
 BINDIR   := debian/$(PKG)/usr/bin
@@ -64,26 +64,26 @@ override_dh_auto_build:
 	find $(APPDIR)/venv -name '__pycache__' -type d -prune -exec rm -rf {} + || true
 
 override_dh_auto_install:
-	install -Dm755 packaging/common/jarvis-marklx-launcher $(BINDIR)/$(PKG)
-	install -Dm644 packaging/common/jarvis-marklx.desktop \
+	install -Dm755 packaging/common/j4rv15-launcher $(BINDIR)/$(PKG)
+	install -Dm644 packaging/common/j4rv15.desktop \
 	    debian/$(PKG)/usr/share/applications/$(PKG).desktop
-	install -Dm644 packaging/common/jarvis-marklx-autostart.desktop \
+	install -Dm644 packaging/common/j4rv15-autostart.desktop \
 	    debian/$(PKG)/etc/xdg/autostart/$(PKG)-autostart.desktop
-	install -Dm644 packaging/common/jarvis-marklx.1 \
+	install -Dm644 packaging/common/j4rv15.1 \
 	    debian/$(PKG)/usr/share/man/man1/$(PKG).1
-	install -Dm644 packaging/common/jarvis-marklx.metainfo.xml \
+	install -Dm644 packaging/common/j4rv15.metainfo.xml \
 	    debian/$(PKG)/usr/share/metainfo/$(PKG).metainfo.xml
 	for icon in packaging/common/icons/hicolor/*/apps/$(PKG).png; do \
 	    size=$$(basename $$(dirname $$(dirname $$icon))); \
 	    install -Dm644 $$icon \
 	        debian/$(PKG)/usr/share/icons/hicolor/$$size/apps/$(PKG).png; \
 	done
-	install -Dm644 packaging/common/jarvis-marklx.service \
+	install -Dm644 packaging/common/j4rv15.service \
 	    debian/$(PKG)/usr/lib/systemd/user/$(PKG).service
 	install -Dm644 packaging/common/ydotoold.service \
 	    debian/$(PKG)/usr/lib/systemd/user/ydotoold.service
-	install -Dm644 packaging/common/99-jarvis-marklx.rules \
-	    debian/$(PKG)/usr/lib/udev/rules.d/99-jarvis-marklx.rules
+	install -Dm644 packaging/common/99-j4rv15.rules \
+	    debian/$(PKG)/usr/lib/udev/rules.d/99-j4rv15.rules
 
 override_dh_auto_test:
 	# The tests are plain scripts that need the assistant's own

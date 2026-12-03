@@ -1,13 +1,13 @@
 """
-tools/jarvis_mark.py — the "jarvis-mark" command.
+tools/j4rv15.py — the "j4rv15" command.
 
-    jarvis-mark --start     start the assistant and return
-    jarvis-mark --stop      stop the assistant that is running
-    jarvis-mark --restart   stop it, then start it again
-    jarvis-mark --status    say whether it is running, and nothing else
+    j4rv15 --start     start the assistant and return
+    j4rv15 --stop      stop the assistant that is running
+    j4rv15 --restart   stop it, then start it again
+    j4rv15 --status    say whether it is running, and nothing else
 
 WHY A COMMAND AND NOT AN ALIAS
-    An alias cannot take arguments: "alias jarvis-mark=..." can start the
+    An alias cannot take arguments: "alias j4rv15=..." can start the
     assistant but it cannot stop it, and a shell function would only exist in
     the shell that defined it. This is a real program, on the PATH, so it
     works in every terminal, in a script, and from systemd.
@@ -41,7 +41,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-# <prefix>/app/tools/jarvis_mark.py
+# <prefix>/app/tools/j4rv15.py
 #   HERE         — the folder this file is in
 #   APP_DIR      — <prefix>/app: the folder that holds main.py and core/
 #   ROOT         — the folder that goes on the path, so "core" can be imported
@@ -57,8 +57,8 @@ if str(ROOT) not in sys.path:
 
 from core import app_process  # noqa: E402  (needs ROOT on the path first)
 
-DEFAULT_PREFIX = Path.home() / ".local" / "share" / "JARVIS-MarkLX"
-LAUNCHER_NAME = "marklx.sh"
+DEFAULT_PREFIX = Path.home() / ".local" / "share" / "J4RV15"
+LAUNCHER_NAME = "j4rv15.sh"
 
 
 # ---------------------------------------------------------------------------
@@ -85,7 +85,7 @@ def describe(prefix: Path) -> str:
     launcher = launcher_of(prefix)
     if not launcher.is_file():
         return (f"{prefix} has no launcher ({launcher}) — "
-                f"run: python tools/install_marklx.py")
+                f"run: python tools/install_j4rv15.py")
     pids = app_process.running_instances(prefix)
     if not pids:
         return f"{prefix}: installed, not running."
@@ -99,31 +99,31 @@ def start(prefix: Path, foreground: bool = False) -> int:
     """Start the assistant. Returns the exit code."""
     launcher = launcher_of(prefix)
     if not launcher.is_file():
-        print(f"jarvis-mark: there is no launcher at {launcher}.", file=sys.stderr)
-        print("Install it first:  python tools/install_marklx.py", file=sys.stderr)
+        print(f"j4rv15: there is no launcher at {launcher}.", file=sys.stderr)
+        print("Install it first:  python tools/install_j4rv15.py", file=sys.stderr)
         return 1
 
     running = app_process.running_instances(prefix)
     if running:
-        print(f"JARVIS Mark LX is already running (pid "
+        print(f"J4RV15 is already running (pid "
               f"{', '.join(str(p) for p in running)}).")
         return 0
 
     if foreground:
         # The output on the terminal IS the point here: a traceback, a
         # crash, a log line. So the app is not detached.
-        print("starting JARVIS Mark LX in the foreground (Ctrl-C to stop)…")
+        print("starting J4RV15 in the foreground (Ctrl-C to stop)…")
         try:
             os.execv(str(launcher), [str(launcher)])
         except OSError as e:
-            print(f"jarvis-mark: the launcher could not be run ({e}).", file=sys.stderr)
+            print(f"j4rv15: the launcher could not be run ({e}).", file=sys.stderr)
             return 1
         return 0
 
     # The launcher writes the session's log and moves the previous one
     # aside; its own stdout goes nowhere useful from here, so it is sent to
     # the same place.
-    log = prefix / "marklx.log"
+    log = prefix / "j4rv15.log"
     try:
         log.parent.mkdir(parents=True, exist_ok=True)
         handle = log.open("a", encoding="utf-8")
@@ -140,7 +140,7 @@ def start(prefix: Path, foreground: bool = False) -> int:
             env={k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"},
         )
     except OSError as e:
-        print(f"jarvis-mark: the assistant could not be started ({e}).", file=sys.stderr)
+        print(f"j4rv15: the assistant could not be started ({e}).", file=sys.stderr)
         return 1
     finally:
         if handle is not subprocess.DEVNULL:
@@ -154,12 +154,12 @@ def start(prefix: Path, foreground: bool = False) -> int:
         time.sleep(0.5)
         pids = app_process.running_instances(prefix)
         if pids:
-            print(f"JARVIS Mark LX started (pid {', '.join(str(p) for p in pids)}).")
+            print(f"J4RV15 started (pid {', '.join(str(p) for p in pids)}).")
             return 0
         if not launcher.exists():
             break
-    print("jarvis-mark: the assistant did not come up.", file=sys.stderr)
-    print(f"  the log says: {prefix / 'marklx.log'}", file=sys.stderr)
+    print("j4rv15: the assistant did not come up.", file=sys.stderr)
+    print(f"  the log says: {prefix / 'j4rv15.log'}", file=sys.stderr)
     return 1
 
 
@@ -170,7 +170,7 @@ def stop(prefix: Path, timeout: float = app_process.DEFAULT_TIMEOUT) -> int:
     """Stop the assistant. Returns the exit code."""
     pids = app_process.running_instances(prefix)
     if not pids:
-        print("JARVIS Mark LX is not running.")
+        print("J4RV15 is not running.")
         return 0
     outcome = app_process.stop_all(prefix, timeout=timeout)
     problems = False
@@ -215,8 +215,8 @@ def status(prefix: Path) -> int:
 # ---------------------------------------------------------------------------
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="jarvis-mark",
-        description="Start and stop JARVIS Mark LX.",
+        prog="j4rv15",
+        description="Start and stop J4RV15.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__.splitlines()[0] if __doc__ else None,
     )

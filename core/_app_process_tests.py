@@ -3,7 +3,7 @@
 This module answers one question about the machine: is the assistant
 running, and which processes are it? Two callers ask it — the installer,
 which must refuse to install underneath a running instance, and the
-"jarvis-mark" command, which has to stop the right process.
+"j4rv15" command, which has to stop the right process.
 
 The wrong answer here is not a wrong number: it is the OTHER assistant
 (JARVIS CyberBot) being mistaken for this one, and a live session of
@@ -42,7 +42,7 @@ def check(name, cond, detail=""):
 
 def _tmp_prefix() -> Path:
     """A prefix with the folders a real install has."""
-    prefix = Path(tempfile.mkdtemp(prefix="marklx-proc-test-"))
+    prefix = Path(tempfile.mkdtemp(prefix="j4rv15-proc-test-"))
     (prefix / "app").mkdir()
     (prefix / "venv" / "bin").mkdir(parents=True)
     return prefix
@@ -55,7 +55,7 @@ def _fake_instance(prefix: Path, seconds: int = 30, argv0: str | None = None):
     install's own path, and "main.py" — so /proc/<pid>/cmdline carries the
     same two marks the real one does.
     """
-    name = argv0 or f"{prefix / 'venv' / 'bin' / 'jarvis-marklx'} main.py"
+    name = argv0 or f"{prefix / 'venv' / 'bin' / 'j4rv15'} main.py"
     return subprocess.Popen(
         ["bash", "-c", f"exec -a '{name}' sleep {seconds}"],
         cwd=str(prefix / "app"),
@@ -148,7 +148,7 @@ finally:
 prefix = _tmp_prefix()
 proc = subprocess.Popen(
     ["bash", "-c",
-     f"exec -a '{prefix / 'venv' / 'bin' / 'jarvis-marklx'} main.py' "
+     f"exec -a '{prefix / 'venv' / 'bin' / 'j4rv15'} main.py' "
      f"bash -c 'trap \"\" TERM; sleep 60'"],
     cwd=str(prefix / "app"),
     stdout=subprocess.DEVNULL,

@@ -22,15 +22,15 @@ case "$1" in
         # microphone. They are not enabled here — enabling a user's units
         # from a package installation is not this package's business.
         cat <<'MSG'
-jarvis-marklx: the assistant runs as YOU, not as root.
+j4rv15: the assistant runs as YOU, not as root.
 
-    Start it from the menu ("JARVIS Mark LX") or from a terminal:
+    Start it from the menu ("J4RV15") or from a terminal:
 
-        jarvis-marklx
+        j4rv15
 
     To start it when you log in:
 
-        systemctl --user enable --now jarvis-marklx.service
+        systemctl --user enable --now j4rv15.service
 
     The mouse button on Wayland needs ydotool's daemon, which this package
     also ships as a user unit:
@@ -38,8 +38,8 @@ jarvis-marklx: the assistant runs as YOU, not as root.
         systemctl --user enable --now ydotoold.service
 
     Your settings, memory and logs live in the XDG directories:
-    ~/.config/jarvis-marklx, ~/.local/share/jarvis-marklx and
-    ~/.local/state/jarvis-marklx.
+    ~/.config/j4rv15, ~/.local/share/j4rv15 and
+    ~/.local/state/j4rv15.
 MSG
         ;;
     abort-upgrade|abort-remove|abort-deconfigure)

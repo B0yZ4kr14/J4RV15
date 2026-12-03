@@ -1,7 +1,7 @@
-# Maintainer: JARVIS Mark LX <jarvis@marklx.local>
+# Maintainer: B0yZ4kr14 <b0.y.z4kr14@gmail.com>
 # Contributor: AnarcoXD001
 
-pkgname=jarvis-marklx
+pkgname=j4rv15
 pkgver=1.5
 pkgrel=1
 pkgdesc="Voice assistant that hears, sees, speaks and drives the computer (Wayland and X11)"
@@ -109,13 +109,13 @@ pip_requirements=(
 
 # The source is the project tree this file lives in — two levels up.
 # For a release tarball, replace this with:
-#   source=("https://github.com/anarcoxd/jarvis-marklx/v${pkgver}.tar.gz")
+#   source=("https://github.com/anarcoxd/j4rv15/v${pkgver}.tar.gz")
 #   sha256sums=('...')
 _srcdir="$(cd "$startdir/../.." && pwd)"
 
 package() {
-    local appdir="$pkgdir/usr/lib/jarvis-marklx"
-    local sharedir="$pkgdir/usr/share/jarvis-marklx"
+    local appdir="$pkgdir/usr/lib/j4rv15"
+    local sharedir="$pkgdir/usr/share/j4rv15"
 
     # ── the code ────────────────────────────────────────────────────────────
     # Only what is needed to run. The tests, the caches and the release
@@ -151,31 +151,31 @@ package() {
         "${pip_requirements[@]}"
 
     # ── the launcher ───────────────────────────────────────────────────────
-    install -Dm755 "$startdir/common/jarvis-marklx-launcher" \
-        "$pkgdir/usr/bin/jarvis-marklx"
+    install -Dm755 "$startdir/common/j4rv15-launcher" \
+        "$pkgdir/usr/bin/j4rv15"
 
     # ── the desktop entry, the icon, the man page, the metadata ───────────
-    install -Dm644 "$startdir/common/jarvis-marklx.desktop" \
-        "$pkgdir/usr/share/applications/jarvis-marklx.desktop"
-    install -Dm644 "$startdir/common/jarvis-marklx-autostart.desktop" \
-        "$pkgdir/etc/xdg/autostart/jarvis-marklx-autostart.desktop"
-    install -Dm644 "$startdir/common/jarvis-marklx.1" \
-        "$pkgdir/usr/share/man/man1/jarvis-marklx.1"
-    install -Dm644 "$startdir/common/jarvis-marklx.metainfo.xml" \
-        "$pkgdir/usr/share/metainfo/jarvis-marklx.metainfo.xml"
-    for icon in "$startdir"/common/icons/hicolor/*/apps/jarvis-marklx.png; do
+    install -Dm644 "$startdir/common/j4rv15.desktop" \
+        "$pkgdir/usr/share/applications/j4rv15.desktop"
+    install -Dm644 "$startdir/common/j4rv15-autostart.desktop" \
+        "$pkgdir/etc/xdg/autostart/j4rv15-autostart.desktop"
+    install -Dm644 "$startdir/common/j4rv15.1" \
+        "$pkgdir/usr/share/man/man1/j4rv15.1"
+    install -Dm644 "$startdir/common/j4rv15.metainfo.xml" \
+        "$pkgdir/usr/share/metainfo/j4rv15.metainfo.xml"
+    for icon in "$startdir"/common/icons/hicolor/*/apps/j4rv15.png; do
         size=$(basename "$(dirname "$(dirname "$icon")")")
         install -Dm644 "$icon" \
-            "$pkgdir/usr/share/icons/hicolor/$size/apps/jarvis-marklx.png"
+            "$pkgdir/usr/share/icons/hicolor/$size/apps/j4rv15.png"
     done
 
     # ── the units and the udev rule ───────────────────────────────────────
-    install -Dm644 "$startdir/common/jarvis-marklx.service" \
-        "$pkgdir/usr/lib/systemd/user/jarvis-marklx.service"
+    install -Dm644 "$startdir/common/j4rv15.service" \
+        "$pkgdir/usr/lib/systemd/user/j4rv15.service"
     install -Dm644 "$startdir/common/ydotoold.service" \
         "$pkgdir/usr/lib/systemd/user/ydotoold.service"
-    install -Dm644 "$startdir/common/99-jarvis-marklx.rules" \
-        "$pkgdir/usr/lib/udev/rules.d/99-jarvis-marklx.rules"
+    install -Dm644 "$startdir/common/99-j4rv15.rules" \
+        "$pkgdir/usr/lib/udev/rules.d/99-j4rv15.rules"
 }
 
 post_install() {
@@ -190,13 +190,13 @@ post_install() {
     cat <<'EOF'
 ==> The assistant runs as YOU, not as root.
 
-    Start it from the menu ("JARVIS Mark LX") or from a terminal:
+    Start it from the menu ("J4RV15") or from a terminal:
 
-        jarvis-marklx
+        j4rv15
 
     To start it when you log in:
 
-        systemctl --user enable --now jarvis-marklx.service
+        systemctl --user enable --now j4rv15.service
 
     The mouse button on Wayland needs ydotool's daemon, which this package
     also ships as a user unit:
@@ -204,13 +204,13 @@ post_install() {
         systemctl --user enable --now ydotoold.service
 
     Your settings, memory and logs live in the XDG directories:
-    ~/.config/jarvis-marklx, ~/.local/share/jarvis-marklx and
-    ~/.local/state/jarvis-marklx.
+    ~/.config/j4rv15, ~/.local/share/j4rv15 and
+    ~/.local/state/j4rv15.
 EOF
 }
 
 pre_remove() {
-    systemctl --user disable --now jarvis-marklx.service 2>/dev/null || true
+    systemctl --user disable --now j4rv15.service 2>/dev/null || true
     systemctl --user disable --now ydotoold.service 2>/dev/null || true
 }
 

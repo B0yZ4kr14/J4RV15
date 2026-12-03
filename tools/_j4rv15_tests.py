@@ -1,8 +1,8 @@
-"""Tests for tools/jarvis_mark.py - run: python tools/_jarvis_mark_tests.py
+"""Tests for tools/j4rv15.py - run: python tools/_j4rv15_tests.py
 
 The command is what the user types:
 
-    jarvis-mark --start | --stop | --restart | --status
+    j4rv15 --start | --stop | --restart | --status
 
 It is the one piece of this project that reaches out of the folder and
 touches the running machine, so the tests are about the two mistakes that
@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
-import jarvis_mark as J  # noqa: E402
+import j4rv15 as J  # noqa: E402
 from core import app_process as A  # noqa: E402
 
 PASS = FAIL = 0
@@ -47,14 +47,14 @@ def check(name, cond, detail=""):
 
 def _tmp_prefix(with_launcher: bool = True) -> Path:
     """A prefix shaped like an install."""
-    prefix = Path(tempfile.mkdtemp(prefix="marklx-cmd-test-"))
+    prefix = Path(tempfile.mkdtemp(prefix="j4rv15-cmd-test-"))
     (prefix / "app").mkdir()
     (prefix / "venv" / "bin").mkdir(parents=True)
     if with_launcher:
-        launcher = prefix / "marklx.sh"
+        launcher = prefix / "j4rv15.sh"
         launcher.write_text(
             "#!/usr/bin/env bash\n"
-            f'exec -a "{prefix / "venv" / "bin" / "jarvis-marklx"} main.py" sleep 30\n',
+            f'exec -a "{prefix / "venv" / "bin" / "j4rv15"} main.py" sleep 30\n',
             encoding="utf-8")
         launcher.chmod(0o755)
     return prefix
@@ -64,7 +64,7 @@ def _fake_instance(prefix: Path, seconds: int = 30):
     """A process in the shape of the running app."""
     return subprocess.Popen(
         ["bash", "-c",
-         f"exec -a '{prefix / 'venv' / 'bin' / 'jarvis-marklx'} main.py' sleep {seconds}"],
+         f"exec -a '{prefix / 'venv' / 'bin' / 'j4rv15'} main.py' sleep {seconds}"],
         cwd=str(prefix / "app"),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -105,7 +105,7 @@ except SystemExit:
 
 # ── WHERE THE INSTALL IS ────────────────────────────────────────────────────
 check("the default install is the standard one",
-      J.default_prefix() == Path.home() / ".local" / "share" / "JARVIS-MarkLX",
+      J.default_prefix() == Path.home() / ".local" / "share" / "J4RV15",
       str(J.default_prefix()))
 check("the app folder is the one that holds main.py",
       J.APP_DIR == ROOT and (J.APP_DIR / "main.py").is_file(),
@@ -127,7 +127,7 @@ prefix = _tmp_prefix(with_launcher=False)
 try:
     code, said = _run(["--start", "--prefix", str(prefix)])
     check("starting without an install fails", code == 1, said)
-    check("and says how to install it", "install_marklx.py" in said, said)
+    check("and says how to install it", "install_j4rv15.py" in said, said)
 finally:
     shutil.rmtree(prefix, ignore_errors=True)
 
@@ -231,7 +231,7 @@ check("it is not a shell alias",
 check("it does not kill by pattern",
       not any("pkill" in text or "killall" in text for text in code_strings))
 check("it starts the assistant through the install's launcher",
-      "marklx.sh" in source)
+      "j4rv15.sh" in source)
 check("the prefix is found from the command's own place",
       "INSTALL_PREFIX" in source)
 

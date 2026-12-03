@@ -362,7 +362,7 @@ def main() -> int:
                         help="do not open an application")
     args = parser.parse_args()
 
-    print("MARK LX — accessibility on this session")
+    print("J4RV15 — accessibility on this session")
     print(f"  source: {ROOT}")
 
     rep = Report()

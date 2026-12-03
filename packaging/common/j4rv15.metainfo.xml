@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>jarvis-marklx</id>
+  <id>j4rv15</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>CC-BY-NC-4.0</project_license>
-  <name>JARVIS Mark LX</name>
+  <name>J4RV15</name>
   <summary>Voice assistant that hears, sees, speaks and drives the computer</summary>
   <description>
     <p>
-      JARVIS Mark LX is a voice assistant for the desktop. It hears you through
+      J4RV15 is a voice assistant for the desktop. It hears you through
       the microphone, sees the screen, speaks back, and drives the computer:
       windows, files, the browser, the terminal.
     </p>
@@ -23,7 +23,7 @@
       your private data.
     </p>
   </description>
-  <launchable type="desktop-id">jarvis-marklx.desktop</launchable>
+  <launchable type="desktop-id">j4rv15.desktop</launchable>
   <categories>
     <category>Utility</category>
     <category>AudioVideo</category>
@@ -35,7 +35,7 @@
     <keyword>automation</keyword>
   </keywords>
   <provides>
-    <binary>jarvis-marklx</binary>
+    <binary>j4rv15</binary>
   </provides>
   <releases>
     <release version="1.5" date="2026-12-02">

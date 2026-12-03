@@ -1,4 +1,4 @@
-"""The Mark LX wiring in main.py, without starting the app - run:
+"""The J4RV15 wiring in main.py, without starting the app - run:
     python -m core._mark60_tests
 
 A JarvisLive is made without __init__ and given only what the pieces under
@@ -280,7 +280,7 @@ check("a plain error is not mistaken for it",
       not M._is_server_closed_session(ValueError("something else")))
 
 # ── being stopped is not being killed ───────────────────────────────────────
-# The app is stopped from a terminal ("jarvis-mark --stop"), by systemd, or by
+# The app is stopped from a terminal ("j4rv15 --stop"), by systemd, or by
 # a window manager closing the session. A process that is killed outright
 # never writes the session summary and never gives the microphone back, so
 # the signal has to end the event loop instead.

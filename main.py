@@ -897,7 +897,7 @@ class JarvisLive:
                 builtin=self._routine_builtin,
                 log=self.ui.write_log,
             ))
-            # Habit suggestions (Mark LX) ride on the idle trigger, so quiet
+            # Habit suggestions (J4RV15) ride on the idle trigger, so quiet
             # hours and "not while the user talks" apply to them for free.
             # Created once; a user who removes it has said what they think.
             hb = self._habits
@@ -4488,7 +4488,7 @@ def _shutdown_trace(message: str) -> None:
         import os as _os
         state = Path(_os.environ.get("XDG_STATE_HOME")
                      or (Path.home() / ".local" / "state"))
-        folder = state / "jarvis-marklx"
+        folder = state / "j4rv15"
         folder.mkdir(parents=True, exist_ok=True)
         with (folder / "shutdown.trace").open("a", encoding="utf-8") as handle:
             handle.write(f"{datetime.now().isoformat(timespec='seconds')} {message}\n")
@@ -4500,7 +4500,7 @@ def _install_stop_handlers(ui) -> None:
     """Make SIGTERM and SIGHUP close the window instead of killing the app.
 
     WHY
-        The assistant is stopped from a terminal ("jarvis-mark --stop"), by
+        The assistant is stopped from a terminal ("j4rv15 --stop"), by
         systemd, or by a window manager that closes the session. A process
         that is killed outright does not run what comes after the event loop:
         the session summary is not written, the audio stream is cut mid-frame
@@ -4543,7 +4543,7 @@ def _startup_mark(what: str) -> None:
 
 
 def _standby_until_go(ui, start) -> None:
-    """The clap launcher's standby (JARVIS_STANDBY=1): everything is imported
+    """The clap launcher's standby (J4RV15_STANDBY=1): everything is imported
     and the window is built, hidden, and nothing else has started - no
     microphone, no connection, no plugins running. One line "go" on stdin from
     the launcher shows the window and starts the assistant. End of input (the
@@ -4564,7 +4564,7 @@ def _standby_until_go(ui, start) -> None:
 
 def main():
     import os as _os
-    standby = _os.environ.pop("JARVIS_STANDBY", "") == "1"
+    standby = _os.environ.pop("J4RV15_STANDBY", "") == "1"
     clapped = _os.environ.pop("JARVIS_CLAP", "") == "1"
     if "JARVIS_WELCOME" not in _os.environ:
         # Not started by the clap launcher (Windows auto start, the shortcut, an

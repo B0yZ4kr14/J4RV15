@@ -1,5 +1,5 @@
 # The application is a plain directory of Python modules, installed under
 # /usr/lib, not a Python distribution with entry points.
-jarvis-marklx: package-installs-python-bytecode
+j4rv15: package-installs-python-bytecode
 # The licence is the project's own, and it is not a free software licence.
-jarvis-marklx: license-not-fully-documented-debian
+j4rv15: license-not-fully-documented-debian

@@ -60,8 +60,8 @@ def check(name, cond, detail=""):
 #     started under; that is a fact about the kernel, and the test does not
 #     pretend otherwise. What it checks is the NOTE, and the close that the
 #     note allows.
-tmp = tempfile.mkdtemp(prefix="marklx-openapp-")
-app_path = Path(tmp) / "marklx-fake-app"
+tmp = tempfile.mkdtemp(prefix="j4rv15-openapp-")
+app_path = Path(tmp) / "j4rv15-fake-app"
 app_path.write_text("#!/bin/sh\nexec /bin/sleep 60\n", encoding="utf-8")
 app_path.chmod(app_path.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
 
@@ -72,7 +72,7 @@ started = []
 try:
     before = set(appidentity._OPENED_BY_US)
     try:
-        launched = open_app._launch_linux("marklx-fake-app")
+        launched = open_app._launch_linux("j4rv15-fake-app")
     except Exception as exc:            # a launcher must never raise
         launched = False
         print(f"[test] the launcher raised: {exc!r}")
@@ -91,7 +91,7 @@ try:
         # assistant's own tree, so without the note the guard refuses it —
         # which is exactly what happened on Linux, where the plain launcher
         # path never noted anything.
-        match = appidentity.Match(pid=pid, name="marklx-fake-app", score=100,
+        match = appidentity.Match(pid=pid, name="j4rv15-fake-app", score=100,
                                    is_self=False)
         gone, detail = appidentity.request_close(match)
         check("an application the assistant opened can be closed",

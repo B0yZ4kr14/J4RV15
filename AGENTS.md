@@ -1,6 +1,6 @@
 # AGENTS.md
 
-MARK LX — a real-time voice assistant that hears, sees, speaks and controls the
+J4RV15 — a real-time voice assistant that hears, sees, speaks and controls the
 computer (Gemini Live API, Qt 6 window). Cross-platform: Windows, macOS, Linux.
 Python 3.11–3.13.
 
@@ -22,7 +22,7 @@ passed a syntax check and did nothing when used.
 - Start dev: `python main.py` — voice session plus window; paste the Gemini
   API key in the setup screen that appears.
 - Tray launcher: `clap_launcher.pyw` — a double clap starts the assistant.
-- Installed copy: `jarvis-mark --start | --stop | --restart | --status` — the
+- Installed copy: `j4rv15 --start | --stop | --restart | --status` — the
   command the installer writes into `~/.local/bin`. See "Running and stopping
   the app" below.
 - Release: `python tools/make_release.py` — a clean copy to publish, with no
@@ -69,7 +69,7 @@ passed a syntax check and did nothing when used.
 - `models/` — voiceprint, face and hand models (`voice/`, `face/`, `hands/`)
 - `locales/` — translations (`en.json`, `names/language_names.json`)
 - `tools/` — release packaging, the installer and small utilities:
-  `make_release.py`, `install_marklx.py`, `jarvis_mark.py` (the `jarvis-mark`
+  `make_release.py`, `install_j4rv15.py`, `j4rv15.py` (the `j4rv15`
   command), `validate_wayland.py`, `validate_computer_use.py`,
   `configure_assistant.py`, `install_plugins.py`, `analyze_plugins.py`,
   `extras_manifest.json`
@@ -95,10 +95,10 @@ passed a syntax check and did nothing when used.
 
 ## Running and stopping the app
 
-- The installed copy is driven by **one command**, `jarvis-mark`, written into
+- The installed copy is driven by **one command**, `j4rv15`, written into
   `~/.local/bin` by the installer:
-  `jarvis-mark --start | --stop | --restart | --status`.
-  It is a real program (`tools/jarvis_mark.py`), not a shell alias: an alias
+  `j4rv15 --start | --stop | --restart | --status`.
+  It is a real program (`tools/j4rv15.py`), not a shell alias: an alias
   does not take arguments, and a shell function only exists in the shell that
   defined it. `~/.local/bin` has to be on the `PATH`; the installer says so
   when it is not.
@@ -119,8 +119,8 @@ passed a syntax check and did nothing when used.
   measured: exit code 139 on every stop — because the handler runs on the
   thread that delivered the signal, not on the thread that owns the event
   loop.
-- Every stop leaves a trace: `~/.local/state/jarvis-marklx/shutdown.trace`
-  (via `XDG_STATE_HOME`) and a line in `marklx.log`. That is where to look
+- Every stop leaves a trace: `~/.local/state/j4rv15/shutdown.trace`
+  (via `XDG_STATE_HOME`) and a line in `j4rv15.log`. That is where to look
   when the app "did not close".
 - The launcher takes a `flock`, so two starts cannot race.
 
@@ -455,7 +455,7 @@ by hand.
     compositor is already open and the portal then complains that the
     connection is "already associated with an application ID".
   - So the installer **hard-links** the interpreter under the app's own name
-    (`~/.local/share/JARVIS-MarkLX/venv/bin/jarvis-marklx`) and the launcher
+    (`~/.local/share/J4RV15/venv/bin/j4rv15`) and the launcher
     runs that one. A hard link, not a symlink: the kernel resolves a symlink,
     so `/proc/self/exe` — and the name the compositor reads — would still be
     the old one. The `.desktop` file's `StartupWMClass` says the same name.
@@ -466,14 +466,14 @@ by hand.
     `QCoreApplication` — asking the wrong class raises `AttributeError`, and
     a blanket `except` would silently skip the line below it too.
 
-## Installing on a machine (`tools/install_marklx.py`)
+## Installing on a machine (`tools/install_j4rv15.py`)
 
-- The installer owns `~/.local/share/JARVIS-MarkLX/`. It refuses to run
+- The installer owns `~/.local/share/J4RV15/`. It refuses to run
   while an instance is up (`running_instances()` reads `/proc`), because an
   install underneath a running app moves the folder the process writes the
   API key and the memory back to.
 - The environment must stand on **this install's own runtime**
-  (`~/.local/share/JARVIS-MarkLX/python/`). It used to lean on the portable
+  (`~/.local/share/J4RV15/python/`). It used to lean on the portable
   CPython that JARVIS CyberBot brings along — a venv built on another
   program's files stops working the day that program is uninstalled. The
   runtime is copied (never moved) and `pyvenv.cfg` is rewritten; nothing of
@@ -484,9 +484,9 @@ by hand.
   between sessions and runs the named interpreter.
 - The uninstaller moves `app`, `venv` and `python` aside instead of
   deleting them, and removes nothing of CyberBot's.
-- `python tools/install_marklx.py --check` reports what is installed without
+- `python tools/install_j4rv15.py --check` reports what is installed without
   changing anything; `--dry-run` prints every step.
-- The installer writes the `jarvis-mark` command into `~/.local/bin` (the
+- The installer writes the `j4rv15` command into `~/.local/bin` (the
   XDG bin dir) and **enables** the user unit `ydotoold.service` in
   `~/.config/systemd/user/` — the button of the mouse comes from `ydotool`,
   which needs that daemon running. Both are removed by the uninstaller.
@@ -503,8 +503,51 @@ by hand.
 - `packaging/` holds the distribution side of the same contract:
   `packaging/common/` (systemd units, `.desktop` entries, polkit rule,
   man page, icons), `packaging/debian/` and `packaging/arch/` (the two
-  distributions). The `.desktop` `StartupWMClass` must keep saying
-  `jarvis-marklx` — that is the application id the compositor shows.
+  distributions). The `.desktop` `StartupWMClass` says `j4rv15`, and it
+  has to say the name of the **executable**, because that is where the
+  compositor reads the application id from — the same name the installer
+  hard-links the interpreter under, and the same one the unit's
+  `ExecStart` names.
+
+## The identity of this fork (J4RV15)
+
+This repository is a fork of Mark LX (FatihMakes/Mark-LVII). The upstream
+keeps its name; this fork renamed **everything that names the program** —
+the app id, the compositor name, the command, the install prefix, the
+systemd unit, the desktop entries, the package names, the icons. What was
+NOT renamed is the assistant's persona: the name it answers to, the class
+`JarvisUI`, the "Hey Jarvis" wake word. That is the user's setting, not
+the program's identity, and changing it would change how the assistant
+speaks rather than what it is called.
+
+| What | Where it is decided |
+|---|---|
+| `j4rv15` — the app id, the compositor name, the `StartupWMClass` | `ui.py:APP_ID`, `core/paths.py:PRODUCT` |
+| `~/.local/share/J4RV15/` — the install prefix | `tools/install_j4rv15.py:PREFIX_DEFAULT` |
+| `j4rv15 --start \| --stop \| --restart \| --status` — the command | `~/.local/bin/j4rv15`, written by the installer |
+| `j4rv15.service` — the unit | `packaging/common/j4rv15.service` |
+
+**THE OLD ID IS STILL A VALID KEY.** `core/paths.py:APP_ID` is the scope
+the OS keyring holds the settings key under, and the entry that holds the
+user's API key was made under the id this program had before the rename —
+"Jarvis". So `LEGACY_APP_IDS` keeps it, and a secret stored under an older
+id still opens (core/oskey.py, core/secretstore.py). Dropping "Jarvis" from
+that tuple would orphan the keyring entry, and the app would ask the user
+for a key it already has.
+
+**THE INSTALLED COPY KEEPS THE PREFIX INSIDE ITS BYTECODE.** Every compiled
+module of an installed app has the install prefix baked into it as the
+absolute path of its own source — `.../J4RV15/app/ui.py`. That is not
+cosmetic: `shutil.copy2` preserves the mtime, so a `.pyc` carried over from
+the previous prefix can still pass Python's freshness check and RUN THE OLD
+CODE. The installer's copy step excludes `__pycache__` (the project's own
+.gitignore decides), so a fresh install starts without any; an install that
+MOVES the prefix has to take the old folder's bytecode with it.
+
+**THE RENAME IS A PATCH, NOT A ONE-OFF.** `patches/` holds the rebrand as a
+git patch and the guide for applying it to the next upstream release, so a
+new upstream version is renamed the same way instead of by hand. See
+`patches/README.md`.
 
 ## Code style
 
@@ -524,7 +567,7 @@ by hand.
 - The tests are plain scripts, not pytest: each file has a `check()` helper,
   prints `N passed, M failed` and exits non-zero on failure. Run them from the
   project root, one at a time:
-  - `python core/_mark60_tests.py` — Mark LX features (imports `main.py`)
+  - `python core/_mark60_tests.py` — J4RV15 features (imports `main.py`)
   - `python core/_mark59_tests.py` — presence and conversation memory
   - `python core/_aec_tests.py` — acoustic echo cancellation
   - `python core/_audio_devices_tests.py` — which devices exist, and which
@@ -549,7 +592,7 @@ by hand.
   - `python actions/_computer_control_tests.py` — driving the computer
   - `python actions/_open_app_tests.py` — opening an application, and noting
     the process it started
-  - `python tools/_jarvis_mark_tests.py` — the `jarvis-mark` command
+  - `python tools/_j4rv15_tests.py` — the `j4rv15` command
   - `python -m providers._tests` — provider self-test
 - Two of them must run as modules (`-m`), not as file paths: `_clap_tests`
   imports `core.clap`, so `python core/_clap_tests.py` dies with
@@ -572,7 +615,7 @@ by hand.
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
   + 19 (app_process) + 27 (appidentity) + 31 (atspi) + 29 (computer_control)
-  + 8 (open_app) + 31 (jarvis_mark) + 125 (providers) + 34 (audio_devices).
+  + 8 (open_app) + 31 (j4rv15) + 125 (providers) + 34 (audio_devices).
   The audio_devices suite was already there and was simply not counted; it
   grew by eight checks when the JACK rule arrived.
 - The suite used to carry one failure, and it was not "theirs": `core/_plugins_tests.py`

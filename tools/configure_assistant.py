@@ -51,8 +51,8 @@ SCRIPT_APP_ROOT = HERE.parent          # the app this tool belongs to
 def resolve_root(explicit: str | None) -> Path:
     """Which app is being configured.
 
-    The tool belongs to one copy of MARK LX but may be pointed at another:
-    the installed copy at ~/.local/share/JARVIS-MarkLX/app has the user's key
+    The tool belongs to one copy of J4RV15 but may be pointed at another:
+    the installed copy at ~/.local/share/J4RV15/app has the user's key
     and the running instance, and it is the one that matters. The modules are
     imported FROM that root, because the app's own modules know where its own
     config and memory live — configuring the wrong copy is a silent no-op

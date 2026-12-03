@@ -1,12 +1,12 @@
 [Unit]
-Description=JARVIS Mark LX — voice assistant
-Documentation=man:jarvis-marklx(1)
+Description=J4RV15 — voice assistant
+Documentation=man:j4rv15(1)
 After=graphical-session.target
 PartOf=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/jarvis-marklx
+ExecStart=/usr/bin/j4rv15
 Restart=on-failure
 RestartSec=5
 # The assistant draws its own window; it is not a service in the D-Bus

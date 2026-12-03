@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
 Version=1.5
-Name=JARVIS Mark LX (start at login)
+Name=J4RV15 (start at login)
 Comment=Start the assistant when you log in
-Exec=/usr/bin/jarvis-marklx
-TryExec=/usr/bin/jarvis-marklx
-Icon=jarvis-marklx
+Exec=/usr/bin/j4rv15
+TryExec=/usr/bin/j4rv15
+Icon=j4rv15
 Terminal=false
 NoDisplay=true
 X-GNOME-Autostart-enabled=false
