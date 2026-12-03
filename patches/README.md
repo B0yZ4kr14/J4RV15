@@ -6,8 +6,12 @@ upstream arrives.
 
 | File | What it is |
 |---|---|
-| `0001-rebrand-jarvis-marklx-to-j4rv15.patch` | The rename as a git patch — `git format-patch` output, with all 24 file renames in it. This is the record of exactly what changed, and it is what to read. |
+| `0001-rebrand-jarvis-marklx-to-j4rv15.patch` | The rename of the program itself — `git format-patch` output, with all 24 file renames in it. This is the record of exactly what changed, and it is what to read. |
+| `0002-readme-the-lineage-under-the-forks-name.patch` | The readme's final form: the product says J4RV15 everywhere, and the upstream's version names stay as they are, with a note saying why. |
 | `rebrand.py` | The rename as a script — it works from the PATTERN, not from context lines, so it does not care what else changed in a file. This is the tool to use on a tree that has moved on. |
+
+The two patches are a **series**: the second applies on top of the first,
+and together they are the whole rename.
 
 ## Why both
 
@@ -25,10 +29,29 @@ So:
 
 The script is idempotent — run it twice and the second run changes nothing.
 
+### What the script renames, and what it leaves
+
+The script renames **the upstream's text**: every place where the upstream
+calls its own product "Mark LX" becomes "J4RV15", and every place where
+the product appears on disk — the id, the command, the install prefix, the
+packages, the icons — changes with it.
+
+It does **not** rewrite the fork's own writing about the upstream. The
+readme's section about the fork is skipped on purpose: there, "Mark LX" is
+the upstream's name, not the product's, and the rules would turn *"J4RV15
+is a fork of [Mark LX](...)"* into *"J4RV15 is a fork of [J4RV15](...)"*.
+The same goes for the version names in the lineage sections — Mark LIX,
+Mark LVIII, Mark LVII, Mark LVI, Mark LV — which say what those releases
+did, and are the upstream's history to keep.
+
+That writing is not the script's job. It lives in this fork's commits, and
+a merge carries it; what the script is for is the part that **came from
+upstream**, including files nobody has seen before.
+
 ## How to apply the patch
 
 ```bash
-git apply --index patches/0001-rebrand-jarvis-marklx-to-j4rv15.patch
+git apply --index patches/0001-*.patch patches/0002-*.patch
 git commit
 ```
 
@@ -36,7 +59,7 @@ git commit
 renames** — a rename in a diff is a delete plus an add, and without the
 index the new file appears while the old one stays where it was.
 
-**`git am` is the wrong tool for this patch, and it is worth knowing
+**`git am` is the wrong tool for these patches, and it is worth knowing
 why.** `git am` needs the pre-image to match the index exactly. This
 project's `.gitattributes` says `* text=auto`, and about fifty files are
 stored with CRLF while the others are stored with LF — so the patch's
@@ -46,8 +69,9 @@ that problem: it applies against the working tree, where the bytes are
 the same ones the patch was made from.
 
 Checked, on the tree this fork had before the rename: `git apply --index`
-followed by `git add -A` leaves an index **byte-for-byte identical** to
-the commit that did the rename — same blobs, same names, same 24 renames.
+for both patches followed by `git add -A` leaves an index **byte-for-byte
+identical** to the commits that did the rename — same blobs, same names,
+the same 24 renames.
 
 ## When a new upstream version arrives
 

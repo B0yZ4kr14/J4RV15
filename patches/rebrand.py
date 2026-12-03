@@ -55,6 +55,21 @@ import shutil
 import sys
 from pathlib import Path
 
+# ── the blocks the rules do not go inside ───────────────────────────────────
+# The readme's own section about the fork is the fork's writing ABOUT the
+# upstream, and there the upstream's name is not the product's name. The
+# rules would turn "J4RV15 is a fork of [Mark LX](...)" into "J4RV15 is a
+# fork of [J4RV15](...)", and "what came after Mark LX" into "what came
+# after J4RV15" — both nonsense, and neither visible in a diff that says
+# "changed the product's name".
+#
+# So the block is left exactly as it is. (filename, start marker, end marker)
+# The end marker is NOT part of the skipped block.
+SKIP_BLOCKS: tuple[tuple[str, str, str], ...] = (
+    ("readme.md", "## \U0001F374 This repository is a fork",
+     "\n---\n\n## ✨ Overview"),
+)
+
 # ── the substitutions, in the order they have to run in ─────────────────────
 # The order matters and is not arbitrary:
 #
@@ -135,6 +150,34 @@ EXACT_RULES: tuple[tuple[str, str, str], ...] = (
     # not the product.
     ("J4RV15 <b0.y.z4kr14@gmail.com>", "B0yZ4kr14 <b0.y.z4kr14@gmail.com>",
      "the package maintainer's name"),
+
+    # ── the readme's own wording ──────────────────────────────────────
+    # The upstream's readme names the product in a few places where the
+    # name is not a version and the sentence has to be rewritten with it.
+    # These are the upstream's sentences; the fork's own section about
+    # the fork is skipped above and keeps the upstream's name on purpose.
+    # NOTE ON THE ORDER OF THESE: they run AFTER the blanket rules above,
+    # so they are written against the text as it is by then. "MARK LX" is
+    # already "J4RV15" when the title rule looks for it.
+    ("# ⚙️ J4RV15 (60)", "# ⚙️ J4RV15",
+     "the readme's title"),
+    ("There is no MARK server", "There is no J4RV15 server",
+     "the sentence about what leaves the machine"),
+    ("\nMark 60/\n", "\nJ4RV15/\n",
+     "the folder name in the project tree"),
+    ("## 🗺️ Mark Roadmap\n\n| Mark | Focus |", "## 🗺️ Roadmap\n\n| Version | Focus |",
+     "the roadmap's heading and its first column"),
+    ("moving up a Mark never loses them", "moving up a version never loses them",
+     "the shared row of the roadmap"),
+    ("Before this Mark, the same idea", "Before that Mark, the same idea",
+     "the sentence that meant 'before the release this section is about'"),
+    ("written against an older Mark still imports", "written against an older release still imports",
+     "the sentence about plugins written before"),
+    ("a file from a **newer Mark** was rejected", "a file from a **newer release** was rejected",
+     "the sentence about a plugin from a newer version"),
+    ("**Mark LVI changes what that sentence can say about you.**",
+     "**Since Mark LVI, that sentence can say more about you.**",
+     "the sentence about what the local engine changed"),
 )
 
 # The strings that must come out the other side untouched. The script
@@ -216,7 +259,44 @@ def read_text(path: Path) -> str | None:
         return None
 
 
-def substitute(text: str) -> str:
+def scannable(text: str, name: str) -> list[str]:
+    """The parts of a file the rules are allowed to touch.
+
+    A block that is skipped is not scanned for leftovers either: it is
+    where the upstream's own name is supposed to be, and finding it there
+    is the point.
+    """
+    for filename, start, end in SKIP_BLOCKS:
+        if filename != name:
+            continue
+        at = text.find(start)
+        if at < 0:
+            continue
+        stop = text.find(end, at)
+        if stop < 0:
+            continue
+        return [text[:at], text[stop:]]
+    return [text]
+
+
+def substitute(text: str, name: str = "") -> str:
+    """The renamed text. The blocks this file holds are left alone."""
+    for filename, start, end in SKIP_BLOCKS:
+        if filename != name:
+            continue
+        at = text.find(start)
+        if at < 0:
+            continue
+        stop = text.find(end, at)
+        if stop < 0:
+            continue
+        head = _rules(text[:at])
+        tail = _rules(text[stop:])
+        return head + text[at:stop] + tail
+    return _rules(text)
+
+
+def _rules(text: str) -> str:
     for old, new in RULES:
         text = text.replace(old, new)
     for old, new, _ in EXACT_RULES:
@@ -253,11 +333,12 @@ def main() -> int:
         if text is None:
             continue
         before.append(text)
-        new_text = substitute(text)
+        new_text = substitute(text, path.name)
         after.append(new_text)
         renamed_text.append((path, new_text))
         if new_text != text:
             hits = sum(text.count(old) for old, _ in RULES)
+            hits += sum(text.count(old) for old, _, _ in EXACT_RULES)
             changed.append((path, hits))
             if not args.check:
                 path.write_text(new_text, encoding="utf-8")
@@ -288,10 +369,12 @@ def main() -> int:
     # upstream added, or a new spelling — and the human has to look at it.
     leftovers: list[tuple[Path, list[str]]] = []
     for path, text in renamed_text:
-        hits = [old for old, _ in RULES if old in text]
-        hits += [old for old, _, _ in EXACT_RULES if old in text]
+        hits = []
+        for part in scannable(text, path.name):
+            hits += [old for old, _ in RULES if old in part]
+            hits += [old for old, _, _ in EXACT_RULES if old in part]
         if hits:
-            leftovers.append((path, hits))
+            leftovers.append((path, sorted(set(hits))))
 
     protected_before = count_protected(before)
     protected_after = count_protected(after)
