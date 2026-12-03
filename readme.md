@@ -26,6 +26,15 @@ What the fork carries on top of the upstream archive:
   app writes two — four times the buffer. Measured on the real device here:
   SIGSEGV, every time. The microphone is untouched: it is opened by callback,
   and that path converts the format properly.
+* **A Wayland path that drives the session instead of refusing it.** The
+  upstream told the user to log out and pick an Xorg session. This fork asks
+  the compositor itself — `grim`, `wtype`, `ydotool`, `hyprctl` — and acts on
+  controls **by name** over AT-SPI, so the application performs its own
+  control and no coordinate can land on the wrong thing.
+* **Three brakes between the assistant and your desktop.** The emergency stop
+  (a file, and a key that does not go through the assistant), the desktop
+  lease (one keyboard at a time) and an audit log that records the *shape* of
+  every action and never its content.
 * **The plugin, provider and task layers in their own places.** What the
   upstream still kept inside `actions/` and `core/` lives in `plugins/`,
   `providers/` and `tools/` now, so nothing is registered twice.
@@ -211,6 +220,53 @@ the habit record stay in `memory/` and are kept out of any upload.
   of what was typed, never the text; tokens, keys and passwords are taken
   out on the way in.
 
+### 🐧 Wayland, natively — the session the upstream used to refuse
+
+The upstream's position was correct and final: Wayland does not let one program type,
+click, capture the screen or raise another program's window, so the assistant refused
+to pretend and told the user to log out and pick an Xorg session. **That refusal is
+still here** — on a compositor with no door of its own, GNOME and KDE on Wayland
+included, the limits are reported instead of narrated.
+
+But **the compositor itself is a door.** On a wlroots session the compositor already
+owns the input, and it exposes its own tools, so the assistant asks it instead of X11:
+
+| What | The tool | Where |
+|---|---|---|
+| a picture of the screen | `grim` | `core/screenview.py` |
+| typing | `wtype` | `core/screenact.py` |
+| moving and clicking | `ydotool` (+ its daemon) | `core/screenact.py` |
+| the window list, and raising a window | `hyprctl` | `core/wayland.py` |
+| the pointer's exact position | `hyprctl cursorpos` | `core/screenact.py` |
+
+**And a control can be acted on by its name.** The "Save" button, the "Search" field —
+that is the accessibility tree, and on Linux it is AT-SPI. The application performs its
+own control over the bus: no pointer moves, nothing is synthesised, and there is no
+coordinate that could land on the wrong thing. `core/atspi.py` reads it;
+`core/atspi_probe.py` is the reader that runs under whichever interpreter can reach the
+bridge.
+
+Two traps were measured here, and both are the kind that look right and do nothing:
+
+* **A picture is of ONE output; the mouse is driven in the whole desktop's space.** On
+  a second monitor that output does not start at (0, 0) — on this desktop it starts at
+  x=1280 — so a picture coordinate used as a click coordinate lands on the *first*
+  monitor, 1280 pixels to the left of the thing that was found.
+  `core/screenview.picture_point()` is the one conversion.
+* **X11 tools do not see a Wayland window.** `xdotool` and `wmctrl` search the XWayland
+  server, which knows nothing about a native Wayland window, so they answered "no such
+  window" for a window plainly on the screen — and the assistant launched a **second
+  copy** of an application that was already open. The Wayland path asks the
+  compositor's own list and the compositor to raise it. Accepted is not done — the
+  window has to be the one in front afterwards.
+
+None of that is a claim, and the two checks that prove it are in the repository:
+
+```bash
+python tools/validate_computer_use.py     # opens an app, drives it, closes it — 18 ok, 0 failed
+python tools/validate_accessibility.py    # acts on a control BY NAME — 20 ok, 0 failed
+```
+
 ### 🧩 Smaller things
 
 - Started by a clap, the window opens **full screen** (clap launcher menu → *Open
@@ -228,6 +284,55 @@ the habit record stay in `memory/` and are kept out of any upload.
   per file, `guarded`, `unguarded`, `precedence`, `skip` — and installs exactly
   what that record says, then validates the result against the JARVIS plugin
   loader. `PLUGINS_EXTRAS_ARQUITECTURE.md` is what the analysis found.
+
+---
+
+## 🏔️ On Omarchy
+
+**Omarchy** is an Arch-based desktop built on **Hyprland** — a wlroots
+compositor — so the session is Wayland and the compositor owns the input. That
+is exactly the case the native path above was written for, and it is where this
+fork is measured: Hyprland 0.56.2, `XDG_SESSION_TYPE=wayland`.
+
+```bash
+# the compositor's own tools (Arch)
+sudo pacman -S grim wtype ydotool
+
+# the accessibility bridge — it belongs to the SYSTEM python
+sudo pacman -S python-gobject
+```
+
+The bridge is the part that is easy to get wrong: it is `gi` plus the `Atspi`
+typelib, and inside this project's virtualenv PyGObject has to be *compiled* —
+it has no wheel, and most machines do not carry the headers. `setup.py` tries
+to build it and carries on when it cannot; the normal case is the system python,
+which has it already. The reader runs as a **child process on purpose**: an
+AT-SPI query is answered by the target application's own event loop, and a
+thread waiting on it cannot be interrupted.
+
+**The brake has a key that does not go through the assistant.** On this desktop:
+
+```lua
+o.bind("SUPER + SHIFT + ESCAPE", "Freio de emergencia (J4RV15)",
+       "$HOME/.local/bin/j4rv15 --freio ligar")
+```
+
+`SUPER + ESCAPE` was **not** used: it is the system menu. The key only
+*engages* the brake — putting it on is always safe, and taking it off hands the
+computer back to something that was moving the mouse on its own a moment ago,
+which is the person's decision.
+
+**The notice is drawn by the compositor.** `hyprctl notify` — the compositor's
+own OSD — and not the shell's notifier: `omarchy-notification-send` returns
+"ok" and draws **nothing**, because this shell's plugin list has no
+notifications plugin in it. `hyprctl notify` also refuses a colour without the
+`0x` prefix and still exits 0, so its answer has to be read, not its exit code.
+The OSD follows the **focused** monitor, and its width is fixed — which is why
+the notice is written over two lines instead of one.
+
+**The app id is `j4rv15`.** The compositor reads it from the executable's file
+name, and the desktop entry's `StartupWMClass` has to say the same thing or the
+launcher cannot tell which window is the assistant's.
 
 ---
 
@@ -726,6 +831,12 @@ Wayland — the default session on Ubuntu 22.04 and later, on Fedora, and on cur
 
 None of that is fixable from inside the app. What was fixable is the silence. The session is detected at startup, the user is told once in the activity log, and — the half that matters — the **model is told**, so JARVIS says "this session does not permit me to drive the screen" instead of narrating a click that never happened. Voice, memory, files, the web and opening applications are unaffected, and are not mentioned.
 
+> **This fork changed the premise, later.** The upstream's answer was the only
+> answer available to it — and it was correct for an application that talks to
+> X11. A compositor that offers its own door is a different situation, and this
+> fork drives that one: see **"Wayland, natively"** above. The refusal still
+> stands on a compositor with no door of its own.
+
 ### 🎧 The audio panel can prove it hears you
 
 Every automated probe in `core/audio_devices.py` runs on silence, which is what lets it run at startup without anyone noticing. It also means a muted microphone, a level slider at zero and a privacy shutter all pass every test and deliver a flat line. Only a person speaking can settle that.
@@ -1056,6 +1167,18 @@ python setup.py        # installs deps for YOUR OS + the browser automation engi
 python main.py
 ```
 
+**On a modern Linux, put it in a virtualenv first.** A PEP 668 system refuses
+`pip install` to the system interpreter — and `setup.py` needs an interpreter
+that HAS pip:
+
+```bash
+uv venv --python 3.13 .venv
+.venv/bin/python setup.py
+.venv/bin/python main.py
+```
+
+Python 3.13 is the version this is tested on.
+
 Already have it as a release? Extract the archive, open a terminal in the
 folder it made, and run the same two commands.
 
@@ -1080,7 +1203,7 @@ j4rv15 --start                      # and, later, --stop | --restart | --status
 | Requirement | Details |
 | --- | --- |
 | **OS** | Windows 10/11, macOS, or Linux |
-| **Linux display server** | Everything works on **X11**. On **Wayland** — the default on Ubuntu 22.04+, Fedora and current GNOME/KDE — the system does not permit any program to type, click, capture the screen or raise another window, so those features are unavailable and JARVIS says so at startup instead of pretending. Voice, memory, files, the web and opening applications are unaffected. Log out and pick an Xorg session to get the rest |
+| **Linux display server** | Everything works on **X11**. On **Wayland** the answer depends on the compositor: on a **wlroots** session — **Hyprland, Sway, Omarchy** — the assistant drives the session through the compositor's own tools (`grim`, `wtype`, `ydotool`, `hyprctl`) and acts on controls **by name** over AT-SPI, so typing, clicking, capturing the screen and raising a window all work. On **GNOME/KDE Wayland** there is no such door: those features are unavailable and JARVIS says so at startup instead of pretending. Voice, memory, files, the web and opening applications are unaffected everywhere |
 | **macOS permissions** | Accessibility (to type and click) and Screen Recording (to see the screen), both under System Settings → Privacy & Security. Until granted, those actions silently do nothing — the OS reports success either way |
 | **Python** | 3.11, 3.12 or 3.13 |
 | **Microphone** | Required for voice interaction (and for the "Hey Jarvis" wake word) |
@@ -1205,6 +1328,22 @@ J4RV15/
 │   ├── lazyimport.py         # Heavy third-party imports paid only if they are used
 │   ├── platform_support.py   # What THIS machine permits — Wayland, macOS permissions —
 │   │                         #   reported to the user and to the model, never guessed at
+│   ├── screenact.py          # The hands — press, type, click; the compositor's own tools on
+│   │                         #   Wayland, the X11 tools elsewhere, and the guard asked first
+│   ├── screenview.py         # A picture of the screen, and the picture → desktop conversion
+│   ├── wayland.py            # The wlroots door — grim, wtype, ydotool, hyprctl
+│   ├── atspi.py              # Act on a control BY NAME, over the accessibility bus
+│   ├── atspi_probe.py        # The reader — run under whichever interpreter has the bridge
+│   ├── guard.py              # The three brakes — the emergency stop, the desktop lease, the audit log
+│   ├── app_process.py        # Which instances are running, and how to stop one
+│   ├── paths.py              # Where this copy's own files live — the prefix, the state folder
+│   ├── language.py           # The language ladder — what the answer is written in
+│   ├── persona.py            # The wishes about how the assistant talks
+│   ├── voiceid.py            # Who is speaking — the voiceprint
+│   ├── habits.py             # What the assistant notices you do
+│   ├── code_checks.py        # The coding agent's own checker — the smoke harness, and this guide
+│   ├── edition.py            # What this copy is — the fork's name, its version, its lineage
+│   ├── qt/                   # The one place that knows which Qt binding is running
 │   ├── gemini.py             # One place for every one-shot Gemini call — model ladder, timeouts,
 │   │                         #   cooldowns, and the configured provider as one more rung
 │   ├── reverse.py            # Reverse engineering: the REA CLI and Ghidra — finds a Ghidra

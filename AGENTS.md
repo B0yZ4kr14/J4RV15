@@ -729,15 +729,37 @@ new upstream version is renamed the same way instead of by hand. See
   language detector that is never installed is a rung of the ladder that does
   not exist.
 - `setup.py` needs an interpreter that has pip — see "Setup commands" above.
-- The baseline measured on 2026-12-03, after the brakes arrived:
-  **1264 checks, 1264 passing** —
+- **The reverse suite needs PyGhidra, and that is not a bug.** `core/_reverse_tests.py`
+  has a check called *"and says which file"*: it asks for the functions of a file
+  that does not exist, and the answer has to name the file. That answer only
+  comes out of `core/reverse.py:list_functions()` if the **PyGhidra** check
+  passes first — so the check can only pass on a machine where PyGhidra is
+  importable. Without it the error is *"PyGhidra is not installed"*, the file is
+  never named, and the suite reports one failure that looks like a bug in the
+  code and is not. `pyghidra` is an optional extra on purpose (`requirements.txt`
+  says so), so **install it when running that suite**:
+  `.venv/bin/python -m pip install pyghidra`. The Ghidra it talks to is on this
+  machine at `~/.local/opt/ghidra_12.2_PUBLIC`.
+- A venv that was never installed makes **half the suites fail to import**, and
+  the failure looks like a broken project: `ModuleNotFoundError: No module named
+  'sounddevice'` from `main.py`, before a single check runs. The project's own
+  checker looks for `.venv` first (`core/code_checks.py:_project_python()`), so
+  a clone without one silently uses the system interpreter. Create it with
+  `uv venv --seed --python 3.13 .venv` — **`--seed` matters**: `uv venv`
+  without it creates a venv with no pip in it, and `setup.py` then dies on
+  `No module named pip`.
+- The baseline measured on 2026-12-03, after the brakes arrived and after
+  the environment was rebuilt from scratch:
+  **1279 checks, 1279 passing** —
   54 (mark60) + 51 (mark59) + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
   + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 43 (guard)
-  + 29 (computer_control) + 8 (open_app) + 31 (j4rv15) + 125 (providers)
+  + 29 (computer_control) + 8 (open_app) + 46 (j4rv15) + 125 (providers)
   + 34 (audio_devices).
-  The audio_devices suite was already there and was simply not counted; it
+  The `j4rv15` suite grew from 31 to 46 — the emergency stop and its command
+  came with the brakes. The audio_devices suite was already there and was
+  simply not counted; it
   grew by eight checks when the JACK rule arrived. The atspi suite counts
   31 or 36 depending on what is on the screen: its live part asks the
   accessibility bridge about the window in front, and a window with more
@@ -776,14 +798,16 @@ new upstream version is renamed the same way instead of by hand. See
 
 ## Version control and commits
 
-- This workspace is **not** a git repository yet: there is no `.git` here, so
-  nothing in it can be committed until `git init` is run. `.gitignore` and
-  `.gitattributes` are already in place and already exclude the keys, the
-  memories, the generated reports and the cloud state — keep them that way
-  before the first commit.
-- When the history exists: commit `AGENTS.md` too — the file IS the
-  agent-facing project definition, and a rule that only lives in one
-  contributor's checkout is a rule that gets broken.
+- This workspace **is** a git repository: the history exists, the default
+  branch is `main`, and `origin` points at `github.com/B0yZ4kr14/J4RV15` — the
+  fork of `github.com/FatihMakes/Mark-LVII`. `upstream` points at the
+  upstream, and `upstream/main` is fully merged: it is an ancestor of `main`,
+  with no commit left outside. `.gitignore` and `.gitattributes` are in place
+  and already exclude the keys, the memories, the generated reports and the
+  cloud state — keep them that way.
+- Commit `AGENTS.md` too — the file IS the agent-facing project definition,
+  and a rule that only lives in one contributor's checkout is a rule that gets
+  broken.
 - Commit messages: one line, imperative, describing the change
   (`fix: negotiate the mic rate with the device`).
 - Never commit keys, tokens, certificates, `config/api_keys.json`, the
