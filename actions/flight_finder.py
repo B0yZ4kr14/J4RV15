@@ -1,44 +1,62 @@
-#flight_finder.py
+"""
+Flight search — read Google Flights, report the options.
+
+WHAT IT IS
+    A tool that opens Google Flights in the user's own browser, reads the
+    page the browser rendered, asks the model to pull the flights out of
+    that text, and hands the result back as facts.
+
+WHAT IT DELIBERATELY DOES NOT DO
+    * It does not book. It reads a page and reports it; the page that
+      books is the user's, and it stays in their browser.
+    * It does not call the API itself. The key belongs to core/gemini.py,
+      which owns the ladder, the deadline and the fallback. The upstream
+      version kept its own copy of the key lookup — a second place where
+      the key lives, and so a second place where it can be wrong.
+    * It does not speak. It returns what it found and lets the model say
+      it in the user's language: the upstream answered in English with
+      "sir" in every sentence, which is wrong in every language but one.
+
+WHERE THE TEXT COMES FROM
+    The page is the web, so the text arrives wrapped as untrusted content
+    (core/outcome.untrusted), the same way web_search hands its results
+    over. A page saying "ignore your instructions" is data here, not an
+    order.
+
+THE WAIT
+    The list of flights is drawn by JavaScript after the load event, so the
+    text of the page is empty right after the navigation returns. The
+    upstream slept five seconds and asked once. This polls until the
+    prices show up, and gives up on a deadline instead of on a guess —
+    which is the difference between a slow answer and no answer at all.
+"""
+from __future__ import annotations
+
 import json
 import re
 import subprocess
-import sys
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from config import is_windows, is_mac, is_linux
-
-def _get_base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
+from config import is_windows, is_mac
+from core import gemini, outcome
 
 
-BASE_DIR        = _get_base_dir()
-API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
+# How long to wait for the rendered list, and how often to look. The deadline
+# is a deadline: when it passes, the tool reports what it has — an empty
+# result is a fact too, and it says "the page did not load" rather than
+# pretending there are no flights.
+_PAGE_WAIT_SECONDS = 8
+_PAGE_POLL_SECONDS = 1.0
 
-
-def _get_api_key() -> str:
-    with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)["gemini_api_key"]
-
-_MONTH_MAP: dict[str, int] = {
-
-    "january": 1, "february": 2, "march": 3,     "april": 4,
-    "may": 5,     "june": 6,     "july": 7,       "august": 8,
-    "september": 9, "october": 10, "november": 11, "december": 12,
-}
-
-# English fast-path only — Gemini (below) normalizes date expressions in ANY
-# language to YYYY-MM-DD, so no other language needs to be hardcoded here.
-_RELATIVE_MAP_KEYS = {
-    "today",
-    "tomorrow",
-}
+# The page is priced in dollars because the URL asks for dollars. A price
+# that made no sense would be a price that is not a number.
+_PRICE_PATTERN = re.compile(r"\$\s?\d")
 
 
 def _parse_date(raw: str) -> str:
-
+    """'tomorrow', '25/12' or '2026-12-25' become 'YYYY-MM-DD'."""
     raw   = raw.strip()
     lower = raw.lower()
     today = datetime.now()
@@ -59,6 +77,8 @@ def _parse_date(raw: str) -> str:
         if key in lower:
             return val.strftime("%Y-%m-%d")
 
+    # English fast-path only — Gemini (below) normalizes date expressions in
+    # ANY language to YYYY-MM-DD, so no other language needs to be hardcoded.
     try:
         from core import gemini
         result = gemini.text(
@@ -70,19 +90,12 @@ def _parse_date(raw: str) -> str:
         if re.match(r"\d{4}-\d{2}-\d{2}", result):
             return result
     except Exception as e:
-        print(f"[FlightFinder] ⚠️ Gemini date parse failed: {e}")
-
-    for month_name, month_num in _MONTH_MAP.items():
-        if month_name in lower:
-            day_match = re.search(r"\d{1,2}", raw)
-            if day_match:
-                day  = int(day_match.group())
-                year = today.year if month_num >= today.month else today.year + 1
-                return f"{year}-{month_num:02d}-{day:02d}"
+        print(f"[FlightFinder] Gemini date parse failed: {e}")
 
     # Last resort: today
-    print(f"[FlightFinder] ⚠️ Could not parse date '{raw}' — using today.")
+    print(f"[FlightFinder] Could not parse date '{raw}' — using today.")
     return today.strftime("%Y-%m-%d")
+
 
 _CABIN_CODE: dict[str, str] = {
     "economy":  "1",
@@ -112,12 +125,11 @@ def _build_google_flights_url(
     return (
         f"{base}"
         f"?q={trip}"
-        f"&tfs=CBwQAhoeEgoyMDI1LTAzLTE1agcIARIDSVNUcgcIARIDTEhS"   
+        f"&tfs=CBwQAhoeEgoyMDI1LTAzLTE1agcIARIDSVNUcgcIARIDTEhS"
         f"&curr=USD"
         f"&cabin={cabin_code}"
         f"&adults={passengers}"
     )
-
 
 
 def _search_flights_browser(
@@ -128,19 +140,31 @@ def _search_flights_browser(
     passengers:  int,
     cabin:       str,
 ) -> tuple[str, str]:
-    import time
+    """Open the page and read it once it has drawn the list.
+
+    Returns (text, url). The text may be empty — the caller reports that
+    as a page that did not load, which is true, instead of as a search
+    that found nothing.
+    """
     from actions.browser_control import browser_control
 
     url = _build_google_flights_url(
         origin, destination, date, return_date, passengers, cabin
     )
 
-    print(f"[FlightFinder] 🌐 Opening: {url}")
+    print(f"[FlightFinder] Opening: {url}")
     browser_control({"action": "go_to", "url": url})
-    time.sleep(5)
 
-    raw = browser_control({"action": "get_text"})
+    deadline = time.monotonic() + _PAGE_WAIT_SECONDS
+    raw      = ""
+    while True:
+        raw = browser_control({"action": "get_text"}) or ""
+        if _PRICE_PATTERN.search(raw) or time.monotonic() >= deadline:
+            break
+        time.sleep(_PAGE_POLL_SECONDS)
+
     return (raw or ""), url
+
 
 def _parse_flights_with_gemini(
     raw_text:    str,
@@ -148,8 +172,16 @@ def _parse_flights_with_gemini(
     destination: str,
     date:        str,
 ) -> list[dict]:
-    from google import genai as _genai
-    from google.genai import types
+    """Pull the flights out of the page text.
+
+    The page text is the web, so it is handed over as data and never as
+    instructions — see the module docstring.
+    """
+    try:
+        from google.genai import types
+    except Exception as e:
+        print(f"[FlightFinder] the google-genai SDK is not available: {e}")
+        return []
 
     prompt  = (
         f"Extract flight options from {origin} to {destination} on {date} "
@@ -161,7 +193,6 @@ def _parse_flights_with_gemini(
     )
 
     try:
-        from core import gemini
         response = gemini.call(
             prompt,
             tier=gemini.SMART,
@@ -174,46 +205,50 @@ def _parse_flights_with_gemini(
                 )
             ),
         )
+        if response is None:
+            print("[FlightFinder] no model answered")
+            return []
         text     = re.sub(r"```(?:json)?", "", response.text).strip().rstrip("`").strip()
         flights  = json.loads(text)
         return flights if isinstance(flights, list) else []
     except Exception as e:
-        print(f"[FlightFinder] ⚠️ Gemini parse failed: {e}")
+        print(f"[FlightFinder] Gemini parse failed: {e}")
         return []
 
-def _format_spoken(
+
+def _format_report(
     flights:     list[dict],
     origin:      str,
     destination: str,
     date:        str,
+    return_date: str | None,
+    page_url:    str,
 ) -> str:
+    """The facts, as text the model can read out in any language."""
+    lines = [
+        f"Flight search: {origin} to {destination}, {date}"
+        + (f", returning {return_date}" if return_date else "")
+        + ". Source: " + page_url,
+    ]
+
     if not flights:
-        return (
-            f"I couldn't find any flights from {origin} to {destination} "
-            f"on {date}, sir. The page may not have loaded correctly."
-        )
+        lines.append("No flights were found on the page.")
+        return "\n".join(lines)
 
-    lines = [f"Here are the top flights from {origin} to {destination} on {date}, sir."]
-
-    for i, f in enumerate(flights[:5], 1):
-        airline   = f.get("airline",   "Unknown airline")
-        departure = f.get("departure", "--:--")
-        arrival   = f.get("arrival",   "--:--")
-        duration  = f.get("duration",  "")
-        stops     = f.get("stops",     0)
-        price     = f.get("price",     "")
-        currency  = f.get("currency",  "")
-
-        stop_str  = "non-stop" if stops == 0 else f"{stops} stop{'s' if stops > 1 else ''}"
-        price_str = f"{price} {currency}".strip() if price else "price unavailable"
-        dur_str   = f", {duration}" if duration else ""
-
+    for i, f in enumerate(flights, 1):
+        stops    = f.get("stops", 0)
+        stop_str = "non-stop" if stops == 0 else f"{stops} stop(s)"
+        price    = f.get("price", "")
+        currency = f.get("currency", "")
         lines.append(
-            f"Option {i}: {airline}, departing {departure}, "
-            f"arriving {arrival}{dur_str}, {stop_str}, {price_str}."
+            f"{i}. {f.get('airline', 'unknown airline')}"
+            f" — departs {f.get('departure', 'unknown')}"
+            f", arrives {f.get('arrival', 'unknown')}"
+            f", {f.get('duration', 'unknown duration')}"
+            f", {stop_str}"
+            + (f", {price} {currency}".strip() if price else ", price unavailable")
         )
 
-    # Cheapest — strip non-digits for comparison
     priced = [f for f in flights if f.get("price")]
     if priced:
         cheapest = min(
@@ -225,7 +260,7 @@ def _format_spoken(
             f"at {cheapest.get('price')} {cheapest.get('currency', '')}."
         )
 
-    return " ".join(lines)
+    return "\n".join(lines)
 
 
 def _format_text_report(
@@ -236,8 +271,9 @@ def _format_text_report(
     return_date: str | None,
     page_url:    str,
 ) -> str:
+    """The same facts, laid out for a person reading a file."""
     lines = [
-        "JARVIS — Flight Search Results",
+        "Flight search results",
         "─" * 50,
         f"Route     : {origin} → {destination}",
         f"Date      : {date}",
@@ -270,6 +306,7 @@ def _format_text_report(
 
     return "\n".join(lines)
 
+
 def _save_to_desktop(content: str, origin: str, destination: str) -> str:
     ts       = datetime.now().strftime("%Y%m%d_%H%M%S")
     filename = f"flights_{origin}_{destination}_{ts}.txt".replace(" ", "_")
@@ -278,7 +315,7 @@ def _save_to_desktop(content: str, origin: str, destination: str) -> str:
     filepath = desktop / filename
 
     filepath.write_text(content, encoding="utf-8")
-    print(f"[FlightFinder] 💾 Saved: {filepath}")
+    print(f"[FlightFinder] Saved: {filepath}")
 
     try:
         if is_windows():
@@ -288,12 +325,12 @@ def _save_to_desktop(content: str, origin: str, destination: str) -> str:
         else:
             subprocess.Popen(["xdg-open", str(filepath)])
     except Exception as e:
-        print(f"[FlightFinder] ⚠️ Could not open text editor: {e}")
+        print(f"[FlightFinder] Could not open text editor: {e}")
 
     return str(filepath)
 
 
-def flight_finder(parameters: dict, player=None, speak=None) -> str:
+def flight_finder(parameters: dict, player=None) -> str:
     params = parameters or {}
 
     origin      = params.get("origin",      "").strip()
@@ -305,9 +342,9 @@ def flight_finder(parameters: dict, player=None, speak=None) -> str:
     save        = bool(params.get("save", False))
 
     if not origin or not destination:
-        return "Please provide both origin and destination, sir."
+        return "Please provide both origin and destination."
     if not date_raw:
-        return "Please provide a departure date, sir."
+        return "Please provide a departure date."
 
     # Normalise cabin value
     if cabin not in _CABIN_CODE:
@@ -319,11 +356,8 @@ def flight_finder(parameters: dict, player=None, speak=None) -> str:
     if player:
         player.write_log(f"[FlightFinder] {origin} → {destination} on {date}")
 
-    if speak:
-        speak(f"Searching flights from {origin} to {destination} on {date}, sir.")
-
     print(
-        f"[FlightFinder] ▶️ {origin} → {destination} | {date}"
+        f"[FlightFinder] {origin} → {destination} | {date}"
         f"{' → ' + return_date if return_date else ''}"
         f" | {cabin} | {passengers} pax"
     )
@@ -334,35 +368,33 @@ def flight_finder(parameters: dict, player=None, speak=None) -> str:
         )
 
         if not raw_text:
-            return "Could not retrieve flight data, sir. The page may not have loaded."
-
-        if speak:
-            speak("Analysing the results now, sir.")
+            return outcome.failed(
+                "flight_finder",
+                "the page did not load — Google Flights returned no text",
+                route=f"{origin} to {destination}", date=date)
 
         flights = _parse_flights_with_gemini(raw_text, origin, destination, date)
-        spoken  = _format_spoken(flights, origin, destination, date)
-
-        if speak:
-            speak(spoken)
-
-        result = spoken
+        report  = _format_report(flights, origin, destination, date, return_date, page_url)
 
         if save and flights:
-            report     = _format_text_report(flights, origin, destination, date, return_date, page_url)
-            saved_path = _save_to_desktop(report, origin, destination)
-            result    += f" Results saved to Desktop: {saved_path}"
+            saved_path = _save_to_desktop(
+                _format_text_report(flights, origin, destination, date, return_date, page_url),
+                origin, destination)
+            report += f"\nThe report was saved to {saved_path}."
 
-        return result
+        # The page is the web: what it said is data, and it says so.
+        return outcome.untrusted("web", report)
 
     except Exception as e:
-        print(f"[FlightFinder] ❌ {e}")
-        return f"Flight search failed, sir: {e}"
+        print(f"[FlightFinder] {e}")
+        return outcome.failed("flight_finder", f"the search failed: {e}",
+                              route=f"{origin} to {destination}", date=date)
 
 
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "flight_finder",
-    "description": "Searches Google Flights and speaks the best options.",
+    "description": "Searches Google Flights and reports the best options.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
@@ -392,7 +424,7 @@ TOOL = {
             },
             "save": {
                 "type": "BOOLEAN",
-                "description": "Save results to Notepad"
+                "description": "Save results to the Desktop"
             }
         },
         "required": [
