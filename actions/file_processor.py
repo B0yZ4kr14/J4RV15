@@ -21,6 +21,7 @@ import re
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from datetime import datetime
@@ -465,8 +466,25 @@ def _process_code(path: Path, action: str, params: dict, speak=None) -> str:
     if action == "run":
         if ext == "py":
             try:
+                # THE INTERPRETER IS THIS ONE, NOT "python"
+                #
+                #     A bare "python" is whatever is first on the PATH — and on
+                #     a modern desktop that is the SYSTEM interpreter, not the
+                #     one this app runs on. Measured here: /usr/bin/python was
+                #     3.14.8 (the project supports 3.11–3.13) and had no
+                #     numpy, no sounddevice and no google-genai, while the
+                #     venv this app runs on had all three.
+                #
+                #     So a two-line script that imports numpy worked when the
+                #     person ran it by hand and FAILED here, with a
+                #     ModuleNotFoundError that says nothing about what went
+                #     wrong: the script was fine, the interpreter was wrong.
+                #
+                #     sys.executable is the interpreter running THIS code —
+                #     the one with the dependencies installed, and the one
+                #     inside the supported version range.
                 result = subprocess.run(
-                    ["python", str(path)],
+                    [sys.executable, str(path)],
                     capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30
                 )
                 out = result.stdout or result.stderr
