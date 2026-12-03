@@ -1,0 +1,220 @@
+# Maintainer: JARVIS Mark LX <jarvis@marklx.local>
+# Contributor: AnarcoXD001
+
+pkgname=jarvis-marklx
+pkgver=1.5
+pkgrel=1
+pkgdesc="Voice assistant that hears, sees, speaks and drives the computer (Wayland and X11)"
+arch=('x86_64')
+url="https://github.com/anarcoxd/jarvis-marklx"
+license=('CC-BY-NC-4.0')
+# NOTE ON THE LICENSE
+#   The project's own LICENSE is Creative Commons Attribution-NonCommercial
+#   4.0. It is declared here as it is, because a package that claims a
+#   licence it does not have is worse than one that is honest about it.
+#   CC-BY-NC is not a free software licence: the Arch Linux community
+#   repositories and the Debian main archive both refuse it. Publishing
+#   THERE needs the project to be relicensed (MIT or Apache-2.0) — that is
+#   the author's decision, not the packager's.
+depends=(
+    # the interpreter and the libraries the app links against
+    'python>=3.11'
+    'python-pyqt6'
+    'python-numpy'
+    'python-sounddevice'
+    'python-httpx'
+    'python-requests'
+    'python-certifi'
+    'python-beautifulsoup4'
+    'python-psutil'
+    'python-pillow'
+    'python-cryptography'
+    'python-fastapi'
+    'python-multipart'
+    'python-qrcode'
+    'python-openpyxl'
+    'python-pypdf'
+    'python-docx'
+    'python-babel'
+    'python-paho-mqtt'
+    'python-google-api-python-client'
+    'python-google-auth-oauthlib'
+    'python-send2trash'
+    'python-lxml'
+    # the desktop it draws on
+    'alsa-lib'
+    'libxkbcommon-x11'
+    'xcb-util-cursor'
+    'xcb-util-wm'
+    'xcb-util-keysyms'
+    'xcb-util-renderutil'
+    'xcb-util-image'
+    'xcb-util-xinerama'
+    'xcb-util-icccm'
+    'xcb-util-keysyms'
+    'libxkbcommon'
+    'wayland'
+    'wayland-protocols'
+    'util-linux'          # flock, for the single-instance lock
+    'bash'
+    'xdg-utils'
+    'desktop-file-utils'
+)
+optdepends=(
+    # the screen: Wayland first, X11 as the fallback
+    'grim: capture the screen on Wayland (the assistant cannot see without it)'
+    'wtype: type on Wayland'
+    'ydotool: press the mouse button on Wayland (needs the udev rule this package installs)'
+    'hyprland: drive the windows on Hyprland (hyprctl)'
+    'wl-clipboard: the clipboard on Wayland'
+    'xorg-x11server-utils: X11 screen capture (xwd)'
+    'pulseaudio-utils: the volume (pactl)'
+    'brightnessctl: the brightness'
+    'playerctl: the media keys'
+    'yt-dlp: download the videos the assistant is asked about'
+    'python-av: read the video frames'
+    'python-playwright: drive the browser'
+    'ffmpeg: the media the assistant plays'
+)
+makedepends=('python-pip' 'python-virtualenv')
+optdepends+=('python-playwright: drive the browser')
+provides=('jarvis')
+backup=()
+options=('!strip' '!debug')
+
+# The packages the distribution does NOT ship. They go into the venv the
+# package builds; everything else comes from the distribution, so the Qt,
+# numpy and audio libraries are the ones the system was built against.
+#
+# google-genai     the Gemini SDK
+# onnxruntime       reads the 29 MB voiceprint model
+# py3langid        the language of a typed message
+# python-pptx      the PowerPoint plugins write
+# python-pdfplumber  reads the PDFs the document tools open
+# python-sgp4      the orbital elements the satellite plugin uses
+# python-tinytuya   the smart-home plugin
+# ddgs             the web search the assistant falls back on
+# youtube-transcript-api  the transcripts of the YouTube plugin
+pip_requirements=(
+    'google-genai>=2.8.0,<3'
+    'onnxruntime>=1.17,<2'
+    'py3langid>=0.4,<1'
+    'python-pptx>=1.0,<2'
+    'python-pdfplumber>=0.11,<1'
+    'python-sgp4>=2.23,<3'
+    'python-tinytuya>=4.0,<5'
+    'ddgs>=9,<10'
+    'youtube-transcript-api>=1.0,<2'
+)
+
+# The source is the project tree this file lives in — two levels up.
+# For a release tarball, replace this with:
+#   source=("https://github.com/anarcoxd/jarvis-marklx/v${pkgver}.tar.gz")
+#   sha256sums=('...')
+_srcdir="$(cd "$startdir/../.." && pwd)"
+
+package() {
+    local appdir="$pkgdir/usr/lib/jarvis-marklx"
+    local sharedir="$pkgdir/usr/share/jarvis-marklx"
+
+    # ── the code ────────────────────────────────────────────────────────────
+    # Only what is needed to run. The tests, the caches and the release
+    # machinery stay out of a system package.
+    install -d "$appdir"
+    for d in core gui plugins Plugins_Extras actions providers memory dashboard agents locales; do
+        [ -d "$_srcdir/$d" ] && cp -a "$_srcdir/$d" "$appdir/"
+    done
+    for f in main.py ui.py setup.py requirements.txt; do
+        [ -f "$_srcdir/$f" ] && cp -a "$_srcdir/$f" "$appdir/"
+    done
+    # The tests do not belong in a system package.
+    find "$appdir" -name '__pycache__' -type d -prune -exec rm -rf {} +
+    find "$appdir" -name '*_tests.py' -delete
+    find "$appdir" -name '*.pyc' -delete
+
+    # ── the marker that says "the code is read-only here" ──────────────────
+    # core/paths.py reads it and moves the data to the XDG directories.
+    install -Dm644 /dev/null "$appdir/.system-install"
+
+    # ── the data that ships with the program ───────────────────────────────
+    install -d "$sharedir"
+    [ -d "$_srcdir/models" ] && cp -a "$_srcdir/models" "$sharedir/"
+    [ -d "$_srcdir/locales" ] && cp -a "$_srcdir/locales" "$sharedir/"
+    [ -d "$_srcdir/agents" ] && cp -a "$_srcdir/agents" "$sharedir/"
+
+    # ── the venv ───────────────────────────────────────────────────────────
+    # --system-site-packages: the Qt, numpy and audio libraries come from
+    # the system, so they are the ones the system was built against. Only
+    # the few libraries the distribution does not ship are installed here.
+    python -m venv --system-site-packages "$appdir/venv"
+    "$appdir/venv/bin/pip" install --no-cache-dir --disable-pip-version-check \
+        "${pip_requirements[@]}"
+
+    # ── the launcher ───────────────────────────────────────────────────────
+    install -Dm755 "$startdir/common/jarvis-marklx-launcher" \
+        "$pkgdir/usr/bin/jarvis-marklx"
+
+    # ── the desktop entry, the icon, the man page, the metadata ───────────
+    install -Dm644 "$startdir/common/jarvis-marklx.desktop" \
+        "$pkgdir/usr/share/applications/jarvis-marklx.desktop"
+    install -Dm644 "$startdir/common/jarvis-marklx-autostart.desktop" \
+        "$pkgdir/etc/xdg/autostart/jarvis-marklx-autostart.desktop"
+    install -Dm644 "$startdir/common/jarvis-marklx.1" \
+        "$pkgdir/usr/share/man/man1/jarvis-marklx.1"
+    install -Dm644 "$startdir/common/jarvis-marklx.metainfo.xml" \
+        "$pkgdir/usr/share/metainfo/jarvis-marklx.metainfo.xml"
+    for icon in "$startdir"/common/icons/hicolor/*/apps/jarvis-marklx.png; do
+        size=$(basename "$(dirname "$(dirname "$icon")")")
+        install -Dm644 "$icon" \
+            "$pkgdir/usr/share/icons/hicolor/$size/apps/jarvis-marklx.png"
+    done
+
+    # ── the units and the udev rule ───────────────────────────────────────
+    install -Dm644 "$startdir/common/jarvis-marklx.service" \
+        "$pkgdir/usr/lib/systemd/user/jarvis-marklx.service"
+    install -Dm644 "$startdir/common/ydotoold.service" \
+        "$pkgdir/usr/lib/systemd/user/ydotoold.service"
+    install -Dm644 "$startdir/common/99-jarvis-marklx.rules" \
+        "$pkgdir/usr/lib/udev/rules.d/99-jarvis-marklx.rules"
+}
+
+post_install() {
+    # The udev rule gives the logged-in user access to /dev/uinput, which
+    # is what ydotool needs to press the mouse button. Without it the
+    # command is accepted and nothing happens.
+    udevadm control --reload-rules 2>/dev/null || true
+    udevadm trigger --subsystem-match=misc --action=add 2>/dev/null || true
+    update-desktop-database -q "$pkgdir/usr/share/applications" 2>/dev/null || true
+    gtk-update-icon-cache -q -f -t "$pkgdir/usr/share/icons/hicolor" 2>/dev/null || true
+
+    cat <<'EOF'
+==> The assistant runs as YOU, not as root.
+
+    Start it from the menu ("JARVIS Mark LX") or from a terminal:
+
+        jarvis-marklx
+
+    To start it when you log in:
+
+        systemctl --user enable --now jarvis-marklx.service
+
+    The mouse button on Wayland needs ydotool's daemon, which this package
+    also ships as a user unit:
+
+        systemctl --user enable --now ydotoold.service
+
+    Your settings, memory and logs live in the XDG directories:
+    ~/.config/jarvis-marklx, ~/.local/share/jarvis-marklx and
+    ~/.local/state/jarvis-marklx.
+EOF
+}
+
+pre_remove() {
+    systemctl --user disable --now jarvis-marklx.service 2>/dev/null || true
+    systemctl --user disable --now ydotoold.service 2>/dev/null || true
+}
+
+post_remove() {
+    update-desktop-database -q "$pkgdir/usr/share/applications" 2>/dev/null || true
+    gtk-update-icon-cache -q -f -t "$pkgdir/usr/share/icons/hicolor" 2>/dev/null || true
+}

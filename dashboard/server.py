@@ -39,6 +39,16 @@ except Exception:
 
 BASE_DIR    = Path(__file__).resolve().parent.parent
 STATIC_DIR  = Path(__file__).parent / "static"
+
+# Where the dashboard's own files live: the uploads it receives and the
+# certificates it makes for its HTTPS listener. In a source tree these sit
+# beside the code; in a system package the code folder belongs to root, so
+# they go to the XDG data and configuration directories instead.
+try:
+    from core.paths import config_dir as _config_dir, data_dir as _data_dir
+except Exception:                      # pragma: no cover — the dashboard runs
+    _config_dir = lambda: BASE_DIR / "config"   # beside the code
+    _data_dir = lambda: BASE_DIR
 # The port people TYPE, and the port the app actually runs on.
 #
 # They are not the same, and that is the fix for the most confusing failure
@@ -60,25 +70,32 @@ def _make_uploads_dir() -> Path:
     for candidate in [
         Path.home() / "Downloads" / "JARVIS Uploads",
         Path.home() / "Documents" / "JARVIS Uploads",
-        BASE_DIR / "uploads",
+        _data_dir() / "uploads",
     ]:
         try:
             candidate.mkdir(parents=True, exist_ok=True)
             return candidate
         except Exception:
             pass
-    return BASE_DIR / "uploads"
+    return _data_dir() / "uploads"
 
 
 UPLOADS_DIR = _make_uploads_dir()
 
 def _get_gemini_key() -> str | None:
+    # The key is read through the config manager, which is the only reader
+    # of api_keys.json — and the only one that knows where the file lives
+    # in a system package.
     try:
-        import json as _json
-        with open(BASE_DIR / "config" / "api_keys.json", "r", encoding="utf-8") as f:
-            return _json.load(f).get("gemini_api_key")
+        from memory.config_manager import get_gemini_key
+        return get_gemini_key()
     except Exception:
-        return None
+        try:
+            import json as _json
+            with open(_config_dir() / "api_keys.json", "r", encoding="utf-8") as f:
+                return _json.load(f).get("gemini_api_key")
+        except Exception:
+            return None
 
 _KEY_CHARS = [c for c in (string.ascii_uppercase + string.digits)
               if c not in ('O', 'I', 'L', '0', '1')]
@@ -589,7 +606,7 @@ def _ensure_certs() -> bool:
     Returns True when a usable pair exists afterwards; False leaves the caller on
     plain HTTP, which still works — the QR code simply encodes http:// instead.
     """
-    certs = BASE_DIR / "config" / "certs"
+    certs = _config_dir() / "certs"
     key_p = certs / "jarvis.key"
     crt_p = certs / "jarvis.crt"
     if key_p.exists() and crt_p.exists():
@@ -779,14 +796,12 @@ class DashboardServer:
             automatically and you will have to accept it once per device.
         """
         try:
-            import json as _json
-            with open(BASE_DIR / "config" / "api_keys.json", "r",
-                      encoding="utf-8") as f:
-                if not _json.load(f).get("dashboard_https"):
-                    return False
+            from memory.config_manager import load_api_keys
+            if not (load_api_keys() or {}).get("dashboard_https"):
+                return False
         except Exception:
             return False
-        certs = BASE_DIR / "config" / "certs"
+        certs = _config_dir() / "certs"
         return (certs / "jarvis.key").exists() and (certs / "jarvis.crt").exists()
 
     def get_url(self) -> str:
@@ -1238,17 +1253,15 @@ class DashboardServer:
         # Only make a certificate if HTTPS was actually asked for. Generating
         # one nobody uses just leaves a private key on disk.
         try:
-            import json as _json
-            with open(BASE_DIR / "config" / "api_keys.json", "r",
-                      encoding="utf-8") as f:
-                if _json.load(f).get("dashboard_https"):
-                    _ensure_certs()
+            from memory.config_manager import load_api_keys
+            if (load_api_keys() or {}).get("dashboard_https"):
+                _ensure_certs()
         except Exception:
             pass
 
         use_ssl  = self._ssl_enabled()
-        ssl_key  = BASE_DIR / "config" / "certs" / "jarvis.key"
-        ssl_cert = BASE_DIR / "config" / "certs" / "jarvis.crt"
+        ssl_key  = _config_dir() / "certs" / "jarvis.key"
+        ssl_cert = _config_dir() / "certs" / "jarvis.crt"
 
         # TLS IS WANTED, BUT NOT AT THE COST OF NOT STARTING.
         #

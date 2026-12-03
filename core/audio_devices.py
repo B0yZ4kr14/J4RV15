@@ -25,6 +25,8 @@ WHY THIS IS CACHED
 
 from __future__ import annotations
 
+import json
+import re
 import threading
 import time
 from typing import Optional
@@ -41,6 +43,98 @@ _cache_lock = threading.Lock()
 # Which host API each direction settled on, so resolve() opens the same endpoint
 # the picker listed. Filled in by _query().
 _chosen_api: dict = {"input": None, "output": None}
+
+# The devices that were PROVEN to open, with the rate each one opens at:
+# [(index, name, rate)]. Filled in by _query(), used by _best_available().
+_usable_index: dict = {"input": [], "output": []}
+
+# A microphone that hears a person at arm's length delivers samples well above
+# this. Below it, what arrived is silence. The number is the same one the
+# settings panel uses to tell "nothing arrived" from "something arrived".
+_HEARD_FLOOR = 150
+
+
+# ── Keeping PortAudio's own complaints out of the log ─────────────────────────
+#
+# WHY
+#     PortAudio reports a refusal in C, on stderr, in its own words:
+#
+#         Expression 'ret' failed in 'src/hostapi/alsa/pa_linux_alsa.c', line: 1742
+#         Expression 'AlsaOpen( hostApi, parameters, streamDir, &pcm )' failed ...
+#
+#     and the refusal is very often the NORMAL answer. A device whose hardware
+#     runs at 44.1 kHz, asked for 24 kHz, says no — and "no" is a fact to use,
+#     not a fault to print. Reading the log, a person sees a fault list that
+#     means nothing, and stops trusting the log.
+#
+#     It is also, in this project's own terms, a lie: the code that caused it
+#     handles the refusal perfectly well (it falls back to the system default
+#     and says so in plain words). What printed was the C library repeating
+#     what Python had already raised as an exception.
+#
+# WHAT sounddevice DOES AND DOES NOT DO
+#     sounddevice silences the same stream while it initialises PortAudio:
+#     _initialize() redirects fd 2 to /dev/null around Pa_Initialize() and puts
+#     it back afterwards. From that moment on, every refusal reaches the
+#     terminal — which is why the noise appeared with every startup and never
+#     with the import.
+#
+# WHAT THIS DOES
+#     The same trick, applied to the calls that can be refused: the microphone
+#     open, the speaker open, the greeting. What the block RAISES is still
+#     raised, and the caller still reports it in words that mean something.
+#
+# THE LIMIT, STATED PLAINLY
+#     The redirection is on the file descriptor, so it covers the C library as
+#     well as Python — and it is process-wide: a message written by another
+#     thread inside the block is lost with it. The blocks here last
+#     milliseconds, and the alternative is a startup log that reads like a
+#     fault list. Where a whole conversation may be printed, the block must
+#     not be used; that is why this is a context manager and not a flag.
+#
+# WHY NOT A CHILD PROCESS
+#     For the probes, a child process is the answer: some drivers CRASH instead
+#     of failing, and a crash in the parent takes the assistant with it. But a
+#     child cannot hold the stream open — the microphone has to be opened HERE,
+#     in this process, to be the microphone. So the crash-safety of the probes
+#     and the quietness of the opens are two different problems, and they are
+#     solved in two different places: the probes run in a child, and the opens
+#     that must happen here are wrapped in quiet().
+import contextlib
+import os
+
+
+@contextlib.contextmanager
+def quiet():
+    """Hold PortAudio's stderr for the length of the block.
+
+    Nothing inside is silenced but the chatter: an exception raised inside
+    still leaves the block, and the caller still prints it in words that say
+    what happened. See the note above for the limits of this.
+    """
+    saved = None
+    devnull = None
+    try:
+        saved = os.dup(2)
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, 2)
+    except OSError:
+        # A platform that will not let the descriptor be moved is a platform
+        # where the noise stays. Not a reason to fail the audio.
+        saved = None
+    try:
+        yield
+    finally:
+        if saved is not None:
+            try:
+                os.dup2(saved, 2)
+            finally:
+                os.close(saved)
+        if devnull is not None:
+            try:
+                os.close(devnull)
+            except OSError:
+                pass
 
 
 # ── Why the raw list is unusable, and what is filtered out ───────────────────
@@ -117,34 +211,170 @@ _PROBE_SECONDS = {"output": 0.6, "input": 0.35}
 _probe_results: dict = {}
 
 
+# The rate question, as a child program.
+#
+# WHY NOT ASK IT HERE
+#     "Will this driver take 24 kHz?" is answered by sounddevice's
+#     check_input_settings() / check_output_settings(), and answering it
+#     OPENS the device. Two things follow from that, and both were measured
+#     here:
+#
+#     1. IT PRINTS. PortAudio reports a refusal on stderr, in C, in its own
+#        words — "Expression 'AlsaOpen( hostApi, parameters, streamDir, &pcm
+#        )' failed". A refusal is the NORMAL answer for a device whose
+#        hardware runs at 44.1 kHz when 24 kHz was asked for, so every
+#        startup printed four pairs of lines that looked like faults and
+#        were nothing of the kind. The log said "Expression 'ret' failed"
+#        and a person reading it had every reason to think the sound was
+#        broken.
+#
+#     2. IT IS UNSAFE. This module exists because some drivers crash
+#        instead of failing, and the whole reason the probe below is a
+#        child process is that opening such a device must not be able to
+#        take the assistant with it. Asking the rate question in the
+#        parent put the OPEN back into the parent — the one place where a
+#        crashing driver is fatal.
+#
+#     So the question is asked in a child, where the answer arrives as JSON
+#     and PortAudio's complaints go into a pipe nobody reads.
+_RATE_CHECK_SOURCE = '''
+import json, sys
+import sounddevice as sd
+
+idx, kind, rate = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+try:
+    if kind == "input":
+        st = sd.InputStream(samplerate=rate, channels=1, dtype="int16",
+                            blocksize=1024, device=idx)
+    else:
+        st = sd.RawOutputStream(samplerate=rate, channels=1, dtype="int16",
+                                blocksize=1024, device=idx)
+    st.close()
+    print(json.dumps({"ok": True}))
+except Exception as e:
+    print(json.dumps({"ok": False, "error": "%s: %s" % (type(e).__name__, e)}))
+'''
+
+# The probe, as a child program.
+#
+# WHY A CHILD PROCESS
+#     Some drivers do not fail — they crash. On a machine with a phantom USB
+#     microphone, merely OPENING that device took PortAudio's heap with it:
+#     "malloc(): invalid size (unsorted)", the process gone, and no Python
+#     traceback to say which device did it. The assistant died at startup,
+#     and the log said nothing a person could act on.
+#
+#     A question that can kill the asker has to be asked somewhere the
+#     answer cannot take the assistant down. So the device is opened in a
+#     child process: if the child dies, the device is unusable and the
+#     assistant lives.
+#
+# The child is asked the question the way main.py really uses the device —
+# a callback stream for the microphone, a blocking write for the speakers —
+# and reports what it measured.
+_PROBE_SOURCE = '''
+import json, sys, time
+import numpy as np
+import sounddevice as sd
+
+idx, kind, rate = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+secs = float(sys.argv[4])
+frames = [0]
+peak = [0]
+
+
+def _cb(indata, n, *_a):
+    frames[0] += n
+    block = np.abs(np.frombuffer(indata, dtype=np.int16)).max() if len(indata) else 0
+    if block > peak[0]:
+        peak[0] = int(block)
+
+
+try:
+    if kind == "input":
+        st = sd.InputStream(samplerate=rate, channels=1, dtype="int16",
+                            blocksize=1024, device=idx, callback=_cb)
+        st.start()
+        time.sleep(secs)
+        st.stop(); st.close()
+        print(json.dumps({"ok": True, "frames": frames[0], "peak": peak[0],
+                          "elapsed": secs}))
+    else:
+        st = sd.RawOutputStream(samplerate=rate, channels=1, dtype="int16",
+                                blocksize=1024, device=idx)
+        st.start()
+        t0 = time.monotonic()
+        st.write(bytes(int(rate * secs) * 2))      # silence — inaudible
+        elapsed = time.monotonic() - t0
+        st.stop(); st.close()
+        print(json.dumps({"ok": True, "frames": 0, "peak": 0, "elapsed": elapsed}))
+except Exception as e:
+    print(json.dumps({"ok": False, "error": "%s: %s" % (type(e).__name__, e)}))
+'''
+
+
+def _probe_child(idx: int, kind: str, rate: int, secs: float) -> dict:
+    """Ask one device a question, in a child process.
+
+    Returns {"ok", "frames", "elapsed", "error", "crashed"}. A child that
+    dies of its own accord — a signal, not an exit code — is a crash, and
+    that is the answer: the device takes the driver down with it.
+    """
+    import json as _json
+    import subprocess as _subprocess
+    import sys as _sys
+    try:
+        result = _subprocess.run(
+            [_sys.executable, "-c", _PROBE_SOURCE, str(int(idx)), str(kind),
+             str(int(rate)), str(float(secs))],
+            capture_output=True, text=True, timeout=30)
+    except Exception as e:
+        return {"ok": False, "frames": 0, "elapsed": 0.0,
+                "error": f"the probe could not be run: {e}", "crashed": False}
+    if result.returncode < 0:
+        return {"ok": False, "frames": 0, "elapsed": 0.0,
+                "error": f"the driver crashed (signal {-result.returncode})",
+                "crashed": True}
+    out = (result.stdout or "").strip().splitlines()
+    for line in reversed(out):
+        if line.startswith("{"):
+            try:
+                data = _json.loads(line)
+            except ValueError:
+                continue
+            data.setdefault("crashed", False)
+            data.setdefault("frames", 0)
+            data.setdefault("elapsed", 0.0)
+            data.setdefault("peak", 0)
+            return data
+    return {"ok": False, "frames": 0, "elapsed": 0.0, "peak": 0,
+            "error": "the probe said nothing", "crashed": False}
+
+
 def _transport_works(idx: int, kind: str, api_key) -> bool:
     """Does this host API actually move audio, or only pretend to?
 
     Probed once per API per direction and cached. Output writes silence, so the
-    probe is inaudible; input reads and discards."""
+    probe is inaudible; input reads and discards.
+
+    The probe runs in a child process: see _PROBE_SOURCE for why a device that
+    takes the driver down must not be able to take the assistant with it."""
     if api_key in _probe_results:
         return _probe_results[api_key]
 
     ok = False
     try:
-        import sounddevice as sd
-        rate = _RATES.get(kind, 16000)
+        rate = negotiate_rate(idx, kind, _RATES.get(kind, 16000))
         secs = _PROBE_SECONDS.get(kind, 0.5)
-
-        # Each direction is probed the way main.py actually uses it. That is not
-        # a detail: DirectSound input passes a callback stream and fails a
-        # blocking read, so probing the wrong mode rejected a microphone that
-        # works perfectly in the app.
-        if kind == "output":
+        report = _probe_child(idx, kind, rate, secs)
+        if not report.get("ok"):
+            print(f"[Audio] {kind} probe of device {idx} failed: "
+                  f"{report.get('error')}")
+            ok = False
+        elif kind == "output":
             # main.py writes with stream.write() — a real sink is rate-limited
             # by the hardware clock, a fake one swallows the buffer instantly.
-            st = sd.RawOutputStream(samplerate=rate, channels=1, dtype="int16",
-                                    blocksize=1024, device=idx)
-            st.start()
-            t0 = time.monotonic()
-            st.write(bytes(int(rate * secs) * 2))   # silence — inaudible
-            elapsed = time.monotonic() - t0
-            st.stop(); st.close()
+            elapsed = float(report.get("elapsed") or 0.0)
             ok = elapsed > secs * 0.5
             if not ok:
                 print(f"[Audio] output: host API reports success but moves no "
@@ -152,19 +382,10 @@ def _transport_works(idx: int, kind: str, api_key) -> bool:
                       f"— skipping it")
         else:
             # main.py reads through a callback — count what arrives.
-            frames = [0]
-
-            def _cb(indata, n, *_a):
-                frames[0] += n
-
-            st = sd.InputStream(samplerate=rate, channels=1, dtype="int16",
-                                blocksize=1024, device=idx, callback=_cb)
-            st.start()
-            time.sleep(secs)
-            st.stop(); st.close()
-            ok = frames[0] > rate * secs * 0.3
+            got = int(report.get("frames") or 0)
+            ok = got > rate * secs * 0.3
             if not ok:
-                print(f"[Audio] input: host API delivered {frames[0]} frames in "
+                print(f"[Audio] input: host API delivered {got} frames in "
                       f"{secs*1000:.0f} ms — skipping it")
     except Exception as e:
         print(f"[Audio] {kind} transport probe failed: {e}")
@@ -202,41 +423,170 @@ def configure(input_rate: int, output_rate: int) -> None:
     Drops any cached list: which devices are usable depends on the rate, so a
     list built under the old rates would be stale."""
     global _cache
+    if _RATES.get("input") == int(input_rate) and _RATES.get("output") == int(output_rate):
+        # Same rates: the list is still right. Dropping it anyway threw away
+        # the clap launcher's standby work and made the session probe every
+        # host API again (~3 s) before it could open the speakers.
+        return
     _RATES["input"]  = int(input_rate)
     _RATES["output"] = int(output_rate)
     with _cache_lock:
         _cache = None
 
 
-def _usable(idx: int, kind: str) -> bool:
-    """Can this device actually be opened at the rate we need?
+def _rate_check_child(idx: int, kind: str, rate: int) -> bool:
+    """Will this driver open the device at this rate? -> yes or no.
+
+    Asked in a CHILD PROCESS, and the answer is a boolean, because the
+    refusal is the interesting part: a device whose hardware runs at 44.1
+    kHz will not take 24 kHz, and that is a fact to be used, not an error
+    to be printed. In the parent, PortAudio printed that refusal as a
+    failure of its own ("Expression 'AlsaOpen ... failed") and every
+    startup carried four pairs of lines that looked like faults.
+
+    The child is also where the open has to be: some drivers crash instead
+    of failing, and the whole reason this module probes in a child is that
+    such a device must not be able to take the assistant down.
+    """
+    import json as _json
+    import subprocess as _subprocess
+    import sys as _sys
+    try:
+        result = _subprocess.run(
+            [_sys.executable, "-c", _RATE_CHECK_SOURCE, str(int(idx)),
+             str(kind), str(int(rate))],
+            capture_output=True, text=True, timeout=20)
+    except Exception:
+        return False
+    for line in reversed((result.stdout or "").strip().splitlines()):
+        if line.startswith("{"):
+            try:
+                return bool(_json.loads(line).get("ok"))
+            except ValueError:
+                continue
+    return False
+
+
+# The answer to "will it take this rate?" for one device. The question is
+# asked once per device and rate: it costs a child process, and the
+# devices do not change their minds during a session.
+_rate_checks: dict[tuple[int, str, int], bool] = {}
+
+
+def _rate_check(idx: int, kind: str, rate: int) -> bool:
+    key = (int(idx), str(kind), int(rate))
+    if key not in _rate_checks:
+        _rate_checks[key] = _rate_check_child(idx, kind, rate)
+    return _rate_checks[key]
+
+
+def negotiate_rate(idx: int, kind: str, wanted: int) -> int:
+    """The rate this device will really open at.
+
+    WHY THIS IS ASKED OF THE DEVICE
+        The app speaks 16 kHz to the model, and it used to open the
+        microphone at 16 kHz whatever the hardware said. On a machine whose
+        microphone only runs at 44.1 kHz that is not a conversion, it is a
+        refusal: PortAudio answers "Invalid sample rate" and the microphone
+        is never opened.
+
+        And the refusal is quiet, which is the worst kind. The fallback is
+        the system default, which on that machine DOES open at 16 kHz — and
+        records pure silence, because the sound server owns the real device
+        and the ALSA bridge sees nothing. The assistant then listens, hears
+        nothing and says nothing, with no error anywhere: an assistant that
+        is deaf.
+
+        So the rate is negotiated: the wanted one if the driver will take
+        it, and the device's own rate if it will not. The audio is then
+        converted on the way to the model (core/resample.py).
+
+    The device's own rate is the answer rather than a list of guesses
+    because it is the rate the driver says the device runs at — and a
+    device that runs at 48 kHz will usually open at 48 kHz and at nothing
+    else.
+
+    THE QUESTION IS ASKED IN A CHILD PROCESS
+        Asking it here means opening the device here, and two things come
+        of that: PortAudio prints the refusal on stderr in C ("Expression
+        'AlsaOpen ... failed"), which put four pairs of what looked like
+        faults in every startup log; and an open in the parent is exactly
+        the thing this module keeps out of the parent, because some drivers
+        crash instead of failing. See _rate_check_child().
+    """
+    wanted = int(wanted)
+    try:
+        import sounddevice as sd
+        info = sd.query_devices(idx)
+        own = int(float(info.get("default_samplerate") or 0) or 0)
+    except Exception:
+        return wanted
+    if own <= 0:
+        return wanted
+    if abs(own - wanted) < 1:
+        return wanted
+    # Ask the driver whether it will take the wanted rate after all — a
+    # device can support more than the rate it defaults to.
+    if _rate_check(idx, kind, wanted):
+        return wanted
+    return own
+
+
+def capture_rate(device: Optional[int] = None) -> int:
+    """The rate the microphone must really be opened at.
+
+    The rate the model speaks (16 kHz) when the device will take it, and the
+    device's own rate when it will not — in which case the audio is converted
+    on the way in (core/resample.py). `device` None means "the system
+    default", which is asked about as such.
+    """
+    wanted = _RATES.get("input", 16000)
+    try:
+        import sounddevice as sd
+        if device is None:
+            info = sd.query_devices(kind="input")
+            idx = int(info.get("index") or 0)
+        else:
+            idx = int(device)
+    except Exception:
+        return wanted
+    return negotiate_rate(idx, "input", wanted)
+
+
+def _usable(idx: int, kind: str) -> tuple[bool, int]:
+    """Can this device actually be opened at the rate we need? -> (yes, rate).
+
+    The rate comes back with the answer because it was negotiated on the way
+    to it, and a caller that has just PROVED a device works at a rate is
+    the only caller that should then use that rate.
 
     Deliberately opens a real stream rather than asking
     `check_output_settings`, because that function lies: it passed for an MME
     endpoint that then failed to open with "The specified format is not
     supported or cannot be translated" [MME error 32]. Opening and immediately
-    closing costs milliseconds and is the only answer that holds."""
-    st = None
+    closing costs milliseconds and is the only answer that holds.
+
+    The rate is negotiated first (negotiate_rate), because a device that
+    only runs at 44.1 kHz is perfectly usable — the audio is converted on
+    the way to the model — and refusing it here is what left the assistant
+    deaf on that machine.
+
+    The opening happens in a CHILD PROCESS: some drivers crash instead of
+    failing, and a crash here would take the whole assistant with it.
+
+    The probe LISTENS for as long as the real probe does, and that matters:
+    a driver that corrupts its heap while the stream runs shows nothing at
+    the open and dies a second later, so a probe that only opened the device
+    would pass a microphone that is about to take the assistant down."""
     try:
-        import sounddevice as sd
-        rate = _RATES.get(kind, 16000)
-        if kind == "input":
-            st = sd.InputStream(samplerate=rate, channels=1, dtype="int16",
-                                blocksize=1024, device=idx,
-                                callback=lambda *_a: None)
-        else:
-            st = sd.RawOutputStream(samplerate=rate, channels=1, dtype="int16",
-                                    blocksize=1024, device=idx)
-        st.start()
-        return True
+        rate = negotiate_rate(idx, kind, _RATES.get(kind, 16000))
     except Exception:
-        return False
-    finally:
-        if st is not None:
-            try:
-                st.stop(); st.close()
-            except Exception:
-                pass
+        return False, _RATES.get(kind, 16000)
+    report = _probe_child(idx, kind, rate, _PROBE_SECONDS.get(kind, 0.35))
+    if report.get("crashed"):
+        print(f"[Audio] device {idx} takes the driver down with it — skipped")
+    return bool(report.get("ok")), rate
+
 
 # Aliases for "the default device" and internal routing endpoints. Matched
 # case-insensitively as substrings against the device name.
@@ -273,9 +623,9 @@ def _query() -> dict[str, list[str]]:
 
         preferred = _PREFERRED_APIS.get(platform.system(), ())
 
-        def _collect(api_filter, kind) -> list[tuple[int, str]]:
-            """(index, name) for named, non-pseudo devices on one side that can
-            be opened at the rate that side runs at."""
+        def _collect(api_filter, kind) -> list[tuple[int, str, int]]:
+            """(index, name, rate) for named, non-pseudo devices on one side
+            that can be opened at the rate that side runs at."""
             chan = "max_input_channels" if kind == "input" else "max_output_channels"
             found, seen = [], set()
             for idx, dev in enumerate(devices):
@@ -288,11 +638,36 @@ def _query() -> dict[str, list[str]]:
                     api = apis[dev["hostapi"]].lower() if dev.get("hostapi", -1) < len(apis) else ""
                     if api_filter not in api:
                         continue
-                if not _usable(idx, kind):
-                    continue
                 seen.add(name)
                 found.append((idx, name))
-            return found
+            # The devices are probed in PARALLEL, and each probe is a child
+            # process. One after another they would take seconds — and the
+            # settings drawer asks for this list on the Qt thread, so a
+            # frozen window would be the price of a slow answer.
+            #
+            # THE RATE IS NEGOTIATED IN HERE TOO, AND THAT IS THE POINT
+            #     Negotiating means asking the driver whether it will take
+            #     the wanted rate, and that question is asked in a child
+            #     process of its own (see _rate_check_child). Asked here,
+            #     in the collection loop, those children came one after
+            #     another: sixteen devices, sixteen process spawns, about
+            #     two seconds of startup spent waiting for answers about
+            #     rates that the probe immediately after would have
+            #     answered anyway.
+            #
+            #     So the negotiation happens inside the worker, in parallel
+            #     with the other devices' probes, and the rate comes back
+            #     with the answer — proved, not guessed.
+            if not found:
+                return []
+            try:
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=6) as pool:
+                    usable = list(pool.map(lambda item: _usable(item[0], kind), found))
+            except Exception:
+                usable = [_usable(idx, kind) for idx, _n in found]
+            return [(idx, name, rate) for (idx, name), (good, rate)
+                    in zip(found, usable) if good]
 
         # Each direction picks its own host API. They are genuinely different
         # problems — on Windows the microphone works on DirectSound while the
@@ -307,7 +682,8 @@ def _query() -> dict[str, list[str]]:
                 if not _transport_works(found[0][0], kind, (api_filter, kind)):
                     continue
                 _chosen_api[kind] = api_filter
-                out[kind] = [_display_name(n, devices) for _i, n in found]
+                out[kind] = [_display_name(n, devices) for _i, n, _r in found]
+                _usable_index[kind] = [(i, n, r) for i, n, r in found]
                 break
             if out[kind]:
                 print(f"[Audio] {kind}: using "
@@ -346,6 +722,230 @@ def list_devices(kind: str, refresh: bool = False) -> list[str]:
     return list(cached.get(kind, []))
 
 
+def device_name(idx: int, kind: str = "input") -> str:
+    """The name of a device, for the messages the user and the log read."""
+    return _name_of(idx, kind)
+
+
+def _name_of(idx: int, kind: str) -> str:
+    """The name of a device, for the messages the user reads."""
+    for _i, name in _candidate_devices(kind):
+        if _i == idx:
+            return name
+    return f"device {idx}"
+
+
+def _candidate_devices(kind: str) -> list[tuple[int, str]]:
+    """Every real device of this side, as the host itself lists them."""
+    try:
+        import sounddevice as sd
+        devices = list(sd.query_devices())
+    except Exception:
+        return []
+    chan = "max_input_channels" if kind == "input" else "max_output_channels"
+    out: list[tuple[int, str]] = []
+    seen: set[str] = set()
+    for idx, dev in enumerate(devices):
+        name = (dev.get("name") or "").strip()
+        if not name or _is_pseudo(name) or name in seen:
+            continue
+        if dev.get(chan, 0) <= 0:
+            continue
+        seen.add(name)
+        out.append((idx, name))
+    return out
+
+
+def _server_cards() -> set[str]:
+    """The ALSA cards the sound server has taken, on Linux.
+
+    The server publishes its sources with the ALSA card behind them
+    ("alsa.card"), so the cards it owns can be read rather than guessed.
+
+    WHY THIS IS NEEDED
+        A PortAudio device named "hw:0,0" is card 0 — and when the server
+        owns card 0, that device is the SAME microphone the default already
+        is, reached the wrong way: without the server's mixer, without its
+        processing, and in competition with it for the hardware.
+
+        So it is not "another microphone that hears better". It is the same
+        microphone, louder on the meter because the user's own volume setting
+        is not in the path, and — the part that bites — refusing to open
+        while the server holds it ("Device unavailable"), which is how the
+        assistant ended up choosing a device it could not use.
+
+    Nothing is excluded on a machine without a sound server: there the
+    default IS the card, and the two are the same route, so comparing them
+    is fair.
+    """
+    if _platform_is() != "Linux":
+        return set()
+    import shutil
+    import subprocess
+    if not shutil.which("pactl"):
+        return set()
+    try:
+        r = subprocess.run(["pactl", "-f", "json", "list", "sources"],
+                           capture_output=True, text=True, timeout=10)
+        if r.returncode != 0:
+            return set()
+        sources = json.loads(r.stdout or "[]")
+    except Exception:
+        return set()
+    cards: set[str] = set()
+    for src in sources or []:
+        props = src.get("properties") or {}
+        card = props.get("alsa.card") or props.get("api.alsa.pcm.card")
+        if card is not None:
+            cards.add(str(card))
+    return cards
+
+
+# ALSA's own plugin names. They open a card's mixer directly — without the
+# sound server in the path — so their level is not comparable with the
+# default's either.
+_ALSA_DIRECT_NAMES = ("front", "rear", "center", "centre", "side", "surround",
+                      "hdmi", "iec958", "spdif")
+
+
+def _is_another_microphone(name: str, server_cards: set[str]) -> bool:
+    """Is this device reached THROUGH the sound server?
+
+    The raw ALSA names ("hw:0,0", "plughw:0,0", "front") name the card
+    itself. When a server owns the hardware, those are the same microphone
+    as the default, reached around the server: no mixer, no processing, and
+    in competition with the server for the device. Their level says nothing
+    about the default's, so they are not candidates for "another microphone
+    that hears".
+
+    With no server there is nothing to reach around, and the default IS the
+    card — so the comparison is fair and nothing is excluded.
+    """
+    if not server_cards:
+        return True
+    low = (name or "").strip().lower()
+    if re.search(r"(?:plu)?hw:\d+", low):
+        return False
+    if low.startswith(_ALSA_DIRECT_NAMES):
+        return False
+    return True
+
+
+# A signal that reaches the top of the range is a signal that is being
+# clipped, and a clipped voice is a broken voice — not a better one.
+_CLIPPED_PEAK = 32700
+
+
+def _best_available(kind: str) -> Optional[int]:
+    """A microphone that not only OPENS but actually HEARS.
+
+    WHY THIS IS NEEDED
+        On a machine where a sound server owns the hardware, the SYSTEM
+        DEFAULT can open and record pure silence: the assistant listens,
+        hears nothing, says nothing, and no error appears anywhere. That is
+        the worst kind of failure, because from the outside it looks like a
+        person who is not talking.
+
+        So when the default is deaf and another microphone is there with a
+        signal, the one that hears is the better answer — and the user is
+        told, because a silent choice made FOR someone is worse than no
+        choice at all.
+
+    THE MEASURING IS DONE IN CHILD PROCESSES
+        Like every other question asked of a device: a driver that crashes
+        while it listens must not take the assistant down while it is being
+        polite. The devices are measured in parallel, because this runs on
+        the way to opening the microphone and a person waiting for the
+        assistant to listen does not want to wait.
+
+    THE CHOICE IS COMPARATIVE, NOT ABSOLUTE
+        A microphone is judged against the one the system would have used,
+        and only a clear margin wins. An absolute threshold would be wrong
+        in a quiet room — where EVERY microphone is quiet, and a threshold
+        would pick a worse one for the crime of being quieter than some
+        number that a quiet room never reaches. Three times the default's
+        own level is a margin that means something: the other microphone is
+        not slightly better, it is another microphone.
+
+    AND THE COMPARISON HAS TO BE FAIR
+        The first version of this compared the default (measured THROUGH the
+        sound server, with the user's own volume in the path) against a raw
+        hardware device (measured around the server, without it). Those are
+        two different signals, and the raw one always looks louder — it was
+        measuring the same microphone at the card's own gain. The choice then
+        swung with the noise in the room, and the assistant alternated between
+        the two devices from one start to the next.
+
+        So the cards the server owns are not candidates: they are the same
+        microphone as the default, reached the wrong way. What is left is
+        compared with the default like with like, and a candidate that
+        saturates the range is not a better microphone but a broken one.
+    """
+    if kind != "input":
+        return None
+    server_cards = _server_cards()
+    candidates = [c for c in _candidate_devices(kind)
+                   if _is_another_microphone(c[1], server_cards)]
+    if not candidates:
+        return None
+
+    def _measure(item: tuple[int, str]) -> tuple[int, int]:
+        idx = item[0]
+        try:
+            rate = negotiate_rate(idx, "input", _RATES.get("input", 16000))
+            report = _probe_child(idx, "input", rate,
+                                  _PROBE_SECONDS.get("input", 0.35))
+        except Exception:
+            return idx, 0
+        return idx, (int(report.get("peak") or 0) if report.get("ok") else 0)
+
+    # The system default, measured the same way, is the yardstick.
+    try:
+        import sounddevice as sd
+        default_idx = int(sd.query_devices(kind="input").get("index") or 0)
+    except Exception:
+        default_idx = None
+
+    try:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            measured = list(pool.map(_measure, candidates))
+            if default_idx is not None:
+                default_peak = pool.submit(_measure, (default_idx, "")).result()[1]
+            else:
+                default_peak = 0
+    except Exception:
+        measured = [_measure(c) for c in candidates]
+        default_peak = 0
+
+    best: Optional[int] = None
+    best_peak = 0
+    for idx, peak in measured:
+        if idx == default_idx:
+            continue
+        if peak >= _CLIPPED_PEAK:
+            # A signal at the top of the range is a clipped one. The model
+            # would hear a distorted voice, so this is not a better
+            # microphone — it is a broken one.
+            continue
+        if peak > best_peak:
+            best, best_peak = idx, peak
+    if best is None:
+        return None
+    if default_peak >= _HEARD_FLOOR:
+        # The default hears. Another microphone has to be clearly better, not
+        # just louder on the meter.
+        margin = max(_HEARD_FLOOR, default_peak * 3)
+        if best_peak >= margin:
+            return best
+        return None
+    # The default is deaf — the failure this whole function exists for. Any
+    # microphone that hears is the better answer.
+    if best_peak >= _HEARD_FLOOR:
+        return best
+    return None
+
+
 def resolve(name: str, kind: str):
     """Turn a saved device name into something sounddevice accepts.
 
@@ -360,6 +960,16 @@ def resolve(name: str, kind: str):
     a different endpoint than the one on screen."""
     wanted = (name or "").strip()
     if not wanted or wanted == DEFAULT_LABEL:
+        # "System default" is what the OS routes to — but on a machine where
+        # a sound server owns the hardware, that default can open and record
+        # pure silence. When there is a microphone that demonstrably hears,
+        # it is the better answer, and the user is told about it.
+        best = _best_available(kind)
+        if best is not None:
+            name = _name_of(best, kind)
+            print(f"[Audio] The system default {kind} hears nothing while "
+                  f"'{name}' does — using it instead")
+            return best
         return None
 
     try:
@@ -387,9 +997,11 @@ def resolve(name: str, kind: str):
 
         # The API the picker settled on for this direction comes first — the
         # endpoint that was listed must be the endpoint that gets opened, or the
-        # setting means something different from what it says. list_devices()
-        # populates it; calling it here is a no-op once the cache is warm.
-        list_devices(kind)
+        # setting means something different from what it says. The picker's own
+        # enumeration is NOT triggered from here: it probes every device on
+        # every API and takes seconds, and this runs on the way to opening the
+        # microphone. What is needed is one device, and that one is probed
+        # here.
         chosen = _chosen_api.get(kind)
         orders = ([chosen] if chosen is not None else []) \
             + [a for a in _PREFERRED_APIS.get(platform.system(), ()) if a != chosen] \
@@ -404,18 +1016,32 @@ def resolve(name: str, kind: str):
             partial = None
             for idx, dev_name in _candidates(api_filter):
                 if dev_name == wanted:
-                    if _usable(idx, kind):
+                    if _usable(idx, kind)[0]:
                         return idx
                     continue
                 if partial is None and (dev_name.startswith(wanted[:24])
                                         or wanted.startswith(dev_name[:24])):
-                    if _usable(idx, kind):
+                    if _usable(idx, kind)[0]:
                         partial = idx
             if partial is not None:
                 return partial
 
-        print(f"[Audio] Saved {kind} device '{wanted}' cannot be opened at "
-              f"{_RATES.get(kind)} Hz on any host API — using system default")
+        # The saved device is gone — unplugged, renamed, or a driver that
+        # crashes when it is opened.
+        #
+        # Falling back to the system default sounds safe and is not: on a
+        # machine where a sound server owns the hardware, the default can
+        # OPEN and record pure silence — an assistant that is deaf with
+        # nothing wrong on the screen. So a device that was PROVEN to hear
+        # is preferred over a default that was never tested.
+        best = _best_available(kind)
+        if best is not None:
+            print(f"[Audio] Saved {kind} device '{wanted}' is not available — "
+                  f"using '{_name_of(best, kind)}' instead")
+            return best
+
+        print(f"[Audio] Saved {kind} device '{wanted}' is not available and no "
+              f"other device could be opened — using the system default")
         return None
     except Exception as e:
         print(f"[Audio] resolve({kind}) failed: {e} — using system default")
@@ -474,7 +1100,7 @@ def measure_input(name: str, seconds: float = 3.0, on_level=None) -> dict:
         import numpy as np
         import sounddevice as sd
 
-        rate = _RATES.get("input", 16000)
+        rate = negotiate_rate(idx, "input", _RATES.get("input", 16000))
 
         def _cb(indata, _frames, _t, _status):
             block = int(np.abs(np.frombuffer(indata, dtype="int16")).max())                 if len(indata) else 0
@@ -486,9 +1112,12 @@ def measure_input(name: str, seconds: float = 3.0, on_level=None) -> dict:
                 except Exception:
                     pass
 
-        stream = sd.RawInputStream(samplerate=rate, channels=1, dtype="int16",
-                                   blocksize=int(rate / 20), device=idx,
-                                   callback=_cb)
+        # The open can be refused, and PortAudio prints the refusal in C.
+        # The exception is what this function reports; the noise is not.
+        with quiet():
+            stream = sd.RawInputStream(samplerate=rate, channels=1, dtype="int16",
+                                       blocksize=int(rate / 20), device=idx,
+                                       callback=_cb)
         with stream:
             time.sleep(max(0.5, float(seconds)))
         peak = peak_seen[0]
@@ -527,7 +1156,8 @@ def play_tone(name: str, seconds: float = 0.6) -> dict:
         # 660 Hz, well inside every speaker's range and unmistakable against
         # room noise. Quiet enough not to startle somebody wearing headphones.
         tone = (np.sin(2 * np.pi * 660 * t) * 6000).astype(np.int16)
-        sd.play(tone, samplerate=rate, device=idx)
+        with quiet():
+            sd.play(tone, samplerate=rate, device=idx)
         sd.wait()
     except Exception as e:
         return {"ok": False, "verdict": f"This output could not be played: {e}"}
@@ -638,6 +1268,45 @@ def _fold(text: str) -> str:
         return fold(text)
     except Exception:
         return "".join(c for c in str(text or "").lower() if c.isalnum())
+
+
+def get_input_volume() -> Optional[int]:
+    """The microphone's volume, 0-100, or None where it cannot be read.
+
+    THE INPUT HAS A VOLUME OF ITS OWN, AND IT IS A SEPARATE THING
+        The output volume says nothing about the input. A machine can have
+        the speakers at 100% and the microphone at 2%, and the assistant
+        then records pure silence while every frame arrives on time and
+        nothing on the screen says why. That is the "deaf assistant" this
+        module's own comments keep warning about, and the one number that
+        explains it was not readable from here at all.
+    """
+    try:
+        from actions.computer_settings import mic_volume_get
+        return mic_volume_get()
+    except Exception as e:
+        print(f"[Audio] could not read the microphone volume: {e}")
+        return None
+
+
+def input_muted() -> Optional[bool]:
+    """Is the microphone muted? None where the platform will not say."""
+    try:
+        from actions.computer_settings import mic_mute_get
+        return mic_mute_get()
+    except Exception:
+        return None
+
+
+def set_input_volume(percent: int) -> bool:
+    """Set the microphone's volume, 0-100. -> did it take."""
+    percent = max(0, min(100, int(percent)))
+    try:
+        from actions.computer_settings import mic_volume_set
+        return bool(mic_volume_set(percent))
+    except Exception as e:
+        print(f"[Audio] could not set the microphone volume: {e}")
+        return False
 
 
 def get_output_volume(name: str = "") -> Optional[int]:

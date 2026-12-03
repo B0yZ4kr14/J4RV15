@@ -1,0 +1,23 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=JARVIS Mark LX
+Name[pt_BR]=JARVIS Mark LX
+Name[en_US]=JARVIS Mark LX
+GenericName=Voice assistant
+GenericName[pt_BR]=Assistente de voz
+GenericName[en_US]=Voice assistant
+Comment=Hears, sees, speaks and drives this computer
+Comment[pt_BR]=Ouve, vê, fala e conduz este computador
+Comment[en_US]=Hears, sees, speaks and drives this computer
+# The name the window carries in the compositor. It is the name of the
+# executable, so it has to stay in step with /usr/bin/jarvis-marklx.
+StartupWMClass=jarvis-marklx
+Exec=/usr/bin/jarvis-marklx
+TryExec=/usr/bin/jarvis-marklx
+Icon=jarvis-marklx
+Terminal=false
+Categories=Utility;AudioVideo;Network;
+Keywords=assistant;voice;jarvis;automation;
+StartupNotify=true
+X-AppVersion=1.5

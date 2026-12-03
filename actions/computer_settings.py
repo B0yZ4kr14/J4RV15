@@ -227,6 +227,111 @@ def volume_get() -> int | None:
         return None
 
 
+def mic_volume_get() -> int | None:
+    """The microphone's own volume, 0-100, or None where it cannot be read.
+
+    WHY THE INPUT HAS ITS OWN VOLUME AND IT MATTERS
+        The output volume is not the input volume, and a machine can have
+        one at 100% and the other at 2%. Measured here: the speakers were
+        loud and the microphone was at 2% — -106 dB, which is silence with
+        a number attached.
+
+        The assistant then opens the microphone, receives every frame the
+        driver promises, and records pure silence: it is not deaf because
+        the microphone is broken, it is deaf because the microphone is
+        turned down, and NOTHING ON THE SCREEN SAYS SO. The volume of the
+        input is the one fact that explains it, and it was not readable
+        from here at all.
+    """
+    try:
+        if _OS == "Linux" and shutil.which("pactl"):
+            r = subprocess.run(["pactl", "get-source-volume", "@DEFAULT_SOURCE@"],
+                               capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=5)
+            m = re.search(r"(\d+)%", r.stdout)
+            return max(0, min(100, int(m.group(1)))) if m else None
+        if _OS == "Darwin":
+            r = subprocess.run(
+                ["osascript", "-e",
+                 "input volume of (get volume settings)"],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=5)
+            m = re.search(r"(\d+)", r.stdout)
+            return max(0, min(100, int(m.group(1)))) if m else None
+    except Exception:
+        return None
+    return None
+
+
+def mic_mute_get() -> bool | None:
+    """Is the microphone muted? None where the platform will not say."""
+    try:
+        if _OS == "Linux" and shutil.which("pactl"):
+            r = subprocess.run(["pactl", "get-source-mute", "@DEFAULT_SOURCE@"],
+                               capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=5)
+            m = re.search(r"yes|no", r.stdout.lower())
+            if m:
+                return m.group(0) == "yes"
+        if _OS == "Darwin":
+            r = subprocess.run(
+                ["osascript", "-e",
+                 "input muted of (get volume settings)"],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=5)
+            if "true" in r.stdout.lower():
+                return True
+            if "false" in r.stdout.lower():
+                return False
+    except Exception:
+        return None
+    return None
+
+
+def mic_volume_set(value: int) -> bool:
+    """Set the microphone's volume, 0-100. -> did it take.
+
+    A level asked for is a level to be heard: the mute is lifted with it,
+    exactly as the output volume does.
+    """
+    value = max(0, min(100, int(value)))
+    try:
+        if _OS == "Linux" and shutil.which("pactl"):
+            subprocess.run(["pactl", "set-source-volume", "@DEFAULT_SOURCE@",
+                            f"{value}%"], capture_output=True, timeout=5)
+            if value > 0:
+                subprocess.run(["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "0"],
+                               capture_output=True, timeout=5)
+            return True
+        if _OS == "Darwin":
+            subprocess.run(["osascript", "-e", f"set volume input volume {value}"],
+                           capture_output=True, timeout=5)
+            if value > 0:
+                subprocess.run(["osascript", "-e", "set volume input muted false"],
+                               capture_output=True, timeout=5)
+            return True
+    except Exception as e:
+        print(f"[Settings] the microphone volume could not be set: {e}")
+    return False
+
+
+def mic_mute_set(muted: bool) -> bool:
+    """Mute or unmute the microphone. -> did it take."""
+    try:
+        if _OS == "Linux" and shutil.which("pactl"):
+            subprocess.run(["pactl", "set-source-mute", "@DEFAULT_SOURCE@",
+                            "1" if muted else "0"], capture_output=True, timeout=5)
+            return True
+        if _OS == "Darwin":
+            subprocess.run(["osascript", "-e",
+                            f"set volume input muted {'true' if muted else 'false'}"],
+                           capture_output=True, timeout=5)
+            return True
+    except Exception as e:
+        print(f"[Settings] the microphone mute could not be set: {e}")
+    return False
+
+
 def brightness_get() -> int | None:
     """Current brightness 0-100, or None where it cannot be read."""
     try:
@@ -1080,6 +1185,16 @@ def computer_settings(
         except Exception as e:
             return outcome.failed("computer_settings",
                                   f"the volume could not be set: {e}", wanted=action)
+
+    # Window actions are no keyboard chord on Windows: Win+Down / Win+Left
+    # went to whichever window had focus - while somebody talks to the
+    # assistant, often the assistant itself. window_control finds the front
+    # window that is NOT the assistant's, acts on it, and reads it back.
+    _WINDOW = {"minimize": "minimize", "maximize": "maximize",
+               "snap_left": "snap_left", "snap_right": "snap_right"}
+    if action in _WINDOW and _OS == "Windows":
+        from actions.window_control import window_control
+        return window_control({"action": _WINDOW[action], "app": params.get("app") or ""})
 
     if action in ("type_text", "write_on_screen", "type", "write"):
         text = str(value or params.get("text", "")).strip()

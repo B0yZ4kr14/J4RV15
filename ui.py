@@ -25,6 +25,12 @@ os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")
 
 from PyQt6.QtWidgets import QApplication
 
+# The name this window is known by: the compositor's app_id on Wayland, the
+# WM_CLASS on X11, and the StartupWMClass of the desktop entry. It has to be
+# the same in all three, or the launcher cannot tell which window is the
+# assistant's.
+APP_ID = "jarvis-marklx"
+
 from gui import hud as _gui_hud
 from gui import metrics as _gui_metrics
 from gui import overlays as _gui_overlays
@@ -33,6 +39,16 @@ from gui import theme as _gui_theme
 from gui import widgets as _gui_widgets
 from gui import window as _gui_window
 from gui.window import MainWindow
+
+# Before any window exists: which platform plugin Qt should use, and which
+# audio backend the sound server really is. On a Wayland session this is what
+# keeps the app a native Wayland client instead of an XWayland one — and
+# XWayland is the path that cannot see the screen.
+try:
+    from core.platform_support import choose_qt_platform
+    choose_qt_platform()
+except Exception:
+    pass
 
 # Compatibility: every top-level name the old single-file ui.py had.
 for _mod in (_gui_theme, _gui_metrics, _gui_hud, _gui_widgets, _gui_overlays,
@@ -49,6 +65,45 @@ class _RootShim:
     def mainloop(self):
         self._app.exec()
     def protocol(self, *_):
+        pass
+
+
+def _identify_app() -> None:
+    """Give the window a name the desktop can recognise.
+
+    WHY THIS IS NOT COSMETIC
+        Without it the window arrives at the compositor as whatever the
+        executable is called — and the executable is "python3". On this
+        machine the window was listed in Hyprland as "python3", grouped with
+        every other Python program in the launcher, and the desktop entry's
+        StartupWMClass pointed at a name nothing ever used, so the icon in
+        the launcher never lit up when the assistant was open.
+
+    WHEN THE NAME IS SET, AND WHY IT MATTERS WHEN
+        The application name is set BEFORE the QApplication exists, because
+        that is when the Wayland plugin decides the app_id — and a name set
+        before it survives, while a desktop file name set before it does
+        not: the constructor overwrites that one with the default.
+
+        The desktop file name is deliberately NOT set. Changing it after the
+        application exists makes the portal complain that the connection is
+        "already associated with an application ID", and the app_id the
+        compositor already knows is the one that matters. The application
+        name alone gives the same app_id, and gives the X11 WM_CLASS too.
+
+        Harmless when the app runs from the source tree, where no .desktop
+        file is installed: the name is still better than "python3".
+    """
+    try:
+        from PyQt6.QtCore import QCoreApplication
+        from PyQt6.QtGui import QGuiApplication
+        QCoreApplication.setApplicationName(APP_ID)
+        # The display name lives on QGuiApplication, not QCoreApplication —
+        # asking the wrong class raises AttributeError, and a blanket except
+        # would silently skip the line below too.
+        QGuiApplication.setApplicationDisplayName("JARVIS — MARK LX")
+        QCoreApplication.setOrganizationName("MarkLX")
+    except Exception:
         pass
 
 
@@ -98,13 +153,165 @@ def _apply_ui_scale() -> None:
 
 
 class JarvisUI:
-    def __init__(self, face_path: str, size=None):
+    def __init__(self, face_path: str, size=None, defer: bool = False):
+        """`defer`: build everything but stay hidden until begin() — the clap
+        launcher's standby, which makes a clap a tenth of a second from the
+        window instead of three."""
         _apply_ui_scale()
+        _identify_app()
         self._app = QApplication.instance() or QApplication(sys.argv)
         self._app.setStyle("Fusion")
-        self._win = MainWindow(face_path)
+        self._win = MainWindow(face_path, defer_intro=defer)
         self.root = _RootShim(self._app)
-        self._win.show()
+        # The clap launcher's greeting, played over the opening (see
+        # set_welcome_voice). main.py reads these to know it has been said.
+        self.welcome_voice = threading.Event()        # it started playing
+        self.welcome_voice_done = threading.Event()   # it finished
+        self._welcome_pcm: bytes | None = None
+        if getattr(self._win, "_intro", None) is not None:
+            self._win._intro.voice_hook = self._play_welcome
+        if not defer:
+            self._win.show()
+
+    def begin(self) -> None:
+        """Thread-safe: put a window built with defer=True on screen and play
+        the opening."""
+        self._win._begin_sig.emit()
+        if getattr(self._win, "_intro", None) is None:
+            self._play_welcome()           # no opening to play it over
+
+    def request_quit(self) -> None:
+        """Thread-safe: end the Qt event loop, so the app can finish cleanly.
+
+        WHY THIS EXISTS
+            The app is stopped from a terminal ("jarvis-mark --stop"), by
+            systemd, or by a window manager that closes the session. A process
+            that is killed outright never runs what comes after the event
+            loop: the session summary is not written, the audio stream is cut
+            mid-frame and the atexit handlers — the ones that hand the cloud
+            agent's Telegram session back — never run.
+
+            Ending the event loop instead makes the stop take the same road
+            the user's own "close the window" takes: main() comes back from
+            the loop, the session finishes, the process leaves on its terms.
+
+        WHERE IT MAY BE CALLED FROM
+            From the event loop itself, or from a slot. NOT from a signal
+            handler — see install_stop_signals.
+        """
+        self._app.quit()
+
+    def install_stop_signals(self) -> bool:
+        """Arm SIGTERM and SIGHUP so the app leaves by closing its window.
+
+        WHY THE HANDLER DOES NOT TOUCH QT
+            The first version of this called QApplication.quit() straight
+            from the signal handler, and the app SEGFAULTED — exit 139 —
+            every single time it was stopped from a terminal. A Python signal
+            handler runs in the middle of whatever the interpreter was
+            doing, usually inside a C call that holds a lock Qt needs, and
+            a Qt method called from there corrupts the event loop: the
+            process dies in a crash instead of leaving.
+
+        WHAT IS DONE INSTEAD
+            The handler only sets a flag. A timer in the event loop looks at
+            the flag and asks Qt to leave — from inside the event loop,
+            which is the only place Qt wants to be asked. The delay is a
+            quarter of a second, which is nothing next to a stop that has
+            to close a window, write the session and give the microphone
+            back.
+
+        WHY THE FLAG AND NOT A PIPE
+            A pipe (CPython's wakeup fd) would wake the loop at once, but it
+            sets a process-wide option and adds a file descriptor to keep
+            alive. The flag is one attribute, and the tick that reads it is
+            already there.
+        """
+        import signal as _signal
+
+        try:
+            from core.qt.QtCore import QTimer
+        except Exception:
+            return False
+
+        self._stop_requested = False
+        armed = []
+        for name in ("SIGTERM", "SIGHUP"):
+            number = getattr(_signal, name, None)
+            if number is None:
+                continue
+            try:
+                _signal.signal(number, self._on_stop_signal)
+                armed.append(name)
+            except (OSError, ValueError):
+                # Not the main thread, or the platform has no such signal.
+                pass
+        if not armed:
+            return False
+
+        try:
+            self._stop_timer = QTimer()
+            self._stop_timer.timeout.connect(self._on_stop_tick)
+            self._stop_timer.start(250)
+        except Exception:
+            return False
+        self._stop_signals = ", ".join(armed)
+        return True
+
+    def _on_stop_signal(self, signum, frame) -> None:
+        """The signal handler: a flag, nothing else.
+
+        It runs in the middle of whatever the interpreter was doing, so it
+        touches nothing but a boolean — no Qt, no locks, no I/O.
+        """
+        self._stop_requested = True
+
+    def _on_stop_tick(self) -> None:
+        """The event loop's own tick: the flag is set, so the app leaves."""
+        if not getattr(self, "_stop_requested", False):
+            return
+        self._stop_requested = False
+        try:
+            self._app.quit()
+        except Exception:
+            pass
+
+    def show_nutrition(self, data: dict, photo: bytes | None = None) -> None:
+        """Thread-safe: the animated nutrition card over the HUD. `data` is
+        the scan (food, calories_kcal, macros, items with optional box,
+        nutrients, highlights, labels, today...); `photo` a JPEG of the food,
+        or None when it was described in words."""
+        self._win._nutrition_sig.emit(dict(data or {}), bytes(photo) if photo else None)
+
+    def hide_nutrition(self) -> None:
+        """Thread-safe: close the nutrition card if it is open."""
+        self._win._nutrition_hide_sig.emit()
+
+    def set_fullscreen(self, on: bool = True) -> None:
+        """Thread-safe: full screen on or off. Before begin() on a window built
+        with defer=True, it decides how that window first appears."""
+        self._win.start_fullscreen = bool(on)
+        self._win._fullscreen_sig.emit(bool(on))
+
+    def set_welcome_voice(self, pcm: bytes | None) -> None:
+        """Thread-safe: the greeting as 24 kHz mono PCM, for the opening to play
+        as the core ignites. Ignored if it arrives after that moment."""
+        self._welcome_pcm = pcm or None
+
+    def _play_welcome(self) -> bool:
+        pcm = self._welcome_pcm
+        if not pcm or self.welcome_voice.is_set():
+            return False
+        self.welcome_voice.set()
+
+        def run():
+            from core import welcome_voice
+            if not welcome_voice.play(pcm):
+                self.welcome_voice.clear()     # the conversation will say it
+            self.welcome_voice_done.set()
+
+        threading.Thread(target=run, name="welcome-voice", daemon=True).start()
+        return True
 
     @property
     def muted(self) -> bool:
@@ -363,6 +570,15 @@ class JarvisUI:
             return dict(self._win.video_state())
         except Exception:
             return {}
+
+    def hud_frames(self, on: bool) -> None:
+        """Thread-safe: hand the HUD's centre to frames the caller sends with
+        show_hud_frame (a plugin with its own camera - no second capture)."""
+        self._win._cam_stream_sig.emit(bool(on))
+
+    def show_hud_frame(self, jpeg: bytes) -> None:
+        """Thread-safe: one JPEG frame in the HUD's centre (after hud_frames(True))."""
+        self._win._cam_frame_sig.emit(bytes(jpeg))
 
     def start_camera_stream(self) -> None:
         """Thread-safe: start live camera feed in the full HUD area."""

@@ -380,9 +380,44 @@ def _own_stem() -> str:
     return fold(os.path.splitext(os.path.basename(sys.executable or ""))[0])
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+#  Applications the assistant opened for the user
+# ─────────────────────────────────────────────────────────────────────────────
+# The assistant started them, so they are in its own process tree — and the
+# tree is protected from being closed, because a helper the assistant drives
+# (a browser it plays with, a bridge it talks through) is not something the
+# user meant to close.
+#
+# But an application the assistant OPENED at the user's request is not the
+# assistant. "Open the text editor" and then "close the text editor" is two
+# ordinary requests, and the second one used to be refused with "that
+# process belongs to the assistant" — a sentence that is nonsense to the
+# person hearing it.
+#
+# So the tool that opens an application notes the process it started, and the
+# guard asks this list before it refuses. The list is empty on a fresh start,
+# and a process the assistant did not open is never in it.
+_OPENED_BY_US: set[int] = set()
+
+
+def remember_opened(pid: int) -> None:
+    """Note that the assistant started this process, for the user."""
+    try:
+        _OPENED_BY_US.add(int(pid))
+    except (TypeError, ValueError):
+        pass
+
+
+def opened_by_us(pid: int) -> bool:
+    """Did the assistant start this process, at the user's request?"""
+    try:
+        return int(pid) in _OPENED_BY_US
+    except (TypeError, ValueError):
+        return False
+
+
 def own_pids() -> set[int]:
     """Every process whose death would take the assistant with it, or damage it.
-
     FOUR GROUPS, AND THE FOURTH WAS LEARNED THE HARD WAY
 
       * this process
@@ -793,15 +828,28 @@ def request_close(match: Match, timeout: float = 6.0) -> tuple[bool, str]:
     # Overlapping guards on a function that ENDS PROCESSES is not redundancy to
     # be tidied away later. A false negative here closes the assistant, or the
     # user's editor, and there is no undo for that.
-    if match.is_self or match.pid == os.getpid():
+    if match.pid == os.getpid():
         return False, ("that is the assistant's own process, so nothing was "
                        "closed")
-    if match.pid in own_pids():
-        return False, ("that process belongs to the assistant, so nothing was "
-                       "closed")
+    # An application the assistant opened for the user is not the assistant:
+    # it is in the tree because the assistant started it, and the user
+    # asking for it to be closed is the whole point. Everything else in the
+    # tree — the helpers the assistant drives — stays untouchable.
+    opened = opened_by_us(match.pid)
+    if not opened:
+        if match.is_self:
+            return False, ("that is the assistant's own process, so nothing was "
+                           "closed")
+        if match.pid in own_pids():
+            return False, ("that process belongs to the assistant, so nothing was "
+                           "closed")
     try:
         target_exe = psutil.Process(match.pid).exe()
-        if target_exe and os.path.normcase(target_exe) in own_exes():
+        # The same program as the assistant is the assistant, unless it is an
+        # application the assistant opened — and an application is not the
+        # program that opened it.
+        if (not opened and target_exe
+                and os.path.normcase(target_exe) in own_exes()):
             return False, ("that is running the same program as the assistant "
                            "itself, so nothing was closed")
     except psutil.NoSuchProcess:
@@ -875,8 +923,84 @@ def _hwnds_for(pid: int) -> list[int]:
         return []
 
 
-def focus(match: "Match") -> bool:
+def _wayland_window_for(match: "Match") -> dict:
+    """The compositor's own window for this process, or {}.
+
+    WHY THE COMPOSITOR AND NOT THE WINDOW LIST OF X11
+        On a Wayland session the compositor owns the windows. `hyprctl clients`
+        gives every one of them with its pid, its class and the address the
+        compositor's focus call wants; the X11 tools cannot see a native
+        Wayland window at all.
+
+    THE PID FIRST, THEN THE CLASS
+        The pid is exact, but the window sometimes belongs to a CHILD of the
+        process we matched — an Electron application, a browser, anything with
+        a renderer — and then the class is the only other name the compositor
+        has for it. "org.xfce.mousepad" contains "mousepad", so the folded
+        class still answers to the process name.
+    """
+    try:
+        from core import wayland
+        windows = wayland.windows()
+    except Exception:
+        return {}
+    for win in windows:
+        try:
+            if int(win.get("pid") or 0) == match.pid:
+                return win
+        except (TypeError, ValueError):
+            continue
+    wanted = fold(match.label)
+    if not wanted:
+        return {}
+    for win in windows:
+        if wanted in fold(win.get("class") or ""):
+            return win
+    return {}
+
+
+def _wayland_focus(match: "Match", verify_timeout: float = 2.5) -> bool:
+    """Bring the window forward through the compositor itself. -> did it work.
+
+    THE GAP THIS FILLS
+        `focus()` used xdotool and wmctrl for Linux, and BOTH are X11 tools.
+        On a Wayland session they search the XWayland server, which knows
+        nothing about a native Wayland window, so they answer "no such
+        window" for a window that is plainly on the screen. The consequence
+        was measured: asking to open an application that was already running
+        behind another one answered "no window could be raised", and the
+        assistant launched a SECOND copy of it instead.
+
+    ACCEPTED IS NOT DONE
+        The compositor accepting a focus request is not the window coming
+        forward, so the answer is only true once the compositor says that
+        same window is the one in front.
+    """
+    try:
+        from core import wayland
+    except Exception:
+        return False
+    if not wayland.active() or not wayland.have_wayland_tools():
+        return False
+    win = _wayland_window_for(match)
+    address = str(win.get("address") or "")
+    if not address:
+        return False
+    if not wayland.focus_window(address):
+        return False
+    deadline = time.monotonic() + verify_timeout
+    while time.monotonic() < deadline:
+        active = wayland.active_window()
+        if active and str(active.get("address") or "") == address:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def focus(match: "Match", verify: bool = True) -> bool:
     """Bring an already-running application to the front. -> did it work.
+    (`verify` is accepted for plugins written for Torvis; this one always
+    reports whether the window came forward.)
 
     WHY OPENING SOMETHING THAT IS ALREADY OPEN IS NOT A NO-OP
         "Open WhatsApp" when WhatsApp is running behind three other windows is
@@ -967,6 +1091,16 @@ def focus(match: "Match") -> bool:
     # the caller launches the application instead, which on most desktops
     # raises the existing window anyway.
     #
+    # FIRST, THOUGH, THE COMPOSITOR — because on a Wayland session the X11
+    # tools below are looking at the wrong server entirely. Measured on
+    # Hyprland: a running application was on the screen, `xdotool` found
+    # nothing (it searches XWayland, which does not know a native Wayland
+    # window), and the assistant answered "no window could be raised" and
+    # started a second copy. `core/wayland.py` already speaks to the
+    # compositor; this is the one call that needed it.
+    if _wayland_focus(match):
+        return True
+    #
     # `xdotool` first because it can select by PID, which is exactly the
     # question being asked. `wmctrl` has no PID selector, so it matches on the
     # window title — looser, and only used when xdotool is absent.
@@ -994,3 +1128,49 @@ def focus(match: "Match") -> bool:
         except Exception:
             continue
     return False
+
+
+def raise_hwnd(hwnd: int) -> bool:
+    """Windows: restore and bring forward ONE window, through the foreground
+    lock (see _raise_window). -> was the request accepted; whether the window
+    really came forward is for the caller to read back."""
+    try:
+        import ctypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        SW_RESTORE = 9
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, SW_RESTORE)
+        if user32.IsIconic(hwnd):
+            # A store app's frame ignores ShowWindow from another process and
+            # stayed minimised while it became "the foreground window"
+            # (2026-10-13). The window menu's own Restore command is honoured.
+            WM_SYSCOMMAND, SC_RESTORE = 0x0112, 0xF120
+            user32.PostMessageW(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0)
+            for _ in range(10):
+                if not user32.IsIconic(hwnd):
+                    break
+                time.sleep(0.05)
+        if user32.SetForegroundWindow(hwnd):
+            return True
+        fore = user32.GetForegroundWindow()
+        if fore:
+            their = user32.GetWindowThreadProcessId(fore, None)
+            ours = kernel32.GetCurrentThreadId()
+            if their != ours and user32.AttachThreadInput(ours, their, True):
+                try:
+                    user32.BringWindowToTop(hwnd)
+                    if user32.SetForegroundWindow(hwnd):
+                        return True
+                finally:
+                    user32.AttachThreadInput(ours, their, False)
+        # A process that has just received input may set the foreground: an
+        # Alt press and release (no character, nothing typed) first.
+        VK_MENU, KEYUP = 0x12, 0x0002
+        user32.keybd_event(VK_MENU, 0, 0, 0)
+        user32.keybd_event(VK_MENU, 0, KEYUP, 0)
+        return bool(user32.SetForegroundWindow(hwnd))
+    except Exception as exc:
+        print(f"[appidentity] focus failed: {exc}")
+        return False

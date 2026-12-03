@@ -1,0 +1,17 @@
+#!/bin/sh
+# Before removal: the units are stopped, so nothing is left running with
+# its files on the way out.
+set -e
+
+case "$1" in
+    remove|upgrade|deconfigure)
+        if [ -d /run/systemd/system ]; then
+            systemctl --user stop jarvis-marklx.service 2>/dev/null || true
+            systemctl --user stop ydotoold.service 2>/dev/null || true
+        fi
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

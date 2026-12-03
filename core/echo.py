@@ -286,3 +286,55 @@ class EchoGuard:
             return False
         except Exception:
             return False      # any doubt: do not interrupt
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  Echo by its WORDS: what was heard is what was just said
+# ─────────────────────────────────────────────────────────────────────────────
+def _words(text: str) -> list[str]:
+    import re
+    import unicodedata
+    t = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
+    # "I'm" and "I am" are the same words to a listener, not to a recogniser.
+    t = re.sub(r"[’`]", "'", t)
+    for short, full in (("n't", " not"), ("'m", " am"), ("'re", " are"), ("'ll", " will"),
+                        ("'ve", " have"), ("'d", " would"), ("'s", " is")):
+        t = t.replace(short, full)
+    return re.findall(r"[a-z0-9]+", t)
+
+
+def echo_of_said(heard: str, said: list[str]) -> bool:
+    """True when a recognised sentence is the assistant's own recent words
+    coming back through the speakers.
+
+    A voiceprint needs a second or more of speech; the echo that gets through
+    is often the last two words of a sentence ("Sir.", "let me know if you").
+    Its words give it away: they are, in order, words the assistant has just
+    said. Short pieces must match the END of what was said (where a tail
+    echo comes from); longer ones must be mostly made of it. Someone who
+    replies "yes" to "...shall I, sir?" does not match: "yes" was not said."""
+    h = _words(heard)
+    if not h:
+        return False
+    s = _words(" ".join(said))
+    if not s:
+        return False
+    if len(h) <= 3:
+        # A tail echo is the END of what was said: these words must finish
+        # within the last three words of it.
+        tail = s[-(len(h) + 2):]
+        for i in range(len(tail) - len(h) + 1):
+            if tail[i:i + len(h)] == h:
+                return True
+        return False
+    import difflib
+    m = difflib.SequenceMatcher(None, h, s, autojunk=False)
+    blocks = [b for b in m.get_matching_blocks() if b.size >= 2]
+    matched = sum(b.size for b in blocks)
+    # Mostly its words - or it OPENS with a run of three or more of them, in
+    # order, making up at least half of what was heard: a recogniser mishearing
+    # the rest of an echo ("please tell me what NONE OF") still gives it away.
+    # A person's question about what was said ("what is an AI assistant")
+    # opens with their own words, and is kept.
+    opening = max((b.size for b in blocks if b.a == 0), default=0)
+    return matched / len(h) >= 0.7 or (opening >= 3 and opening / len(h) >= 0.5)

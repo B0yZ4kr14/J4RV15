@@ -11,10 +11,10 @@ THE PROBLEM
 
         CERTIFICATE_VERIFY_FAILED ... unable to get local issuer certificate
 
-    Members saw it as "the weather cannot be fetched due to an SSL problem"
-    (MET Norway is signed under HARICA's root, which many Windows installs
-    have not fetched yet), while web search worked: requests/httpx carry
-    their own list (certifi).
+    Members saw it as "the weather cannot be fetched due to an SSL problem":
+    MET Norway (api.met.no, the weather source) is signed under HARICA's
+    root, which many Windows installs have not fetched yet - while web
+    search worked, because requests/httpx carry their own list (certifi).
 
 THE FIX
     One context that trusts BOTH: the system's store (a company's or an

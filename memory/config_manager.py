@@ -6,17 +6,38 @@ import threading
 import time
 from pathlib import Path
 
+_ROOT = Path(__file__).resolve().parent.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from core.paths import api_keys_file, config_dir, is_system_install, migrate_system_data  # noqa: E402
+
+
 def get_base_dir() -> Path:
+    """The folder the settings live in.
+
+    In a source tree or a user-local install this is the program's own
+    folder, exactly as it always was. In a system package it is the XDG
+    configuration directory instead, because the program's folder belongs to
+    root and the user's API key does not.
+    """
     if getattr(sys, "frozen", False):
         return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
+    return config_dir().parent
+
 
 BASE_DIR    = get_base_dir()
-CONFIG_DIR  = BASE_DIR / "config"
-CONFIG_FILE = CONFIG_DIR / "api_keys.json"
+CONFIG_DIR  = config_dir()
+CONFIG_FILE = api_keys_file()
+
 
 def ensure_config_dir() -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    # A system install may still have the old files beside the code: they
+    # are moved once, on the first run, so an upgrade never loses the key.
+    if is_system_install():
+        migrate_system_data()
+
 
 def config_exists() -> bool:
     return CONFIG_FILE.exists()
@@ -50,6 +71,14 @@ def _write_config(data: dict) -> None:
     ensure_config_dir()
     tmp = CONFIG_FILE.with_name(CONFIG_FILE.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=4), encoding="utf-8")
+    # The file holds the API key. The umask would leave it readable by
+    # every account on the machine (0644), so the mode is set here and not
+    # left to the umask. 0600 on POSIX; on Windows the call is a no-op and
+    # the ACL comes from the folder the user's profile sits in.
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
     for attempt in range(20):
         try:
             os.replace(tmp, CONFIG_FILE)
@@ -141,6 +170,33 @@ def save_assistant_config(assistant_name: str, user_name: str) -> None:
     _write_config(data)
 
 
+# ── The language the assistant speaks ───────────────────────────────────────
+# The interface language (core/i18n) is the language of the MENUS; this is the
+# language of the ASSISTANT — what it speaks, what it searches the news in and
+# what the briefing is said in. They are different things: a Brazilian with
+# the menus in English still wants to be answered in Portuguese.
+#
+# It is stored as a language tag ("pt-BR"), and core/briefing.py reads it
+# first, before the language memory knows them by and before the interface's
+# language — because an explicit choice beats both a guess and an accident.
+SPEAKING_LANGUAGE_DEFAULT = ""
+
+
+def get_speaking_language() -> str:
+    """The language the assistant speaks, as a tag ("pt-BR"), or "" for unset."""
+    value = load_api_keys().get("speaking_language", SPEAKING_LANGUAGE_DEFAULT)
+    return str(value or "").strip()
+
+
+@_locked
+def save_speaking_language(tag: str) -> None:
+    """Persist the language the assistant speaks. "" means: follow the user."""
+    ensure_config_dir()
+    data = _read_for_write()
+    data["speaking_language"] = str(tag or "").strip()
+    _write_config(data)
+
+
 # ── Assistant voice ──────────────────────────────────────────────────────────
 # Gemini Live prebuilt voices. Names are proper nouns — identical in every
 # language, so this list is safe to show verbatim in any locale.
@@ -188,7 +244,7 @@ def save_push_to_talk_enabled(enabled: bool) -> None:
     _save_flag("push_to_talk_enabled", enabled)
 
 
-HUD_STYLES = ("face", "core")
+HUD_STYLES = ("deck", "face", "core")
 
 
 def get_hud_style() -> str:
@@ -199,13 +255,15 @@ def get_hud_style() -> str:
     with; anyone who preferred the older look can switch back in ⚙ and the
     choice survives a restart.
     """
-    v = str(load_api_keys().get("hud_style", "face")).strip().lower()
-    return v if v in HUD_STYLES else "face"
+    # Mark 58: the Deck is the look a new install starts with; a choice
+    # already made (the head, the reactor) is kept.
+    v = str(load_api_keys().get("hud_style", "deck")).strip().lower()
+    return v if v in HUD_STYLES else "deck"
 
 
 def save_hud_style(style: str) -> None:
     s = str(style or "").strip().lower()
-    _save_flag("hud_style", s if s in HUD_STYLES else "face")
+    _save_flag("hud_style", s if s in HUD_STYLES else "deck")
 
 
 def get_ui_scale() -> float:
@@ -336,6 +394,231 @@ def get_brief_enabled() -> bool:
     return load_api_keys().get("morning_brief_enabled", True)
 
 
+# ── Clap launcher (clap_launcher.pyw) ────────────────────────────────────────
+# claps         1 or 2 (more is accepted, up to 4)
+# sensitivity   "low" | "normal" | "high"
+# level         the clap level learned from this microphone (None: not learned)
+# preload       keep JARVIS loaded and hidden while waiting (None: decide from
+#               the machine's memory — on with 6 GB or more)
+# notify_heard  a notification for every clap heard, to test it
+# greet         say the welcome line when a clap starts JARVIS
+# welcome       that line; empty = "Welcome home, <user name or sir>."
+_CLAP_DEFAULTS = {"claps": 2, "sensitivity": "normal", "level": None,
+                  "preload": None, "notify_heard": False, "greet": True,
+                  "welcome": "", "fullscreen": True}
+
+
+def _default_preload() -> bool:
+    try:
+        import psutil
+        return psutil.virtual_memory().total >= 6 * 2 ** 30
+    except Exception:
+        return True
+
+
+def get_clap_launcher() -> dict:
+    """How the clap launcher listens and what JARVIS says when it starts it,
+    with every value checked and the defaults filled in."""
+    raw = load_api_keys().get("clap_launcher")
+    out = dict(_CLAP_DEFAULTS)
+    if isinstance(raw, dict):
+        out.update({k: raw[k] for k in _CLAP_DEFAULTS if k in raw})
+    try:
+        out["claps"] = max(1, min(4, int(out["claps"])))
+    except (TypeError, ValueError):
+        out["claps"] = 2
+    if out["sensitivity"] not in ("low", "normal", "high"):
+        out["sensitivity"] = "normal"
+    try:
+        out["level"] = float(out["level"]) if out["level"] else None
+        if out["level"] is not None and not 0.0 < out["level"] < 1.5:
+            out["level"] = None
+    except (TypeError, ValueError):
+        out["level"] = None
+    out["preload"] = (_default_preload() if out["preload"] is None
+                      else bool(out["preload"]))
+    out["notify_heard"] = bool(out["notify_heard"])
+    out["greet"] = bool(out["greet"])
+    line = str(out.get("welcome") or "").strip()
+    if not line:
+        name = str(load_api_keys().get("user_name", "") or "").strip()
+        line = f"Welcome home, {name or 'sir'}."
+    out["welcome"] = line
+    return out
+
+
+def save_clap_launcher(**values) -> None:
+    """Store some of the clap launcher's settings; the rest stay as they are."""
+    raw = load_api_keys().get("clap_launcher")
+    cur = dict(raw) if isinstance(raw, dict) else {}
+    cur.update({k: v for k, v in values.items() if k in _CLAP_DEFAULTS})
+    _patch_config(clap_launcher=cur)
+
+
+# ── Presence (core/presence.py) ──────────────────────────────────────────────
+# enabled       notice when the user leaves and comes back
+# away_minutes  no keyboard or mouse for this long counts as away; a locked
+#               screen counts at once
+# greet         say a short "welcome back" (with what happened meanwhile)
+_PRESENCE_DEFAULTS = {"enabled": True, "away_minutes": 10, "greet": True}
+
+
+def get_presence() -> dict:
+    raw = load_api_keys().get("presence")
+    out = dict(_PRESENCE_DEFAULTS)
+    if isinstance(raw, dict):
+        out.update({k: raw[k] for k in _PRESENCE_DEFAULTS if k in raw})
+    out["enabled"] = bool(out["enabled"])
+    out["greet"] = bool(out["greet"])
+    try:
+        out["away_minutes"] = max(2, min(120, int(out["away_minutes"])))
+    except (TypeError, ValueError):
+        out["away_minutes"] = _PRESENCE_DEFAULTS["away_minutes"]
+    return out
+
+
+def save_presence(**values) -> None:
+    raw = load_api_keys().get("presence")
+    cur = dict(raw) if isinstance(raw, dict) else {}
+    cur.update({k: v for k, v in values.items() if k in _PRESENCE_DEFAULTS})
+    _patch_config(presence=cur)
+
+
+# ── Conversation memory (memory/conversations.py) ────────────────────────────
+# enabled  keep what was said, on this computer only, so it can be recalled
+# days     how long it is kept; older days are deleted
+_CONVERSATIONS_DEFAULTS = {"enabled": True, "days": 90}
+
+
+def get_conversation_memory() -> dict:
+    raw = load_api_keys().get("conversation_memory")
+    out = dict(_CONVERSATIONS_DEFAULTS)
+    if isinstance(raw, dict):
+        out.update({k: raw[k] for k in _CONVERSATIONS_DEFAULTS if k in raw})
+    out["enabled"] = bool(out["enabled"])
+    try:
+        out["days"] = max(1, min(3650, int(out["days"])))
+    except (TypeError, ValueError):
+        out["days"] = _CONVERSATIONS_DEFAULTS["days"]
+    return out
+
+
+def save_conversation_memory(**values) -> None:
+    raw = load_api_keys().get("conversation_memory")
+    cur = dict(raw) if isinstance(raw, dict) else {}
+    cur.update({k: v for k, v in values.items() if k in _CONVERSATIONS_DEFAULTS})
+    _patch_config(conversation_memory=cur)
+
+
+def _section(name: str, defaults: dict) -> dict:
+    raw = load_api_keys().get(name)
+    out = {k: (list(v) if isinstance(v, list) else v) for k, v in defaults.items()}
+    if isinstance(raw, dict):
+        out.update({k: raw[k] for k in defaults if k in raw})
+    return out
+
+
+def _save_section(name: str, defaults: dict, values: dict) -> None:
+    raw = load_api_keys().get(name)
+    cur = dict(raw) if isinstance(raw, dict) else {}
+    cur.update({k: v for k, v in values.items() if k in defaults})
+    _patch_config(**{name: cur})
+
+
+# ── Voice recognition (core/voiceid.py) ──────────────────────────────────────
+# enabled        recognise who is speaking once someone is enrolled
+# strangers      an unknown voice is answered: "always", "name" (only when it
+#                says the assistant's name - a television never does), "never"
+# own_voice      drop sentences that are the assistant's own voice coming back
+#                from the speakers, even when nobody is enrolled
+# adapt          keep following the enrolled voices as they change (a cold)
+# enroll_seconds how much natural speech an enrolment collects
+# guarded_tools  tools an unsure or unknown voice must have confirmed on screen
+#                (plugins can add themselves with "guarded": True)
+_VOICE_ID_DEFAULTS = {
+    "enabled": True, "strangers": "name", "own_voice": True, "adapt": True,
+    "enroll_seconds": 20,
+    "guarded_tools": [
+        "send_message", "file_controller", "computer_settings", "computer_control",
+        "desktop_control", "browser_control", "dev_agent", "code_helper",
+        "coding_autopilot", "screen_agent", "gmail_control", "calendar_control",
+        "telegram_remote", "whatsapp_call", "phone_call", "shop_assistant",
+        "recall_memory", "recall_conversation", "obsidian_vault", "connected_apps",
+        "cloud_agent", "cloud_jobs", "home_computer", "face_lock",
+        "routines", "shutdown_jarvis", "game_updater", "voice_id",
+    ],
+    "model_file": "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+    "model_url": ("https://github.com/k2-fsa/sherpa-onnx/releases/download/"
+                  "speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"),
+}
+
+
+def get_voice_id() -> dict:
+    out = _section("voice_id", _VOICE_ID_DEFAULTS)
+    if out["strangers"] not in ("always", "name", "never"):
+        out["strangers"] = "name"
+    try:
+        out["enroll_seconds"] = max(8, min(120, int(out["enroll_seconds"])))
+    except (TypeError, ValueError):
+        out["enroll_seconds"] = _VOICE_ID_DEFAULTS["enroll_seconds"]
+    if not isinstance(out["guarded_tools"], list):
+        out["guarded_tools"] = list(_VOICE_ID_DEFAULTS["guarded_tools"])
+    for k in ("enabled", "own_voice", "adapt"):
+        out[k] = bool(out[k])
+    return out
+
+
+def save_voice_id(**values) -> None:
+    _save_section("voice_id", _VOICE_ID_DEFAULTS, values)
+
+
+# ── Interrupting by voice (core/aec.py) ──────────────────────────────────────
+# mode   "auto": on once the echo canceller has measured this room and keeps
+#        the assistant's own voice out; "on"; "off"
+# record "on" and the last seconds of microphone and playback are saved to
+#        logs/aec/ after each answer, for tuning to a room (local only)
+_BARGE_IN_DEFAULTS = {"mode": "auto", "record": False}
+
+
+def get_barge_in() -> dict:
+    out = _section("barge_in", _BARGE_IN_DEFAULTS)
+    if out["mode"] not in ("auto", "on", "off"):
+        out["mode"] = "auto"
+    return out
+
+
+def save_barge_in(**values) -> None:
+    _save_section("barge_in", _BARGE_IN_DEFAULTS, values)
+
+
+# ── Habit learning (core/habits.py) ──────────────────────────────────────────
+# enabled     notice repeated actions and offer to make them routines
+# min_days    on how many different days it must have happened
+# window_days how far back to look
+# spread_min  how close together in the day the times must be
+# per_day     suggestions per day at most
+_HABITS_DEFAULTS = {"enabled": True, "min_days": 5, "window_days": 21,
+                    "spread_min": 45, "per_day": 1}
+
+
+def get_habits() -> dict:
+    out = _section("habits", _HABITS_DEFAULTS)
+    out["enabled"] = bool(out["enabled"])
+    for k, lo, hi in (("min_days", 3, 30), ("window_days", 7, 90),
+                      ("spread_min", 10, 180), ("per_day", 0, 5)):
+        try:
+            out[k] = max(lo, min(hi, int(out[k])))
+        except (TypeError, ValueError):
+            out[k] = _HABITS_DEFAULTS[k]
+    return out
+
+
+def save_habits(**values) -> None:
+    _save_section("habits", _HABITS_DEFAULTS, values)
+
+
+
+
 @_locked
 def save_brief_enabled(enabled: bool) -> None:
     ensure_config_dir()
@@ -388,9 +671,12 @@ def save_output_device(name: str) -> None:
     _patch_config(output_device=(name or "").strip())
 
 
-def get_plugin_enabled(plugin_name: str) -> bool:
-    """Plugins are enabled by default the moment they're discovered (opt-out model)."""
-    return load_api_keys().get("plugins_enabled", {}).get(plugin_name, True)
+def get_plugin_enabled(plugin_name: str, default: bool = True) -> bool:
+    """Plugins are enabled by default the moment they're discovered (opt-out
+    model). `default` is what to answer before the user chose (plugins written
+    for Torvis pass their own)."""
+    v = load_api_keys().get("plugins_enabled", {}).get(plugin_name)
+    return v if isinstance(v, bool) else default
 
 
 # ── Per-plugin settings ("tokens" / connection details) ───────────────────────
@@ -666,3 +952,48 @@ def save_providers(mode: str = None, pipeline: dict = None, creds: dict = None,
 
     data["providers"] = block
     _write_config(data)
+
+
+# ── Mark 58: how the interface looks (gui/look.py) ───────────────────────────
+# One dict under "ui_look", so a new option is one default here and nothing
+# else; an unknown or broken value falls back to its default, never an error.
+UI_LOOK_DEFAULTS = {
+    "panels": "hud",        # hud | classic
+    "motion": "full",       # full | calm | off
+    "backdrop": "grid",     # grid | hex | stars | plain
+    "glow": 70,             # 0-100
+    "glass": 55,            # 0-100: how solid the panels are
+    "parallax": True,
+    "scanlines": True,
+    "boot": True,
+    "modules": {"systems": True, "windows": True, "network": True,
+                "status": True, "tasks": True},
+}
+_UI_LOOK_CHOICES = {"panels": ("hud", "classic"), "motion": ("full", "calm", "off"),
+                    "backdrop": ("grid", "hex", "stars", "plain")}
+
+
+def get_ui_look() -> dict:
+    raw = load_api_keys().get("ui_look")
+    raw = raw if isinstance(raw, dict) else {}
+    out = {}
+    for k, dv in UI_LOOK_DEFAULTS.items():
+        v = raw.get(k, dv)
+        if k in _UI_LOOK_CHOICES:
+            v = str(v).lower()
+            v = v if v in _UI_LOOK_CHOICES[k] else dv
+        elif isinstance(dv, bool):
+            v = bool(v) if isinstance(v, (bool, int)) else dv
+        elif isinstance(dv, int):
+            try:
+                v = max(0, min(100, int(v)))
+            except (TypeError, ValueError):
+                v = dv
+        elif isinstance(dv, dict):
+            v = {m: bool(v.get(m, on)) if isinstance(v, dict) else on for m, on in dv.items()}
+        out[k] = v
+    return out
+
+
+def save_ui_look(look: dict) -> None:
+    _save_flag("ui_look", {k: look[k] for k in UI_LOOK_DEFAULTS if k in look})

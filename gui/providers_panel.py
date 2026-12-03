@@ -44,6 +44,16 @@ from gui.overlays import (
 from gui.style import hud_font
 
 
+
+
+def _gone(obj) -> bool:
+    """True once the Qt object behind `obj` has been deleted."""
+    try:
+        from PyQt6 import sip
+        return sip.isdeleted(obj)
+    except Exception:
+        return False
+
 class ProvidersOverlay(_HudOverlay):
     """Choose what runs the assistant: Gemini Live, or your own stack.
 
@@ -131,7 +141,7 @@ class ProvidersOverlay(_HudOverlay):
                                       fromlist=["prefetch"])
                     _pf = getattr(_mod, "prefetch", None)
                     if _pf:
-                        _pf(self._live_ready.emit)
+                        _pf(self._emit_live_ready)
                 except Exception:
                     pass
         self._edits: dict[str, dict] = {}       # provider id -> {key: (widget, Field)}
@@ -329,10 +339,17 @@ class ProvidersOverlay(_HudOverlay):
                 items = []
             finally:
                 self._fetching.discard(pid)
-            if items:
+            if items and not _gone(self):
                 self._models_ready.emit(pid, items)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _emit_live_ready(self) -> None:
+        """Called from a provider's background fetch. The panel may have been
+        closed (and its C++ object deleted) while the fetch ran; emitting on a
+        deleted object is an access violation, not an exception."""
+        if not _gone(self):
+            self._live_ready.emit()
 
     def _prepare(self, pid: str) -> None:
         """Let a provider get itself ready as soon as it is configured.
@@ -1180,3 +1197,6 @@ class ProvidersOverlay(_HudOverlay):
         return json.dumps([mode, pipe, used], sort_keys=True, default=str)
 
 
+# Mark 58: the HUD frame, as on every other pop-up (gui/overlays._framed).
+from gui.overlays import _framed  # noqa: E402
+_framed(ProvidersOverlay)

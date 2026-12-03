@@ -1,9 +1,86 @@
-# Rules for coding agents working on JARVIS
+# AGENTS.md
+
+MARK LX — a real-time voice assistant that hears, sees, speaks and controls the
+computer (Gemini Live API, Qt 6 window). Cross-platform: Windows, macOS, Linux.
+Python 3.11–3.13.
 
 The built-in coding agent (`actions/dev_agent.py`) reads this file before every
 change it makes to this project, and so should any other agent or contributor.
 Each rule below exists because breaking it produced code that looked right,
 passed a syntax check and did nothing when used.
+
+## Setup commands
+
+- Install deps: `python setup.py` — OS-aware installer; pip filters
+  `requirements.txt` by `sys_platform`, then fetches the Playwright browsers.
+  It also checks the Python version and `core/face_model.obj`.
+  It needs an interpreter that HAS pip: on a PEP 668 system
+  (`EXTERNALLY-MANAGED`) the system Python refuses `pip install`, so run it
+  inside a virtualenv — `uv venv --python 3.13 .venv`, then
+  `.venv/bin/python setup.py`. Python 3.13 is the version this is tested on;
+  `core/code_checks.py:_project_python()` looks for `.venv` first.
+- Start dev: `python main.py` — voice session plus window; paste the Gemini
+  API key in the setup screen that appears.
+- Tray launcher: `clap_launcher.pyw` — a double clap starts the assistant.
+- Installed copy: `jarvis-mark --start | --stop | --restart | --status` — the
+  command the installer writes into `~/.local/bin`. See "Running and stopping
+  the app" below.
+- Release: `python tools/make_release.py` — a clean copy to publish, with no
+  keys, memory or logs.
+- Test: `python core/_mark60_tests.py` — see "Testing instructions".
+- On Linux, the accessibility bridge (reading a window's controls by name)
+  comes from the **system** python: `sudo apt install python3-gi
+  gir1.2-atspi-2.0` or `sudo pacman -S python-gobject`. `setup.py` also
+  tries to build it into this environment, and carries on when it cannot —
+  see "Reading a window by name" below.
+- Lint / typecheck: none configured. There is no `pyproject.toml`, no linter
+  config and no CI workflow in this project.
+
+## Project layout
+
+- `main.py` — the voice session: asyncio loop on a background thread, tool
+  registry, conversation loop
+- `ui.py` — `JarvisUI`: the one `QApplication` owner and the thread-safe
+  `player` API the tools call
+- `gui/` — the window, Qt main thread only: `window.py` (MainWindow — columns,
+  drawers, content panel), `widgets.py`, `overlays.py`, `hud.py`, `reactor.py`,
+  `providers_panel.py`, `theme.py`, `style.py`, `metrics.py`, `lock_screen.py`,
+  `intro.py`, `look.py`, `nutrition_card.py`
+- `core/` — engine internals: `gemini.py` (the model ladder), `code_checks.py`
+  (smoke harness and project-guide reader), `voiceid.py`, `clap.py`,
+  `reverse.py` (REA CLI + Ghidra), `language.py`, `persona.py`, `audio_devices.py`,
+  `resample.py`, `screenact.py`, `screeninput.py`, `screenview.py`,
+  `atspi.py` (the accessibility bridge) and `atspi_probe.py` (the reader that
+  runs under the system python), `app_process.py` (which instances are
+  running, and how to stop one), `appidentity.py` (what an application is
+  called here, and what must never be closed), `tasks/` (background task
+  engine), `routines/`, `qt/` (the Qt binding layer)
+- `actions/` — bundled tools that drive the computer; each self-describes with
+  a `TOOL` dict
+- `plugins/` — optional user skills; a `_`-prefixed file is a shared driver,
+  not a skill
+- `agents/` — background agent definitions, one Markdown file each
+  (`general.md`, `researcher.md`)
+- `providers/` — optional engines: OpenAI-compatible LLM, Whisper STT,
+  Piper / ElevenLabs TTS
+- `memory/` — conversations, long-term store, and the `config/api_keys.json`
+  accessor
+- `dashboard/` — phone control over HTTP(S), paired by QR code
+- `models/` — voiceprint, face and hand models (`voice/`, `face/`, `hands/`)
+- `locales/` — translations (`en.json`, `names/language_names.json`)
+- `tools/` — release packaging, the installer and small utilities:
+  `make_release.py`, `install_marklx.py`, `jarvis_mark.py` (the `jarvis-mark`
+  command), `validate_wayland.py`, `validate_computer_use.py`,
+  `configure_assistant.py`, `install_plugins.py`, `analyze_plugins.py`,
+  `extras_manifest.json`
+- `packaging/` — Linux packaging: `debian/` and `arch/` build files plus
+  `common/` (systemd units, `.desktop` entries, icons, man page)
+- `Plugins_Extras/` — extra plugins deliberately kept out of the auto-loaded
+  folder
+- `holo_desk/` — sound assets for the holographic desk plugin
+- `reports/` — generated reports and images (git-ignored)
+- `cloud_state/` — cloud sync state (git-ignored)
+- `config/` — API keys and certificates (git-ignored)
 
 ## How the app runs
 
@@ -16,6 +93,37 @@ passed a syntax check and did nothing when used.
 - Long work the user asks for in the background — research, drafting — is the
   task engine's job (`core/tasks/`, agents in `agents/*.md`), not a plugin's.
 
+## Running and stopping the app
+
+- The installed copy is driven by **one command**, `jarvis-mark`, written into
+  `~/.local/bin` by the installer:
+  `jarvis-mark --start | --stop | --restart | --status`.
+  It is a real program (`tools/jarvis_mark.py`), not a shell alias: an alias
+  does not take arguments, and a shell function only exists in the shell that
+  defined it. `~/.local/bin` has to be on the `PATH`; the installer says so
+  when it is not.
+- `core/app_process.py` is the **single source** for "which instances are
+  running" and "how to stop one" (`running_instances()`, `alive()`, `stop()`,
+  `stop_all()`). The installer, the command and the uninstaller all go through
+  it. Do not read `/proc` for this in a second place: the JARVIS CyberBot runs
+  on this machine too, and a `pgrep -f` that matches the wrong process tree
+  stops the user's other assistant.
+- `alive()` reads `/proc/<pid>/stat` and treats a **zombie** as dead.
+  `os.kill(pid, 0)` says a zombie is alive — the process is gone, only the
+  entry has not been collected yet — and a "still running" answer built on it
+  turns a stopped app into one that never stops.
+- **The stop is graceful, and the way to make it graceful is a flag and a
+  timer.** `main.py:_install_stop_handlers()` only sets `_stop_requested`;
+  a `QTimer` inside the Qt event loop calls `QApplication.quit()`.
+  Calling `quit()` from inside the signal handler segfaults the process —
+  measured: exit code 139 on every stop — because the handler runs on the
+  thread that delivered the signal, not on the thread that owns the event
+  loop.
+- Every stop leaves a trace: `~/.local/state/jarvis-marklx/shutdown.trace`
+  (via `XDG_STATE_HOME`) and a line in `marklx.log`. That is where to look
+  when the app "did not close".
+- The launcher takes a `flock`, so two starts cannot race.
+
 ## Threading: the rule that breaks most generated code
 
 Code in `actions/` and `plugins/` must **never create or touch a Qt widget**.
@@ -25,9 +133,8 @@ worker thread prints `QObject::setParent: Cannot set parent, new parent is in a
 different thread` and nothing appears on screen.
 
 To show something, call the **thread-safe methods on `player`** (the `JarvisUI`
-object passed to every tool). They hand the work to the Qt thread for you. The
-current list, with signatures, is appended below this file by the coding agent
-automatically. The ones plugins usually need:
+object passed to every tool). They hand the work to the Qt thread for you.
+The list below is the one plugins usually need:
 
 | Need | Call |
 |---|---|
@@ -37,6 +144,9 @@ automatically. The ones plugins usually need:
 | A structured review | `player.show_review(title, summary, findings)` |
 | Play a video in the HUD | `player.show_video(path_or_url, title)` |
 
+The methods live in `ui.py` (`JarvisUI`), and the built-in agent reads them
+from there. Nothing appends to this file — keep the table above current by hand.
+
 `show_quiz` takes `questions` as a list of dicts:
 `{"question": str, "options": [str, ...] (empty list for a typed answer),
 "answer": str, "note": str (shown after answering, optional)}`.
@@ -44,15 +154,38 @@ automatically. The ones plugins usually need:
 "let the assistant judge this answer". The user answers at their own pace and
 the result comes back to the conversation by itself — `run()` returns at once.
 
-Do **not** start a separate GUI program (`subprocess` running a PyQt script)
+Do **not** start a separate GUI program (`subprocess` running a Qt script)
 to work around this rule. It hides every error from the user, and the app
 already has a screen for it.
+
+## The Qt binding (`core/qt/`)
+
+`core/qt/` is the one place that knows which Qt binding is running. Import
+through it — `from core.qt.QtWidgets import QApplication`,
+`from core.qt.QtCore import QTimer` — and the same code runs on either
+binding. The packaged build uses PySide6 (Nuitka warns that Qt threading is
+unsupported with its PyQt6 plugin, and this app fires Qt signals from worker
+threads everywhere; PySide6 is also LGPL, which a closed binary may ship).
+PyQt6 is still accepted — it is the binding the app itself imports, and
+`core/qt` falls back to it when PySide6 is missing. `QT_API=pyside6` or
+`QT_API=pyqt6` forces one.
+
+Two Qt copies in one process crash on the first widget they share, so while
+PySide6 is the binding the loader aliases `PyQt6` onto it, including
+`pyqtSignal` / `pyqtSlot` / `pyqtProperty` and `PyQt6.sip`. Older plugins
+still write `from PyQt6.QtCore import ...` and keep working — but **new code
+should import from `core.qt.*`**, and `core.qt.isdeleted()` /
+`core.qt.image_buffer()` exist because the two bindings disagree on those
+two calls.
 
 ## Plugins
 
 A plugin is one file `plugins/<name>.py` (no leading underscore) with:
 
 - `PLUGIN = {"name": ..., "description": ..., "parameters": {"type": "OBJECT", ...}}`
+  — add `"guarded": True` when the plugin reads someone's private data or acts
+  on the computer (messages, files, accounts): a voice that is not recognised
+  for sure then has to be confirmed on screen first (`core/voiceid.py`).
 - `def run(parameters: dict, player=None, session_memory=None) -> str`
 
 `run()` must:
@@ -84,6 +217,98 @@ data = gemini.as_json(prompt, tier=gemini.SMART)    # structured, may return Non
 Every call can fail or return `None`. Code must handle that — for example with
 a small built-in fallback — instead of crashing.
 
+## Which language to answer in
+
+`core/language.py` holds **the ladder** — the order in which the language is
+decided, in one list, in one place:
+
+| # | Rung | Where it comes from |
+|---|---|---|
+| 1 | what the user asked for right now | a direct request in this turn |
+| 2 | the **Speaking language** setting | `speaking_language` in the config |
+| 3 | what memory remembers them by | the language of their most recent message, or the `identity/language` memory |
+| 4 | the interface's language | `ui_language` |
+
+Rung 2 beats rung 3 because a choice the user made and can see beats a guess
+the app made about them; rung 3 beats rung 4 because how somebody speaks is
+more about them than how their menus are written.
+
+The rule in `core/prompt.txt` is a `{language_rule}` placeholder, and the
+rendered text states the order **in full**, in both shapes:
+
+- **Nothing chosen** (`speaking_language` unset, the default) — the reply
+  follows the user's most recent message, and nothing else decides it.
+- **A language chosen** (`speaking_language: "pt-BR"`) — that choice decides,
+  and a message in another language is still answered in the chosen one.
+
+`core/persona.py` says the persona's wishes never override `[LANGUAGE]`, so a
+wish about language cannot fight the setting either.
+
+**Every layer asks this same ladder** — `core/language.py:decided()` is the one
+implementation, and these are its callers:
+
+| What | Calls |
+|---|---|
+| the rule the model reads | `core/language.py:language_rule()` → `main._language_rule()` → `{language_rule}` in `core/prompt.txt` |
+| the plugins that name a language in their own prompt | `core/language.py:current()` and `reply_language()` |
+| the opening briefing | `core/briefing.py:language()` and `main.py` (`_send_startup_briefing`) |
+| the news alerts | `main.py` (`_routine_news_watch`) |
+| the **voice** that reads the answer aloud | `core/language.py:voice_language()` → `providers/engine_pipeline.py` |
+
+**Rung 3 needs `py3langid`.** The language of a *typed* message is told by
+`py3langid` (`core/language.py:written()`), and `plausible()` asks whether
+the words could be in the language being considered. Both are ordinary
+dependencies now. The identifier is a 75 MB model and takes half a second to
+load, so `core/language.py:warm()` loads it before the first conversation
+rather than in the middle of a turn.
+
+> **A second definition of the same name replaces the first, silently.**
+> `core/language.py` once had two functions called `warm()`: one loaded the
+> identifier, the other built the list of language names. The second one won,
+> and the identifier was never loaded at startup — every typed message paid
+> for the model. The first is now `_warm_identifier()`. When a module grows a
+> function, check that the name is not already taken.
+
+**Changing the language from a request.** "Fala inglês a partir de agora" is
+caught twice, because the two halves fail differently:
+
+- `actions/set_language.py` — the tool the model calls. The rule in
+  `core/prompt.txt` tells it to call it in the same turn; the result says what
+  to do from that answer on, because the instruction the conversation runs on
+  is only rebuilt with the next conversation.
+- `core/language.py:switch_request()` — the user's own words, read by a
+  pattern, so a request is caught even when the model forgets the tool (the
+  persona wishes needed the same safety net: `core/persona.py:catch_missed`).
+  `main.py:_language_switch()` writes the setting and carries the change into
+  the turn.
+
+A language named alone is not a request: "translate this to English" and "how
+do I say download in English?" are answered, not obeyed. The pattern wants
+the NAME of a language **and** a word that says the change is permanent.
+
+The choice is made in `config/api_keys.json` through
+`memory/config_manager.py:save_speaking_language()`, never by writing the file
+by hand.
+
+## Reading a binary (`core/reverse.py`)
+
+- The REA CLI and Ghidra are **external tools**, not Python packages. `core/reverse.py`
+  finds them on this machine — REA's Ghidra provider refuses a Ghidra older than
+  12.2 and a JDK older than 25, and it does not say where it looked — then passes
+  `GHIDRA_INSTALL_DIR` and `JAVA_HOME` to every REA call. Do not assume the
+  shell that started the app has them.
+- **The target is never executed.** REA and Ghidra read the bytes; running the
+  analysed program is a separate, explicit decision. Ghidra's database is
+  temporary and the original file is never written to.
+- Every function there returns a dict with `ok` and `error` and **never raises**:
+  a missing tool, a timeout and a REA failure all come back as `ok=False`.
+- REA's command names change between versions (`analyze-native-target` does
+  not exist in 7.x — it is `analyze` now). Check `rea --help` before assuming a
+  command exists; a wrong name returns an error envelope, not a crash.
+- Analysis takes minutes on a large binary, so `actions/reverse_engineering.py`
+  runs it on a background thread and answers with one short sentence. Keep it
+  that way: the conversation must not wait for Ghidra.
+
 ## Changing the window (`gui/`)
 
 - The window is the `gui/` package: `window.py` (MainWindow — columns, drawers,
@@ -98,6 +323,298 @@ a small built-in fallback — instead of crashing.
   hex values, so the live re-theme can repaint them. Fonts come from
   `gui/style.py` — `hud_font(size)`, `mono_font(size)`, `px_font(px)` — never a
   hard-coded family.
+
+## Driving the computer (`core/screenact.py`, `core/screeninput.py`)
+
+- On a **Wayland** session the computer is driven by the compositor's own
+  tools — `grim` for pictures, `hyprctl` for windows and the pointer,
+  `wtype` for typing, `ydotool` for the button — and never by `pyautogui`
+  or `mss`, which speak X11 only. On a Wayland session they open the X
+  display (and print `Xlib: extension "MIT-SCREEN-SAVER" missing` on every
+  question) and **move nothing**: XWayland injects input into X clients, and
+  the windows on a Wayland desktop are not X clients.
+- So: type and click through `core/screenact.py` (`press`, `type_text`,
+  `click`) or through `core/screeninput.py` (the same calls with the shape
+  the plugins were written against). Capture through
+  `core/screenview.capture()`, which picks `grim` on Wayland and `mss`
+  on X11 by itself.
+- **A picture is of ONE output; the mouse is driven in the whole desktop's
+  space.** On a second monitor that output does not start at (0, 0) — on this
+  desktop it starts at x=1280 — so a picture coordinate used as a click
+  coordinate without the origin lands on the *first* monitor, 1280 pixels to
+  the left of the thing that was found. `core/screenview.picture_point()` is
+  the one conversion: picture pixels → logical units + the output's corner.
+  The OCR path and the vision path (`actions/computer_control.py:_screen_find`)
+  both go through it.
+- **On Wayland, raising a window is the compositor's job, not xdotool's.**
+  `core/appidentity.focus()` used `xdotool` and `wmctrl` for Linux, and both
+  are X11 tools: on a Wayland session they search the XWayland server, which
+  knows nothing about a native Wayland window, so they answered "no such
+  window" for a window that was plainly on the screen. The consequence was
+  "open X" for something already running reporting *no window could be
+  raised*, and the assistant launching a **second copy** of it. The Wayland
+  path is `appidentity._wayland_focus()`: find the window in
+  `core/wayland.py`'s list (by pid, or by class when the window belongs to a
+  child process) and ask the compositor. Accepted is not done — the window has
+  to be the one in front afterwards.
+- **An application the assistant OPENED is not the assistant.**
+  `actions/open_app.py` notes the process it started
+  (`appidentity.remember_opened()`), and the guard that ends processes asks
+  that note before it refuses. Without the note, "open the editor" and then
+  "close the editor" answered *"that process belongs to the assistant, so
+  nothing was closed"* — because the application was a child of the
+  assistant. The note has to be made on **every** launch path (the plain
+  binary, the terminal, macOS, Windows), not only on some of them.
+
+## Reading a window by name (`core/atspi.py`, `core/atspi_probe.py`)
+
+- The assistant can act on a **control by name** — the "Save" button, the
+  "Search" field — instead of on a coordinate a model guessed from a
+  picture. That is the accessibility tree, and on Linux it is AT-SPI.
+- **The coordinates AT-SPI reports are RELATIVE TO THE WINDOW on a Wayland
+  session, and the window does not start at (0, 0).** Measured here: the
+  compositor puts a window at x=1642, y=125 and AT-SPI reports that same
+  window at x=0, y=0 — the size is right and the origin is gone. On X11 the
+  same call returns the root window's coordinates, which *are* the
+  desktop's. So `core/atspi.window_origin()` is the one place that knows
+  whether the corner has to be added, and `core/screenview.py` adds it.
+  A control read without that addition is clicked 1642 pixels to the left
+  of itself.
+- **The bridge belongs to the SYSTEM python, not necessarily to ours.** It
+  is `gi` plus the `Atspi` typelib, and in this project's virtual
+  environment PyGObject has to be *compiled* — it has no wheel, and most
+  machines do not carry the headers. So the reading is done by
+  `core/atspi_probe.py`, a self-contained program that imports nothing from
+  `core/` and runs under whichever interpreter can reach the bridge. Both
+  were checked against each other here: the same 318 elements, to the
+  pixel.
+- **The reader is a child process on purpose.** An AT-SPI query is answered
+  by the target application's own event loop; if that application is busy,
+  the query waits with it — and a thread of the assistant waits with it and
+  cannot be interrupted. In a child process the wait can be killed.
+  `core/audio_devices.py` learned the same thing about audio devices.
+- **A path is relative to the window's CHILDREN** — "0", "0.1", "0.1.2" —
+  and the window itself is "". Getting that wrong is not a small mistake:
+  with the window counted as the first step, the path of a menu named
+  "Arquivo" resolves one level too deep and lands on the item inside it, so
+  "activate the File menu" creates a new document instead.
+- **Acting on an element is not clicking it.** `core/screenact.py:
+  activate()` asks the application to perform its own control over the
+  accessibility bus: no pointer moves, nothing is synthesised, and there
+  is no coordinate that could land on the wrong thing. It is the only
+  exact way to act on a Wayland session. Where the platform publishes a
+  control but offers no action for it, the rectangle is the fallback and
+  the report says which one happened.
+- The three tool actions are `list_elements` (what the window in front
+  publishes), `click_element` and `type_in_element` (act on it by name).
+  `screen_find` and `screen_click` stay for what the tree does not publish
+  — a game, a canvas, a drawing of a button.
+- `python tools/validate_accessibility.py` is the check that says whether
+  this works on this desktop: it opens an application, reads its controls
+  by name, checks that their rectangles are where the compositor says the
+  window is, opens a menu by name and presses an item inside it by name —
+  without a single coordinate.
+
+- **The rate of the microphone is negotiated with the device**
+  (`core/audio_devices.negotiate_rate`). The app speaks 16 kHz to the
+  model, but a device whose driver only accepts 44.1 kHz must be opened at
+  44.1 kHz and converted on the way in (`core/resample.py`). Opening it at
+  16 kHz is a refusal, not a conversion — and the refusal is quiet: the
+  fallback (the system default) can open and record pure silence, so the
+  assistant ends up deaf with nothing wrong on the screen.
+- **Every question asked of an audio device is asked in a CHILD PROCESS**
+  (`core/audio_devices._probe_child`). Some drivers crash instead of
+  failing, and a crash in the enumeration took the whole assistant down at
+  startup.
+- The window's identity comes from **the name of the executable**, not from
+  Qt. On Wayland the compositor shows a window under the application id the
+  client declares, and Qt derives that id from the executable's file name
+  with the last dot-suffix removed — so `python3.13` arrives at the
+  compositor as "python3", and the assistant was grouped with every other
+  Python program in the launcher.
+  - `QCoreApplication.setApplicationName()` changes no id at all.
+  - `QGuiApplication.setDesktopFileName()` does change it, but only after the
+    `QApplication` exists — which is too late: the connection to the
+    compositor is already open and the portal then complains that the
+    connection is "already associated with an application ID".
+  - So the installer **hard-links** the interpreter under the app's own name
+    (`~/.local/share/JARVIS-MarkLX/venv/bin/jarvis-marklx`) and the launcher
+    runs that one. A hard link, not a symlink: the kernel resolves a symlink,
+    so `/proc/self/exe` — and the name the compositor reads — would still be
+    the old one. The `.desktop` file's `StartupWMClass` says the same name.
+  - `ui.py:_identify_app` still sets `applicationName`/`displayName`/
+    `organizationName` before the `QApplication` exists, because that is
+    what the X11 `WM_CLASS` and the taskbar read. Note that
+    `setApplicationDisplayName` lives on `QGuiApplication`, not on
+    `QCoreApplication` — asking the wrong class raises `AttributeError`, and
+    a blanket `except` would silently skip the line below it too.
+
+## Installing on a machine (`tools/install_marklx.py`)
+
+- The installer owns `~/.local/share/JARVIS-MarkLX/`. It refuses to run
+  while an instance is up (`running_instances()` reads `/proc`), because an
+  install underneath a running app moves the folder the process writes the
+  API key and the memory back to.
+- The environment must stand on **this install's own runtime**
+  (`~/.local/share/JARVIS-MarkLX/python/`). It used to lean on the portable
+  CPython that JARVIS CyberBot brings along — a venv built on another
+  program's files stops working the day that program is uninstalled. The
+  runtime is copied (never moved) and `pyvenv.cfg` is rewritten; nothing of
+  CyberBot's is touched.
+- The old copies are pruned to the two newest, and the newest is the way
+  back — so it is never pruned.
+- The launcher takes a `flock`, clears `QT_QPA_PLATFORM`, rotates the log
+  between sessions and runs the named interpreter.
+- The uninstaller moves `app`, `venv` and `python` aside instead of
+  deleting them, and removes nothing of CyberBot's.
+- `python tools/install_marklx.py --check` reports what is installed without
+  changing anything; `--dry-run` prints every step.
+- The installer writes the `jarvis-mark` command into `~/.local/bin` (the
+  XDG bin dir) and **enables** the user unit `ydotoold.service` in
+  `~/.config/systemd/user/` — the button of the mouse comes from `ydotool`,
+  which needs that daemon running. Both are removed by the uninstaller.
+- `python tools/validate_wayland.py` is the real check: it captures the
+  screen, moves the pointer, types and clicks through the compositor's own
+  tools and starts the installed app.
+- `python tools/validate_computer_use.py` asks the narrower question — *can
+  the assistant really drive THIS desktop?* — and answers it with evidence:
+  the picture, the coordinates against the output's corner, the pointer where
+  the compositor says it ended up, a click that reaches a real button, text
+  that arrives in a real field, an application opened **and closed** through
+  the project's own tools, and the window list. It opens only an application
+  it created, and it never closes a window the user already had.
+- `packaging/` holds the distribution side of the same contract:
+  `packaging/common/` (systemd units, `.desktop` entries, polkit rule,
+  man page, icons), `packaging/debian/` and `packaging/arch/` (the two
+  distributions). The `.desktop` `StartupWMClass` must keep saying
+  `jarvis-marklx` — that is the application id the compositor shows.
+
+## Code style
+
+- Plain Python, standard library first; third-party packages come from
+  `requirements.txt` and nowhere else.
+- A module docstring says what the module is and, where it matters, what it
+  deliberately does not do.
+- Comments explain **why**, not what. The codebase favours long, honest
+  explanations over clever brevity.
+- Type hints on public functions; PEP 604 unions (`str | None`) are used
+  freely.
+- No linter or formatter is configured — match the style of the file you are
+  in.
+
+## Testing instructions
+
+- The tests are plain scripts, not pytest: each file has a `check()` helper,
+  prints `N passed, M failed` and exits non-zero on failure. Run them from the
+  project root, one at a time:
+  - `python core/_mark60_tests.py` — Mark LX features (imports `main.py`)
+  - `python core/_mark59_tests.py` — presence and conversation memory
+  - `python core/_aec_tests.py` — acoustic echo cancellation
+  - `python -m core._clap_tests` — clap detection
+  - `python core/_habits_tests.py` — habit learning
+  - `python core/_voice_tests.py` — voiceprint matching
+  - `python core/_reverse_tests.py` — REA/Ghidra reverse engineering
+  - `python core/_code_checks_tests.py` — the coding agent's own checker
+  - `python core/_release_files_tests.py` — what may leave the machine
+  - `python core/_wayland_tests.py` — Wayland capture and input
+  - `python core/_plugins_tests.py` — the extra plugins and the manifest
+  - `python core/_language_tests.py` — which language to answer in
+  - `python core/_resample_tests.py` — changing the rate of the audio
+  - `python core/_install_tests.py` — the installer: guards, runtime, name
+  - `python core/_app_process_tests.py` — which instances are running, and
+    how to stop one
+  - `python core/_appidentity_tests.py` — what may be closed, and what the
+    compositor's own windows have to do with it
+  - `python core/_atspi_tests.py` — reading a window by name, and acting on
+    a control
+  - `python actions/_computer_control_tests.py` — driving the computer
+  - `python actions/_open_app_tests.py` — opening an application, and noting
+    the process it started
+  - `python tools/_jarvis_mark_tests.py` — the `jarvis-mark` command
+  - `python -m providers._tests` — provider self-test
+- Two of them must run as modules (`-m`), not as file paths: `_clap_tests`
+  imports `core.clap`, so `python core/_clap_tests.py` dies with
+  `ModuleNotFoundError: No module named 'core'` — the script's own directory
+  lands on `sys.path` instead of the project root.
+- Run `python setup.py` first. Several of these import the app's own
+  dependencies (`numpy`, `sounddevice`, `google-genai`) and stop with
+  `ModuleNotFoundError` when they are missing. `_mark59_tests.py` and
+  `_habits_tests.py` need nothing installed.
+- The voiceprint test reads the **real** 29 MB model in `models/voice/` when
+  `onnxruntime` is installed, and asserts on the real thing: a 512-dimension
+  voiceprint of unit length, under 150 ms for three seconds of audio. Both
+  `onnxruntime` and `py3langid` are ordinary dependencies now (`requirements.txt`),
+  not extras — a 29 MB model with nothing to run it is dead weight, and a
+  language detector that is never installed is a rung of the ladder that does
+  not exist.
+- `setup.py` needs an interpreter that has pip — see "Setup commands" above.
+- The baseline measured on 2026-12-03: **1182 checks, 1182 passing** —
+  54 (mark60) + 51 (mark59) + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
+  + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
+  + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
+  + 19 (app_process) + 27 (appidentity) + 31 (atspi) + 29 (computer_control)
+  + 8 (open_app) + 31 (jarvis_mark) + 125 (providers).
+- The suite used to carry one failure, and it was not "theirs": `core/_plugins_tests.py`
+  failed "guarded and unguarded do not overlap", because
+  `tools/extras_manifest.json` listed `shopping_list`, `spaced_repetition` and
+  `water_reminder` in BOTH `guarded` and `unguarded`. The installed copies in
+  `plugins/` carry `"guarded": True` and the manifest's own notes say the
+  same, so the stale `unguarded` list was the wrong half — dropping those
+  three names from it made the suite green.
+- On a real desktop, `python tools/validate_computer_use.py` is the check that
+  says whether the assistant can drive it: it opens an application through
+  `actions/open_app.py`, closes it through `actions/computer_control.py`, and
+  checks that the window appeared and went away. On this machine it reports
+  **18 ok, 0 failed** — from the source tree and from the installed copy
+  alike.
+- `python tools/validate_accessibility.py` is the other one: it proves the
+  assistant can act on a CONTROL BY NAME rather than on a coordinate. On
+  this machine it reports **20 ok, 0 failed**.
+- Each module has a matching test file (`core/aec.py` → `core/_aec_tests.py`,
+  `core/voiceid.py` → `core/_voice_tests.py`, `actions/computer_control.py` →
+  `actions/_computer_control_tests.py`, `providers/` →
+  `providers/_tests.py`). Add a `check()` for every new behaviour to the file
+  that covers that module.
+- The built-in agent **does** run these by itself: `detect_stack()` in
+  `core/code_checks.py` recognises a script-style suite (a `*_tests.py` file
+  with a `check()` helper) and runs it with the project's interpreter — the
+  `unittest` command it would otherwise pick finds nothing here, and
+  "no tests ran" used to be reported as a pass. A file inside a package is
+  run as a module (`python -m core._thing_tests`), because running it as a
+  path puts the package directory on `sys.path` instead of the project root.
+- `core/code_checks.py` also imports changed modules and calls changed plugins
+  on a worker thread with a Qt event loop (`core/_smoke_harness.py`) — the
+  arrangement that exposes a plugin building widgets off the Qt thread.
+
+## Version control and commits
+
+- This workspace is **not** a git repository yet: there is no `.git` here, so
+  nothing in it can be committed until `git init` is run. `.gitignore` and
+  `.gitattributes` are already in place and already exclude the keys, the
+  memories, the generated reports and the cloud state — keep them that way
+  before the first commit.
+- When the history exists: commit `AGENTS.md` too — the file IS the
+  agent-facing project definition, and a rule that only lives in one
+  contributor's checkout is a rule that gets broken.
+- Commit messages: one line, imperative, describing the change
+  (`fix: negotiate the mic rate with the device`).
+- Never commit keys, tokens, certificates, `config/api_keys.json`, the
+  memories or `reports/`.
+
+## Security
+
+- `config/api_keys.json` holds the user's keys and settings. Never write that
+  file directly — go through `memory/config_manager.py`.
+- `.gitignore` already excludes `config/api_keys.json`, `config/certs/`,
+  `memory/long_term.json`, `memory/conversations/`, `providers/voices/`,
+  `reports/`, `cloud_state/` and `.env*`. Keep it that way: never commit keys,
+  tokens or certificates.
+- Voiceprints, conversation history and the habit record stay on this machine
+  in `memory/` — they are never part of an upload.
+- A plugin that reads private data or acts on the computer must set
+  `"guarded": True` in `PLUGIN` (see "Plugins" above).
+- Background agents in `core/tasks/` get tools that observe, not tools that
+  act (`core/tasks/tools.py`).
 
 ## General
 

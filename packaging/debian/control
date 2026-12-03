@@ -1,0 +1,86 @@
+Source: jarvis-marklx
+Section: utils
+Priority: optional
+Maintainer: JARVIS Mark LX <jarvis@marklx.local>
+Build-Depends:
+ debhelper-compat (= 13),
+ dh-python,
+ python3-all,
+ python3-pip,
+ python3-venv,
+ desktop-file-utils,
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Homepage: https://github.com/anarcoxd/jarvis-marklx
+
+Package: jarvis-marklx
+Architecture: all
+Depends:
+ ${misc:Depends},
+ python3 (>= 3.11),
+ python3-pyqt6,
+ python3-numpy,
+ python3-sounddevice,
+ python3-httpx,
+ python3-requests,
+ python3-certifi,
+ python3-bs4,
+ python3-psutil,
+ python3-pil,
+ python3-cryptography,
+ python3-fastapi,
+ python3-uvicorn,
+ python3-multipart,
+ python3-qrcode,
+ python3-openpyxl,
+ python3-pypdf,
+ python3-docx,
+ python3-babel,
+ python3-paho-mqtt,
+ python3-googleapi,
+ python3-google-auth,
+ python3-send2trash,
+ python3-lxml,
+ python3-av,
+ alsa-lib,
+ libxkbcommon-x11,
+ xcb-util-cursor,
+ xcb-util-wm,
+ xcb-util-keysyms,
+ xcb-util-renderutil,
+ xcb-util-image,
+ xcb-util-xinerama,
+ xcb-util-icccm,
+ libxkbcommon,
+ wayland-protocols,
+ util-linux,
+ bash,
+ xdg-utils,
+Recommends:
+ grim,
+ wtype,
+ ydotool,
+ hyprland,
+ wl-clipboard,
+ pulseaudio-utils,
+ brightnessctl,
+ playerctl,
+ yt-dlp,
+ ffmpeg,
+Suggests:
+ python3-playwright,
+ ttf-dejavu,
+Description:
+ Voice assistant that hears, sees, speaks and drives the computer.
+ .
+ JARVIS Mark LX listens through the microphone, watches the screen, answers
+ out loud and drives the computer: windows, files, the browser, the terminal.
+ .
+ On a Wayland session it uses the compositor's own tools, because Wayland
+ does not let one program drive another through the display server: grim for
+ the picture, hyprctl for the windows, wtype for the keyboard and ydotool
+ for the mouse button. On an X11 session it uses the X11 tools instead.
+ .
+ It speaks the language you ask it in, keeps what you tell it on this
+ machine, and asks for confirmation before it does anything that touches
+ your private data.

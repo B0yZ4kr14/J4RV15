@@ -1,5 +1,5 @@
 """
-MARK LIV — one-time setup.
+MARK LX — one-time setup.
 
 Installs the Python dependencies for THIS operating system only: the OS-specific
 packages in requirements.txt carry `sys_platform` markers, so a macOS or Linux
@@ -29,6 +29,68 @@ def _run(label: str, args: list[str]) -> None:
     subprocess.run(args, check=True)
 
 
+def _install_accessibility_bridge() -> None:
+    """Put the AT-SPI bridge in this environment, if it can be put there.
+
+    NOT A REQUIREMENT, AND NOT A FAILURE
+        PyGObject compiles against the system's GObject-introspection
+        headers, and no wheel exists for it. On a machine without
+        libgirepository-2.0-dev the build fails — and that must not fail
+        the install, because the bridge does not NEED this environment: it
+        belongs to the system python on every desktop that ships GTK, and
+        core/atspi.py looks for it there.
+
+        So this is an attempt, not a requirement, and the report says
+        plainly which of the two the app ends up with.
+    """
+    print("\n▶ The accessibility bridge (reading a window's controls by name)")
+
+    # Already there? Then there is nothing to build, and saying so is
+    # better than rebuilding it.
+    try:
+        import gi  # noqa: F401
+        gi.require_version("Atspi", "2.0")
+        from gi.repository import Atspi  # noqa: F401
+        print("   ✓ this environment can already reach AT-SPI")
+        return
+    except Exception:
+        pass
+
+    try:
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "PyGObject>=3.50,<4"],
+            check=True,
+        )
+        print("   ✓ PyGObject is installed — the assistant can read the "
+              "controls of a window by name")
+        return
+    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+        print(f"   ⚠️  PyGObject could not be built here ({exc}).")
+
+    # The system python is the normal answer, and it is usually already
+    # there. Say what to do when it is not.
+    for candidate in ("/usr/bin/python3",):
+        if not Path(candidate).exists():
+            continue
+        try:
+            result = subprocess.run(
+                [candidate, "-c",
+                 "import gi; gi.require_version('Atspi','2.0'); "
+                 "from gi.repository import Atspi"],
+                capture_output=True, timeout=15)
+        except Exception:
+            continue
+        if result.returncode == 0:
+            print(f"   ✓ the system python ({candidate}) has the bridge — "
+                  f"that is the one the assistant will use")
+            return
+    print("   ⚠️  no AT-SPI bridge was found. The assistant will read the "
+          "screen as a picture instead of by name.")
+    print("      On Debian/Ubuntu:  sudo apt install python3-gi "
+          "gir1.2-atspi-2.0")
+    print("      On Arch:            sudo pacman -S python-gobject")
+
+
 def _check_python() -> None:
     """Fail immediately and clearly rather than deep inside a pip resolver.
 
@@ -47,7 +109,7 @@ def _check_python() -> None:
               f"{MAX_PY[0]}.{MAX_PY[1]} and run setup with that.")
         return
     if v < MIN_PY:
-        print(f"\n❌ Python {v[0]}.{v[1]} detected — MARK LIV needs at "
+        print(f"\n❌ Python {v[0]}.{v[1]} detected — MARK LX needs at "
               f"least Python {MIN_PY[0]}.{MIN_PY[1]}.")
         print("   Install a supported version and run setup with it, e.g.:")
         print(f"     py -{MIN_PY[0]}.{MIN_PY[1]} setup.py        (Windows)")
@@ -67,7 +129,7 @@ def _check_assets() -> None:
 
 
 def main() -> None:
-    print(f"⚙  MARK LIV setup — detected OS: {OS or 'unknown'}, "
+    print(f"⚙  MARK LX setup — detected OS: {OS or 'unknown'}, "
           f"Python {sys.version_info[0]}.{sys.version_info[1]}")
     _check_python()
 
@@ -88,6 +150,25 @@ def main() -> None:
         print(f"\n⚠️  Playwright browsers were not installed ({e}).")
         print("    Everything except browser automation works. Retry later with:")
         print(f'    {sys.executable} -m playwright install chromium firefox')
+
+    # ── The accessibility bridge (Linux) ──────────────────────────────────────
+    # The assistant can act on a control BY NAME — the "Save" button — when
+    # the platform publishes the window's controls. That needs the AT-SPI
+    # bridge, and it comes in two shapes:
+    #
+    #   * the SYSTEM python, with `gi` and the Atspi typelib. Every desktop
+    #     that ships GTK already has it, and it costs nothing to install.
+    #   * THIS environment, with PyGObject and python3-pyatspi.
+    #
+    # PyGObject is a SOURCE package: it compiles against the system's
+    # GObject-introspection headers, and no wheel exists for it. So it is
+    # installed HERE, separately, and a failure is not a failure of the
+    # install — the system bridge is there and the app finds it by itself.
+    # Putting it in requirements.txt would break the whole install on every
+    # machine without libgirepository-2.0-dev, for a feature that works
+    # without it.
+    if OS == "Linux":
+        _install_accessibility_bridge()
 
     _check_assets()
 

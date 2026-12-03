@@ -1,0 +1,96 @@
+#!/usr/bin/make -f
+# debian/rules — build the Ubuntu/Ubuntu-derived package.
+#
+# The program is a directory of Python modules, not a Python distribution
+# with entry points, so it is installed the way a program is: the code in
+# /usr/lib/jarvis-marklx, the launcher in /usr/bin, the desktop entry in
+# /usr/share/applications.
+#
+# The venv is built HERE, at package build time, not at install time: a
+# package that reaches the network when it is installed is a package that
+# fails to install on a machine without a network. It is built with
+# --system-site-packages, so the Qt, numpy and audio libraries are the
+# ones this distribution was built against; only the few libraries the
+# distribution does not ship are installed into the venv.
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+export PYBUILD_DISABLE = 1
+
+PKG      := jarvis-marklx
+APPDIR   := debian/$(PKG)/usr/lib/$(PKG)
+SHAREDIR := debian/$(PKG)/usr/share/$(PKG)
+BINDIR   := debian/$(PKG)/usr/bin
+
+# The libraries this distribution does not ship.
+PIP_REQUIREMENTS := \
+    google-genai>=2.8.0,<3 \
+    onnxruntime>=1.17,<2 \
+    py3langid>=0.4,<1 \
+    python-pptx>=1.0,<2 \
+    python-pdfplumber>=0.11,<1 \
+    python-sgp4>=2.23,<3 \
+    python-tinytuya>=4.0,<5 \
+    ddgs>=9,<10 \
+    youtube-transcript-api>=1.0,<2
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	# The code itself needs no build step.
+	install -d $(APPDIR)
+	for d in core gui plugins Plugins_Extras actions providers memory dashboard agents locales; do \
+	    if [ -d "$$d" ]; then cp -a "$$d" $(APPDIR)/; fi; \
+	done
+	for f in main.py ui.py setup.py requirements.txt; do \
+	    if [ -f "$$f" ]; then cp -a "$$f" $(APPDIR)/; fi; \
+	done
+	# The tests do not belong in a system package.
+	find $(APPDIR) -name '__pycache__' -type d -prune -exec rm -rf {} +
+	find $(APPDIR) -name '*_tests.py' -delete
+	find $(APPDIR) -name '*.pyc' -delete
+	# The marker that tells core/paths.py the code folder is read-only.
+	install -Dm644 /dev/null $(APPDIR)/.system-install
+	# The data that ships with the program.
+	install -d $(SHAREDIR)
+	for d in models locales agents; do \
+	    if [ -d "$$d" ]; then cp -a "$$d" $(SHAREDIR)/; fi; \
+	done
+	# The venv.
+	python3 -m venv --system-site-packages $(APPDIR)/venv
+	$(APPDIR)/venv/bin/pip install --no-cache-dir --disable-pip-version-check \
+	    $(PIP_REQUIREMENTS)
+	# Strip the bytecode caches the venv build left behind.
+	find $(APPDIR)/venv -name '__pycache__' -type d -prune -exec rm -rf {} + || true
+
+override_dh_auto_install:
+	install -Dm755 packaging/common/jarvis-marklx-launcher $(BINDIR)/$(PKG)
+	install -Dm644 packaging/common/jarvis-marklx.desktop \
+	    debian/$(PKG)/usr/share/applications/$(PKG).desktop
+	install -Dm644 packaging/common/jarvis-marklx-autostart.desktop \
+	    debian/$(PKG)/etc/xdg/autostart/$(PKG)-autostart.desktop
+	install -Dm644 packaging/common/jarvis-marklx.1 \
+	    debian/$(PKG)/usr/share/man/man1/$(PKG).1
+	install -Dm644 packaging/common/jarvis-marklx.metainfo.xml \
+	    debian/$(PKG)/usr/share/metainfo/$(PKG).metainfo.xml
+	for icon in packaging/common/icons/hicolor/*/apps/$(PKG).png; do \
+	    size=$$(basename $$(dirname $$(dirname $$icon))); \
+	    install -Dm644 $$icon \
+	        debian/$(PKG)/usr/share/icons/hicolor/$$size/apps/$(PKG).png; \
+	done
+	install -Dm644 packaging/common/jarvis-marklx.service \
+	    debian/$(PKG)/usr/lib/systemd/user/$(PKG).service
+	install -Dm644 packaging/common/ydotoold.service \
+	    debian/$(PKG)/usr/lib/systemd/user/ydotoold.service
+	install -Dm644 packaging/common/99-jarvis-marklx.rules \
+	    debian/$(PKG)/usr/lib/udev/rules.d/99-jarvis-marklx.rules
+
+override_dh_auto_test:
+	# The tests are plain scripts that need the assistant's own
+	# dependencies; they are run by the developer, not by the build.
+	true
+
+override_dh_auto_clean:
+	rm -rf debian/$(PKG)
+	rm -rf debian/.debhelper debian/files debian/substvars debian/tmp
+	find . -name '__pycache__' -type d -prune -exec rm -rf {} + || true

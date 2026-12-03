@@ -1,4 +1,4 @@
-# ⚙️ MARK LVII (57)
+# ⚙️ MARK LX (60)
 ### The Ultimate Cross-Platform Personal AI Assistant — By FatihMakes
 
 > 📺 **[Watch the full setup video on YouTube](https://www.youtube.com/@FatihMakes)**
@@ -9,61 +9,232 @@ A real-time voice AI that can hear, see, speak, and control your computer — on
 
 ## ✨ Overview
 
-Mark LVI let you choose what runs the assistant. **Mark LVII gives it work that
-carries on while you are not watching.**
+Mark LIX noticed whether you were there. **Mark LX knows who is talking, and listens
+while it talks.**
 
-Say *"research this for ten minutes"* or *"tonight at two, compare these three"*
-and the conversation goes on while a background agent does it — reading sources
-in full, checking every quote it uses against the page it came from, and writing a
-cited report that is announced when it is ready. A crash, a restart or a machine
-switched off costs one step of that work, never the whole of it.
+It **recognises your voice.** Twenty seconds of you talking and JARVIS knows you —
+and anyone else you introduce, by name. A voice it does not know is treated as a
+guest: answered when it says *"Jarvis"*, never given your messages, files or
+memories. The television, which never says its name, is ignored. A voice that
+sounds like you but not quite — a cold, a whisper — is still answered, and anything
+sensitive just waits for a tap on **CONFIRM**. Nobody is locked out on a voice alone.
 
-Everything the assistant used to do unprompted — the opening briefing, the
-check-in after a quiet spell, the news watch, reminders — was four separate
-hand-written schedules. They are now one **routine engine**, and they are yours to
-change by voice: *"move the briefing to 08:30"*, *"every Friday at 17:00 remind me
-to send the report"*, *"don't talk to me unprompted between 23:00 and 07:00"*.
+It **can be interrupted.** Its own voice is taken out of the microphone as it
+speaks, so you can talk over it the way you would talk over a person — it stops,
+and hears what you started to say. It never answers itself.
 
-And the HUD became a command center: glass panels, live gauges, a transcript-style
-log, a three-dimensional reactor core, and one panel that shows every task and
-routine at a glance.
+It **notices your habits.** Spotify at eleven every night, the lamp at half past
+eight on weekdays — after a few days it asks, once, whether it should just do it.
+Say yes and it is a routine; say no and it never asks again.
 
-**Nothing new is installed.** The task engine, the research pipeline and the
-routines use only what the app already had.
+It **becomes who you want it to be.** *"Call me boss"*, *"be more casual"*, *"stop the
+jokes"*, *"longer answers"* — in any language, kept for every conversation after,
+until you say *"be yourself again"*.
+
+It **does not act on a passing remark.** Everything said in the room reaches it, and a
+voice assistant used to take *"where is the gun?"* from a game as a reason to phone
+you. Before it calls, sends, closes or looks at your screen, it checks that you
+actually asked.
+
+**Nothing is sent anywhere.** The voice model runs on your computer; voiceprints and
+the habit record stay in `memory/` and are kept out of any upload.
 
 ---
 
-## 📦 Mark LVI, in short
+## 🆕 What's New in Mark LX
 
-Until now this was a Gemini assistant, and only that. If you had no quota left, no
-connection, or a rule that says your microphone does not leave the building, you
-had no assistant. Mark LVI adds a second way to hold the conversation — speech
-recognition, a language model and a voice, assembled from parts you pick in
-⚙ → **ENGINE & PROVIDERS** — and a way to point the assistant's own background
-requests at a different model without touching the voice at all.
+### 🗣️ Voice recognition — "only you", without locking you out
 
-The local model can be on your machine (Ollama, LM Studio, llama.cpp, vLLM) or
-somebody else's API (OpenAI, Groq, DeepSeek, Mistral, xAI, OpenRouter, Together).
-Both are the same setting, because all of them speak the same protocol.
+| The voice is… | JARVIS… |
+|---|---|
+| you, clearly | does everything, as before |
+| someone you enrolled (*"Jarvis, learn my sister's voice"*) | answers them by name; their own requests are fine, your private data is not theirs |
+| probably you, but not clearly (a cold, noise, distance) | talks normally; a sensitive action shows **CONFIRM** on screen — once you confirm, that voice is learned too |
+| unknown | a guest: answered only when it says the assistant's name (a TV never does); sensitive actions need **CONFIRM** |
+| its own, coming back from the speakers | ignored |
 
-**None of it costs anything if you do not use it.** On a default install the
-`providers/` folder is never imported — not at startup, not on a tool call, not
-when the settings drawer opens. Measured: the decision takes **0.16 ms** and
-loads nothing. The folder can be deleted, and deleting it changes nothing.
+- **Enrol by talking:** *"Jarvis, learn my voice"* and talk naturally for about 20
+  seconds. *"Who do you know?"*, *"forget my voice"*, *"make Ali family"*, *"answer
+  strangers always / only when they say your name / never"*.
+- **Thresholds are learned, not tuned:** each person's own enrolment sets how far
+  their voice may wander, voices of strangers that came close raise the bar, and
+  every clearly-recognised sentence keeps following your voice as it changes.
+- **Sensitive actions** (`voice_id.guarded_tools`: messages, files, email, calendar,
+  the screen agent, system settings…) are confirmed on screen for an unsure or
+  unknown voice — never refused outright. A plugin joins the list with
+  `"guarded": True` in its `PLUGIN` dict.
+- **No delay:** the voiceprint (CAM++, ONNX, ~25 ms on the CPU) is computed *beside*
+  speech recognition. The model (~30 MB) is in `models/voice/`; if it is missing it
+  is downloaded the first time someone enrols.
+- Works with the local pipeline fully; with Gemini Live (which keeps the audio) it
+  guards sensitive actions.
 
-Everything the assistant already does carries over untouched. A local engine
-inherits the avatar, the lip-sync, the self-echo guard, push-to-talk, the wake
-word, memory, undo, the confirmation gate and every action and plugin — because
-it enters through the same door the Live session always did.
+### ✋ Real interruption — talk over it
 
-Mark LVI also changes what the assistant is allowed to CLAIM. Every tool that
-drives an application now answers with what it observed rather than with what it
-attempted: `done` means it was checked, `unverified` means the request went out
-and could not be confirmed — and the assistant says exactly that instead of
-rounding it off to "done". Opening an app watches the process table for it.
-Closing one asks the application politely, then checks whether it went.
+- An adaptive echo canceller (`core/aec.py`, the two-filter arrangement of speex /
+  WebRTC) subtracts what is being played from the microphone. It finds the delay
+  between the speakers and the microphone itself, learns the room within a couple
+  of sentences and keeps up with volume changes.
+- While it talks, the cleaned microphone is listened to locally. About a third of
+  a second of you talking over it and it stops — the sound card's buffer is
+  dropped too — and what you began to say is passed on, so your first words are
+  not lost.
+- It does not interrupt itself: a would-be interruption that sounds like its own
+  voice is rejected, and the bar rises for that room.
+- About 2 ms of arithmetic per 64 ms of microphone audio, only while something is
+  playing — the reply is not a millisecond later.
+- `barge_in.mode`: `auto` (after it has heard the room for a few sentences), `on`,
+  `off`. With speakers much louder at the microphone than you are, it waits for
+  you to be clearly louder rather than guess.
+- **Microphones that process the sound** (noise removal, AI voice filters) return
+  the assistant's voice so changed that no canceller can subtract it. The room's
+  echo is then judged by how loud it comes back — learned only from moments when
+  the assistant is clearly talking, never from yours — and a person is told apart
+  by the pitch of a voice, so a keyboard or a click never stops it.
+- **Speakers turned right up:** when the microphone clips on the assistant's own
+  voice, nobody can be heard over it, and it does not try. If it ever stops and
+  then hears its own words come back, it knows it interrupted itself: twice in two
+  minutes and voice interruption pauses for five, with a line saying so — no loop.
 
-It's not just an assistant — it's an extension of your digital life.
+### 🔁 Habit learning
+
+- What you ask for (spoken or typed) is noted — the tool and its short settings,
+  never free text. Routines and guests do not count.
+- A habit is the same action on 5 of the last 21 days, within 45 minutes of the same
+  time — weekdays, weekends or every day — or right after JARVIS starts. All of
+  these are settings (`habits`).
+- One suggestion a day at most, at a quiet moment (quiet hours apply). Yes makes
+  a routine; no is remembered for good. *"What habits have you noticed?"*,
+  *"forget my habits"*.
+
+### 🎭 Personality — the assistant you want
+
+- Say how it should be, and it stays that way: what to call you, its tone, humour,
+  how long it answers, how proactive it is, a catchphrase, things to avoid.
+  *"Call me boss"*, *"be more casual"*, *"bundan sonra bana kaptan de"*.
+- **No list of allowed styles.** Each wish is an aspect and how — named by the model
+  from your own words — and setting the same aspect again replaces it, so *"be more
+  formal"* after *"be casual"* does not pile up.
+- It is written into every conversation's instructions, last, so your wishes win
+  over the default voice — in answers, the briefing, routines and the short
+  *"checking it now"* line before a tool. Honesty about results, safety,
+  confirmations and the language rule stay above it.
+- **Agreed in words, kept anyway.** Measured with the real model, about half the
+  time it said *"Got it, boss"* and saved nothing. After such an answer a small
+  model reads your words once more and keeps the wish.
+- *"What do you call me?"*, *"stop calling me boss"*, *"be yourself again"*. A wish
+  for one answer only (*"explain this one in detail"*) is just answered, not kept.
+  Stored in `config/api_keys.json` under `persona`.
+
+### 🛑 "Did you actually ask?" — no action on a passing remark
+
+- Measured on a real session: *"Where is the gun? I'm still… Ah!"* — said while
+  playing a game — made the assistant phone the user, twice, and take a screenshot;
+  *"how am I going to close it?"*, said to nobody, closed an app. Telling the model
+  in its instructions that not every remark is a request did not stop it.
+- Now, before a tool with consequences runs — the guarded tools (messages, calls,
+  controlling the computer, files, settings…) and looking at the screen or the
+  camera — one short question goes to a small, separate model: here are the words
+  the user said, here is the action; did they ask for it? About 0.7 s, any language.
+- Measured: every real request still ran (*"close Notepad"*, *"Discord'u kapat"*,
+  *"send Ali a WhatsApp…"*, *"what's on my screen?"*); none of the remarks acted on
+  anything — it answers them in a few words instead.
+- Only turns you started are checked, not routines. If the check cannot be made
+  (offline, a busy key), it does not block: the assistant works as before.
+
+### 🧩 Smaller things
+
+- Started by a clap, the window opens **full screen** (clap launcher menu → *Open
+  full screen* to turn it off).
+- **The answer after an interruption is heard.** With the local pipeline, talking
+  over an answer stopped it — and then swallowed the next answer, unheard and
+  unlogged. Fixed.
+- **Muting the microphone also stops voice interruption.**
+- **An empty reply is asked again, once.** A model that answers a sentence with
+  nothing is told so and answers it.
+- **No bundled plugins — and a curated pack beside them.** Mark LX itself ships
+  clean: `plugins/` holds only the template and the shared WhatsApp driver. The
+  collection in `Plugins_Extras/` is a separate, documented pack:
+  `tools/install_plugins.py` reads `tools/extras_manifest.json` — one decision
+  per file, `guarded`, `unguarded`, `precedence`, `skip` — and installs exactly
+  what that record says, then validates the result against the JARVIS plugin
+  loader. `PLUGINS_EXTRAS_ARQUITECTURE.md` is what the analysis found.
+
+---
+
+## 📦 Previously, in Mark LIX
+
+### 🚶 Presence — it knows when you are away
+
+| You… | JARVIS… |
+|---|---|
+| lock the screen, say *"I'm going out"*, or leave keyboard, mouse and microphone idle for 10 minutes | considers you away |
+| are away when a task finishes, news arrives on a watched topic or a plugin has an update | holds it instead of saying it to nobody |
+| are away when the quiet-spell check-in comes due | skips it — it would be stale by the time you are back |
+| are away, only idle, when a reminder you set comes due | still says it (you may be watching a film), and mentions it again when you are back |
+| come back | welcomes you back with what came in, briefly — or says nothing at all after a short break with nothing to report |
+| come back while it sleeps (wake word) | shows the list on screen instead of speaking |
+
+- **No camera, nothing recorded.** Windows reads the last input time and the lock
+  screen; macOS the HID idle time; Linux X11 the screen-saver idle time and
+  logind's lock hint. Where a system reports none of these (Wayland), it never
+  guesses from silence — only a locked screen or your own words count.
+- Its own hands don't count: while the screen agent moves the mouse, that is not
+  you coming back.
+- By voice: *"how do you know I'm here?"*, *"consider me away after 20 minutes"*,
+  *"don't greet me when I come back"*. In ⚙ → SETUP: **PRESENCE: ON/OFF**.
+
+### 💬 Conversation memory — "what did we talk about?"
+
+- Every exchange is written to `memory/conversations/YYYY-MM-DD.jsonl` on a
+  background thread — the voice loop never waits for the disk.
+- When you leave, and when JARVIS closes, the stretch of conversation is turned
+  into a one-or-two-sentence summary naming the concrete things — topics, names,
+  titles, decisions. The last few ride in every session's prompt, so JARVIS knows
+  what you were doing lately without being asked.
+- `recall_conversation` searches all of it locally and instantly. Words are folded
+  for case, accents and Turkish letters and matched by their stem, so *kitap*
+  finds *kitabını* and *leaks* finds *leak*. The model turns *"last week"* into
+  dates itself.
+- Private by design: kept 90 days (*"keep our conversations for a year"* changes
+  it), *"forget yesterday's conversation"* or *"forget everything we talked about"*
+  deletes them after you confirm, and **CONVERSATION MEMORY: ON/OFF** in SETUP
+  stops keeping anything new. `.gitignore` and the release tool keep them out of
+  any upload.
+
+### 👏 Clap launcher
+
+- `clap_launcher.pyw` waits in the tray and starts JARVIS on a double clap — a
+  hidden, preloaded copy appears about 0.1 s after the clap, and *"Welcome home,
+  sir."* (with your own name if you set one) plays over the opening.
+- Works on any microphone: a clap is recognised by its shape relative to the room,
+  with silence before, between and after, not by a fixed loudness. Sensitivity
+  low / normal / high, and **Learn my clap** tunes it to your microphone.
+- Always visible and always stoppable: a live status line and a dimmed icon in the
+  tray, **CLAP LAUNCHER: ON/OFF** in SETUP, one copy per user, start at login on
+  Windows, macOS and Linux. The audio is analysed on your computer and never kept.
+
+### 🎬 An opening that fits the machine
+
+A 60 fps opening, then the side panels build in one after another. It measures its
+own first frames: on a slow machine it drops the heavy layers, and on a very slow
+one it goes straight to the HUD rather than stutter.
+
+### ⚡ Faster and steadier
+
+- The line JARVIS says before a tool is heard at once — tools run beside the
+  conversation, and different tools in parallel. One acknowledgement per request.
+- The local pipeline keeps its connections warm, starts speaking at the first
+  clause, sends requests to Gemini's OpenAI endpoint with thought signatures and
+  a configurable fallback ladder, and hears short commands it used to miss.
+- *"Change the opening brief"* is saved as a routine instead of being carried out
+  on the spot.
+
+### 📦 Publishing your own copy
+
+`python tools/make_release.py` copies only what should be public into
+`<folder> - release` — no API keys, memory, conversations, logs or caches — and
+scans the copy for key shapes and personal paths before you upload it.
 
 ---
 
@@ -72,6 +243,9 @@ It's not just an assistant — it's an extension of your digital life.
 ### Core Features
 | Feature | Description |
 |---|---|
+| 🚶 Presence | Knows when you have left (screen locked, no keyboard, mouse or voice, or you said so) — holds what comes in and catches you up when you are back. No camera |
+| 💬 Conversation Memory | Every conversation kept on your computer and searchable by words and dates: *"what was that book I mentioned last week?"* |
+| 👏 Clap Launcher | A double clap starts JARVIS with a welcome over the opening — on any microphone, always visible in the tray, one click to stop |
 | 🧵 Background Tasks | Long work runs beside the conversation — checkpointed every step, resumed after a restart, stopped, finished early or re-steered by voice |
 | 🔬 Deep Research | Plans the questions, reads sources in full, checks every quote against the saved page in code, and writes a cited report in your language |
 | 🧑‍🔬 Agents as Files | An agent is a Markdown file in `agents/` — its tools, time budget and instructions. Adding one is one file |
@@ -145,7 +319,7 @@ It's not just an assistant — it's an extension of your digital life.
 
 ---
 
-## 🆕 What's New in Mark LVII
+## 📦 Previously, in Mark LVII
 
 No new dependency. Everything below is built from what the app already had: the
 Gemini ladder, the DuckDuckGo search the web tool already used, and PyQt.
@@ -795,15 +969,18 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 | **LVI** | Choose your engine · local & third-party models · Whisper + Piper in ~50 languages · language-following voice · ElevenLabs · tool budget for small models · verified outcomes instead of claimed ones · close an app by name · untrusted-content boundary · platform honesty on Wayland and macOS · hardened phone dashboard |
 | *shared* | The last five above also shipped to LIII, LIV and LV at the same time — moving up a Mark never loses them |
 | **LVII** | Background tasks · agents as files · deep research with quotes checked in code · one routine engine for briefing, check-ins, news watch and reminders · quiet hours · command-center HUD · 3-D reactor core · re-measured model ladder |
-| **LVIII+** | MCP tools · an approval policy for actions · event-driven proactivity · a knowledge folder · conversation history · interrupt by voice |
+| **LVIII** | Deck HUD · one pop-up at a time, fitted to the window · built-in camera plugins (Face Lock, Gesture Control, Holo Desk) |
+| **LIX** | Presence — held updates and a welcome back · conversation memory you can search · clap launcher · cinematic opening that adapts to the machine · a faster, steadier local pipeline · release tool |
+| **LX** | Voice recognition with guests and on-screen confirmation · real interruption with echo cancellation · habit learning · a personality you shape by voice · no action on a passing remark · full screen on a clap |
+| **LX+** | Voice recognition — answers only its owner · MCP tools · an approval policy for actions · a knowledge folder |
 
 ---
 
 ## ⚡ Quick Start
 
 ```bash
-git clone https://github.com/FatihMakes/Mark-LVII.git
-cd Mark-LVII
+# extract Mark 60.zip, then open a terminal in the "Mark 60" folder
+cd "Mark 60"
 python setup.py        # installs deps for YOUR OS + the browser automation engine
 python main.py
 ```
@@ -831,13 +1008,14 @@ python main.py
 | **A different engine** *(optional)* | Nothing extra. ⚙ → ENGINE & PROVIDERS talks to any local or hosted model over HTTP using a library the app already has |
 | **Local speech recognition** *(optional)* | `faster-whisper`, installed from the same panel. **CPU is the default** — a GPU is an option, never a requirement |
 | **Local voice** *(optional)* | `piper-tts` for a neural voice in ~50 languages, one click from the panel — or nothing at all, and it uses the voices your OS already has |
+| **Reverse engineering** *(optional)* | `rea-agents` (npm), **Ghidra 12.2+** and a **JDK 25+** let the assistant read a compiled program without running it. The JARVIS finds the Ghidra and the JDK itself — see **[REVERSE_ENGINEERING.md](REVERSE_ENGINEERING.md)** |
 
 ---
 
 ## 🗂️ Project Structure
 
 ```
-Mark LVII/
+Mark 60/
 ├── main.py                   # Core loop — Gemini Live session, audio I/O, viseme extraction, tool dispatch
 ├── ui.py                     # JarvisUI — what main.py builds and plugins receive as `player`;
 │                             #   re-exports every name the old single-file ui.py defined
@@ -878,33 +1056,8 @@ Mark LVII/
 │   ├── _template.py          # Copy this to write a new skill — one file, drop in, done
 │   │                         #   A file starting with _ is a shared driver, not a skill:
 │   │                         #   the loader skips it, and the skills beside it import it.
-│   ├── _whatsapp_core.py     # Shared WhatsApp driver — desktop app or Web, all three OSes
-│   ├── whatsapp_call.py      # Place and end WhatsApp voice / video calls
-│   ├── whatsapp_guard.py     # Answer, decline or auto-reply to INCOMING WhatsApp calls
-│   ├── telegram_remote.py    # Drive JARVIS from anywhere over Telegram
-│   ├── chat_takeover.py      # Reads an on-screen chat and replies in it
-│   ├── screen_agent.py       # Looks at the screen and works it, step by step
-│   ├── gmail_control.py      # Read, search, send and draft email
-│   ├── calendar_control.py   # Read and create calendar events
-│   ├── obsidian_vault.py     # Read and write notes in an Obsidian vault
-│   ├── document_review.py    # Review a document and report what should change
-│   ├── excel_writer.py       # Spreadsheet output
-│   ├── code_helper.py        # Write and run small programs
-│   ├── dev_agent.py          # Multi-file project work
-│   ├── image_generator.py    # Generate images
-│   ├── upload_video.py       # Upload the video on your Desktop to YouTube
-│   ├── youtube_video.py      # Search, summarise and fetch transcripts
-│   ├── printer_control.py    # 3D printers, over MQTT
-│   ├── home_assistant.py     # Smart-home devices
-│   ├── game_updater.py       # Update or install games through their launcher
-│   ├── flight_finder.py      # Flight search
-│   ├── shopping_list.py      # Shopping list
-│   ├── pomodoro.py           # Pomodoro timer
-│   ├── water_reminder.py     # Hydration reminders with intake tracking
-│   ├── quiz.py               # Spoken quizzes
-│   ├── spaced_repetition.py  # Flashcard review
-│   ├── calorie_counter.py    # Food through the webcam
-│   └── pushup_counter.py     # Counts pushups through the webcam
+│   └── _whatsapp_core.py     # Shared WhatsApp driver — desktop app or Web, all three OSes
+│                             #   (send_message uses it). Add your plugins here.
 ├── actions/                  # Bundled skills — each self-describes via a TOOL dict + handler
 │                             #   Everything here drives the COMPUTER, which is what decides
 │                             #   whether a new skill belongs in this folder at all.
@@ -925,17 +1078,29 @@ Mark LVII/
 │   ├── send_message.py       # Messaging integration
 │   ├── weather_report.py     # Live weather data
 │   ├── video_player.py       # Plays video on the HUD, where the avatar normally is
+│   ├── presence.py           # "I'm heading out" · presence status and settings
+│   ├── recall_conversation.py # Searches earlier conversations · on/off · forget
+│   ├── reverse_engineering.py  # Reads a binary WITHOUT running it — REA + Ghidra
 │   └── desktop.py            # Desktop and taskbar control
 ├── memory/
 │   ├── memory_manager.py     # Load/save long_term.json — sessions, monitors, identity
 │   ├── config_manager.py     # api_keys.json access — key, OS, name, voice, colour, toggles
 │   ├── long_term.json        # Persistent store — created on first run
 │   ├── routines.json         # Your routines and quiet hours (git-ignored)
+│   ├── conversations.py      # Conversation memory — kept, summarised, searched, pruned
+│   ├── conversations/        # What was said, one file a day (git-ignored)
 │   └── tasks/                # Background tasks and their step-by-step checkpoints (git-ignored)
 ├── dashboard/                # Phone control — paired by QR code, one-time key
 │   ├── server.py             # FastAPI + uvicorn; HTTP by default, HTTPS opt-in
 │   └── static/               # The phone page and its login screen
+├── clap_launcher.pyw         # Tray program: a double clap starts JARVIS
+├── tools/make_release.py     # A clean copy to publish: no keys, memory or logs
 ├── core/
+│   ├── presence.py           # Away / back from idle time, lock state and voice; held updates
+│   ├── clap.py               # Clap detection, relative to the room
+│   ├── clap_ipc.py           # Talks to the running clap launcher
+│   ├── welcome_voice.py      # The welcome line, synthesised ahead and cached
+│   ├── _mark59_tests.py      # `python core/_mark59_tests.py` — presence and conversation memory
 │   ├── tasks/                # The background task engine
 │   │   ├── engine.py         # Queue, workers, budgets, checkpoints, resume, cancel / finish / steer
 │   │   ├── research.py       # Deep research stages; quotes checked against saved pages
@@ -958,6 +1123,9 @@ Mark LVII/
 │   │                         #   reported to the user and to the model, never guessed at
 │   ├── gemini.py             # One place for every one-shot Gemini call — model ladder, timeouts,
 │   │                         #   cooldowns, and the configured provider as one more rung
+│   ├── reverse.py            # Reverse engineering: the REA CLI and Ghidra — finds a Ghidra
+│   │                         #   12.2+ and a JDK 25+ on this machine, then reads binaries
+│   │                         #   through them (never executes the target)
 │   ├── prompt.txt            # All prompt wording — {tokens} are filled from the live system at startup
 │   ├── avatar.py             # Avatar renderer — lighting, pose, expression, mouth (QPainter)
 │   ├── avatar_mesh.py        # Head geometry — loads the face, generates skull/neck/rigs
@@ -998,6 +1166,7 @@ Everything stays on your machine. There is no MARK server, no telemetry and no a
 | Background tasks, their checkpoints and saved pages | `memory/tasks/` | Delete a task's files to remove it; finished tasks beyond the latest 100 are pruned. |
 | Task reports | `reports/` | Plain Markdown. |
 | Your routines and quiet hours | `memory/routines.json` | Delete it and the built-in routines are recreated from your settings. |
+| Your conversations, word for word, and their summaries | `memory/conversations/` | Kept 90 days. Say *"forget our conversations"*, or switch **CONVERSATION MEMORY** off in SETUP. |
 
 All of them are listed in `.gitignore`, so a fork or a pull request cannot leak them by accident. **If you have already committed `config/api_keys.json` anywhere public, revoke that key** at [aistudio.google.com](https://aistudio.google.com/app/apikey) and generate a new one — removing the file in a later commit does not remove it from the history.
 

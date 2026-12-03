@@ -35,6 +35,7 @@ import asyncio
 import json
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -42,6 +43,96 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 _ok = _fail = 0
 _failures: list[str] = []
+
+
+def test_parallel_calls_without_index():
+    """Gemini sends two parallel calls whole and with no `index`: they must
+    stay two calls, not one called "home_assistantlive_panels"."""
+    from providers.llm_openai import _ToolCallBuffer
+
+    section("[P] Parallel tool calls without an index")
+    buf = _ToolCallBuffer()
+    buf.feed([{"id": "call_1", "type": "function",
+               "function": {"name": "home_assistant", "arguments": '{"action":"color"}'}}])
+    buf.feed([{"id": "call_2", "type": "function",
+               "function": {"name": "live_panels", "arguments": '{"action":"weather"}'}}])
+    calls = buf.drain()
+    check("two calls stay two", [c.name for c in calls] == ["home_assistant", "live_panels"],
+          str([c.name for c in calls]))
+    check("each keeps its own arguments",
+          [c.args for c in calls] == [{"action": "color"}, {"action": "weather"}],
+          str([c.args for c in calls]))
+    # The OpenAI shape — fragments tagged with an index — still reassembles.
+    buf.feed([{"index": 0, "id": "a", "function": {"name": "open_app", "arguments": '{"app'}}])
+    buf.feed([{"index": 0, "function": {"arguments": '_name":"x"}'}}])
+    calls = buf.drain()
+    check("indexed fragments still join", len(calls) == 1 and calls[0].args == {"app_name": "x"},
+          str([(c.name, c.args) for c in calls]))
+
+
+async def test_interactions_only_model_falls_back():
+    """A Gemini model Google serves only through its Interactions API answers
+    /chat/completions with a 400. Members got that 400 on every turn and no
+    reply; the next model must answer instead. A request that is really
+    malformed must still fail at once, not burn every spare."""
+    import httpx
+    from providers import llm_openai as L
+
+    section("[I] Interactions-API-only model -> next model")
+    refused = ('[{"error": {"code": 400, "message": "This model only supports '
+               'Interactions API.", "status": "INVALID_ARGUMENT"}}]')
+    asked: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        model = json.loads(req.content)["model"]
+        asked.append(model)
+        if model == "gemini-interactions-only":
+            return httpx.Response(400, text=refused)
+        if model == "gemini-broken-request":
+            return httpx.Response(400, text='{"error": {"message": "Invalid JSON payload"}}')
+        sse = ('data: {"choices":[{"delta":{"content":"hello from the spare"}}]}\n\n'
+               "data: [DONE]\n\n")
+        return httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})
+
+    def llm(model: str):
+        x = L.OpenAICompatLLM({"base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+                               "model": model, "api_key": "test",
+                               "fallback_models": "gemini-spare-ok"})
+        x._cl = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        x._cl_loop = asyncio.get_running_loop()
+        return x
+
+    L._gemini_rest.pop("gemini-interactions-only", None)
+    x = llm("gemini-interactions-only")
+    out = "".join([d.get("text", "") async for d in x.chat([{"role": "user", "content": "hi"}])])
+    check("the spare answers", out == "hello from the spare", out)
+    check("the refused model is set aside for a day",
+          L._gemini_rest.get("gemini-interactions-only", 0) > time.monotonic() + 3600)
+    asked.clear()
+    out = "".join([d.get("text", "") async for d in x.chat([{"role": "user", "content": "hi"}])])
+    check("the next turn does not ask it again", asked == ["gemini-spare-ok"], str(asked))
+    L._gemini_rest.pop("gemini-interactions-only", None)
+
+    asked.clear()
+    y = llm("gemini-broken-request")
+    try:
+        async for _ in y.chat([{"role": "user", "content": "hi"}]):
+            pass
+        failed = False
+    except Exception:
+        failed = True
+    check("a malformed request still fails at once", failed and asked == ["gemini-broken-request"],
+          str(asked))
+    check("the rule itself", L._model_unusable(400, refused) and L._model_unusable(404, "")
+          and not L._model_unusable(400, "Invalid JSON payload")
+          and not L._model_unusable(429, refused))
+    from core import gemini as G
+    check("the one-shot ladder sets it aside too",
+          G.is_gone_error("400 INVALID_ARGUMENT. This model only supports Interactions API."))
+    p = L.OpenAICompatLLM({"base_url": "https://example.invalid/v1", "model": "m"})
+    p.complete = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("400 " + refused))
+    ok, msg = p.probe(check_vision=False)
+    check("TEST in the panel says what to do", not ok and "Interactions" in msg and "choose" in msg, msg)
 
 
 def check(name: str, cond, detail: str = "") -> None:
@@ -957,6 +1048,71 @@ def test_voices_follow_the_language():
           not _accepts_language(SystemTTS({})))
 
 
+def test_the_voice_follows_the_chosen_language():
+    """A user who chose Brazilian Portuguese must not hear an English voice.
+
+    The pipeline used to take the language from the microphone alone: speak
+    English to the app and an English voice read the Portuguese answer. The
+    ladder in core/language.py decides it now — the choice first, the
+    microphone second."""
+    from providers.engine_pipeline import PipelineEngine
+
+    section("[13b] The voice follows the language the user CHOSE")
+
+    class STT:
+        caps = {}
+        detected_language = "en"
+
+    eng = PipelineEngine.__new__(PipelineEngine)
+    eng._stt = STT()
+
+    from core import language as L
+    saved = L.speaking
+    try:
+        L.speaking = lambda: "pt-BR"
+        check("the chosen language reaches the voice",
+              eng._voice_language() == "pt-br", eng._voice_language())
+        L.speaking = lambda: ""
+        check("without a choice the voice follows what was heard",
+              eng._voice_language() == "en", eng._voice_language())
+    finally:
+        L.speaking = saved
+
+
+def test_the_voice_is_regional():
+    """Brazilian Portuguese wants a Brazilian voice.
+
+    The base code is the language; the region is the accent. A voice trained
+    on European Portuguese reading Brazilian words is close enough to be
+    understood and wrong enough to be heard — which is what "natively" is
+    about."""
+    from providers import tts_piper
+
+    section("[13c] The voice knows the region, not only the language")
+
+    check("the tag keeps the region",
+          tts_piper.tag_of("pt_BR-faber-medium") == "pt-br")
+    check("a European voice is not a Brazilian one",
+          tts_piper.tag_of("pt_PT-tugão-medium") == "pt-pt")
+    check("the base code is the language without the region",
+          tts_piper.language_of("pt_BR-faber-medium") == "pt")
+
+    voice = tts_piper.PiperTTS.__new__(tts_piper.PiperTTS)
+    voice.voice = "en_US-lessac-medium"
+    voice.follow = True
+    voice._scan = ["en_US-lessac-medium", "pt_BR-faber-medium", "pt_PT-tugão-medium"]
+    voice._scan_at = time.monotonic()
+
+    check("Brazilian Portuguese picks the Brazilian voice",
+          voice._pick("pt-BR") == "pt_BR-faber-medium", voice._pick("pt-BR"))
+    check("European Portuguese picks the European voice",
+          voice._pick("pt-PT") == "pt_PT-tugão-medium", voice._pick("pt-PT"))
+    check("English keeps the configured voice",
+          voice._pick("en") == "en_US-lessac-medium", voice._pick("en"))
+    check("a language with no voice falls back",
+          voice._pick("ja") == "en_US-lessac-medium", voice._pick("ja"))
+
+
 def test_panel_settings_survive():
     """The settings panel: does what you choose come back?
 
@@ -1075,6 +1231,208 @@ def test_panel_settings_survive():
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+async def test_slow_recognition_does_not_block_the_mic():
+    """A local Whisper loading its model takes seconds. The microphone sender
+    must keep going meanwhile; awaited inline it stalled, and main.py's mic
+    queue overflowed with QueueFull on every block."""
+    import numpy as np
+    from google.genai import types
+    from providers.engine_pipeline import PipelineEngine
+
+    section("[slow STT] recognition runs beside the microphone")
+
+    class SlowSTT(FakeSTT):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        async def transcribe(self, pcm, sample_rate=16000, language="", log=None):
+            self.calls += 1
+            await asyncio.sleep(1.5)
+            return "open the browser"
+
+    stt = SlowSTT()
+    eng = PipelineEngine(FakeLLM([[{"text": "Opening it."}]]), stt=stt, tts=FakeTTS(), config=Cfg())
+    eng.auto_turn = True
+
+    n = 1024                       # 64 ms at 16 kHz, like main.py's CHUNK_SIZE
+    rng = np.random.default_rng(1)
+    quiet = (rng.normal(0, 20, n)).astype(np.int16).tobytes()
+    t = np.arange(n) / 16000
+    loud = (np.sin(2 * np.pi * 220 * t) * 9000).astype(np.int16).tobytes()
+
+    worst = 0.0
+    frames = [quiet] * 12 + [loud] * 10 + [quiet] * 30 + [loud] * 3
+    for f in frames:
+        t0 = time.monotonic()
+        await eng.send_realtime_input(audio=types.Blob(data=f, mime_type="audio/pcm"))
+        worst = max(worst, time.monotonic() - t0)
+    check("no microphone block waits for recognition", worst < 0.3, f"worst {worst:.2f}s")
+    await asyncio.sleep(0.1)                    # the recognition task gets its first turn
+    check("the utterance was handed to recognition", stt.calls == 1, f"calls {stt.calls}")
+    check("speech after the turn starts a fresh buffer", eng._mic_bytes > 0)
+    for _ in range(40):
+        if not eng.__dict__.get("_stt_tasks"):
+            break
+        await asyncio.sleep(0.1)
+    check("recognition finished on its own task", not eng.__dict__.get("_stt_tasks"))
+    try:
+        await eng.close()
+    except Exception:
+        pass
+
+
+async def test_talking_over_it_keeps_the_next_answer():
+    """Talking over a local-pipeline answer stopped it - and the NEXT answer was
+    then generated, but never heard and never logged (2026-11-28): main.py
+    throws audio away after an interruption until the cut turn ends, and a
+    cancelled pipeline generation never ended its turn. The consumer below
+    does what main.py's receive loop does with that flag."""
+    from providers.base import FunctionCall
+    from providers.engine_pipeline import PipelineEngine
+
+    section("[20] Talking over it never swallows the next answer")
+
+    class LLM:
+        caps = {"tools": True, "tool_format": "openai", "vision": False}
+
+        async def chat(self, messages, tools=None, **kw):
+            last = messages[-1]
+            text = str(last.get("content") or "")
+            if last.get("role") == "tool":
+                yield {"text": "Your notes are empty, sir."}
+                return
+            if "notes" in text:
+                yield {"tool_calls": [FunctionCall("n1", "web_search", {"query": "notes"})]}
+                return
+            if "story" in text:
+                for i in range(40):                     # a long answer
+                    await asyncio.sleep(0.05)
+                    yield {"text": f"Sentence number {i} of a long story. "}
+                return
+            if "time" in text:
+                yield {"text": "It is noon, sir."}
+                return
+            yield {"text": "Hello, sir."}
+
+    class TTS:
+        caps = {"audio_out": True}
+
+        async def speak(self, text, voice="", language=""):
+            for _ in range(3):
+                await asyncio.sleep(0.03)
+                yield b"\x01\x00" * 400
+
+    async def scenario(first, cut_when, label):
+        eng = PipelineEngine(LLM(), tts=TTS(), config=Cfg(), log=lambda m: None)
+        st = {"interrupted": False, "audio": 0, "turns": 0}
+        logged, out = [], []
+        heard_after = []
+
+        def main_interrupt():                            # main.py interrupt()
+            st["interrupted"] = True
+            cut = eng.interrupt()
+            if cut is False:
+                st["interrupted"] = False
+
+        async def like_main_py():
+            nonlocal out
+            async for m in eng.receive():
+                if m.data:
+                    if not st["interrupted"]:
+                        st["audio"] += 1
+                        heard_after.append(len(logged))
+                if m.tool_call:
+                    if cut_when == "tool":
+                        main_interrupt()
+                    await asyncio.sleep(0.2)
+                    await eng.send_tool_response(function_responses=[
+                        FR(c.id, c.name, "nothing") for c in m.tool_call.function_calls])
+                sc = m.server_content
+                if sc and sc.output_transcription and sc.output_transcription.text:
+                    out.append(sc.output_transcription.text)
+                if sc and sc.turn_complete:
+                    st["turns"] += 1
+                    if st["interrupted"]:
+                        st["interrupted"] = False
+                        out = []
+                        continue
+                    logged.append(" ".join(out).strip())
+                    out = []
+
+        task = asyncio.create_task(like_main_py())
+        await eng.send_client_content(turns={"role": "user", "parts": [{"text": first}]})
+        if cut_when == "speaking":
+            for _ in range(200):                         # some of it is heard
+                await asyncio.sleep(0.02)
+                if st["audio"] >= 3:
+                    break
+            main_interrupt()
+        elif cut_when == "playing":
+            for _ in range(300):                         # fully generated, still playing
+                await asyncio.sleep(0.02)
+                if logged:
+                    break
+            main_interrupt()
+        else:                                            # "tool": cut inside the loop
+            for _ in range(300):
+                await asyncio.sleep(0.02)
+                if st["turns"]:
+                    break
+        await asyncio.sleep(0.3)
+        before = st["audio"]
+        await eng.send_client_content(turns={"role": "user", "parts": [{"text": "what time is it"}]})
+        for _ in range(300):
+            await asyncio.sleep(0.02)
+            if any("noon" in x for x in logged):
+                break
+        await eng.close()
+        task.cancel()
+        check(f"{label}: the next answer is logged",
+              any("noon" in x for x in logged), str(logged))
+        check(f"{label}: and heard", st["audio"] > before, f"audio {before} -> {st['audio']}")
+        check(f"{label}: nothing is left discarding", not st["interrupted"])
+
+    # A model that answers a sentence with nothing at all is asked once more.
+    class Mute:
+        caps = {"tools": True, "tool_format": "openai", "vision": False}
+
+        def __init__(self):
+            self.n, self.hint = 0, []
+
+        async def chat(self, messages, tools=None, **kw):
+            self.n += 1
+            self.hint.append("no reply at all" in str(messages[0].get("content")))
+            if self.n == 1:
+                return
+                yield
+            yield {"text": "You're welcome, sir."}
+
+    mute = Mute()
+    eng = PipelineEngine(mute, tts=TTS(), config=Cfg(), log=lambda m: None)
+    got = []
+
+    async def drain():
+        async for m in eng.receive():
+            sc = m.server_content
+            if sc and sc.output_transcription and sc.output_transcription.text:
+                got.append(sc.output_transcription.text)
+            if sc and sc.turn_complete:
+                return
+
+    t = asyncio.create_task(drain())
+    await eng.send_client_content(turns={"role": "user", "parts": [{"text": "so yeah, thank you"}]})
+    await asyncio.wait_for(t, 10)
+    check("an empty reply is asked again, once, and told why",
+          mute.n == 2 and mute.hint == [False, True] and any("welcome" in g for g in got),
+          f"rounds {mute.n}, hint {mute.hint}, said {got}")
+    await eng.close()
+
+    await scenario("tell me a story", "speaking", "cut while it speaks")
+    await scenario("hello there", "playing", "cut after it finished, still playing")
+    await scenario("read my notes", "tool", "cut while a tool runs")
+
+
 async def main() -> int:
     print("providers self-test")
     await test_real_caller_shapes()
@@ -1093,9 +1451,14 @@ async def main() -> int:
     test_reasoning_is_not_read_aloud()
     test_local_models_get_a_smaller_prompt()
     test_voices_follow_the_language()
+    test_the_voice_follows_the_chosen_language()
     test_voice_folder_is_writable()
     test_a_chosen_voice_downloads_itself()
     test_panel_settings_survive()
+    test_parallel_calls_without_index()
+    await test_interactions_only_model_falls_back()
+    await test_slow_recognition_does_not_block_the_mic()
+    await test_talking_over_it_keeps_the_next_answer()
 
     print(f"\n{'=' * 56}")
     print(f"{_ok} passed, {_fail} failed")

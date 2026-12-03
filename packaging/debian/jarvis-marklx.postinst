@@ -1,0 +1,51 @@
+#!/bin/sh
+# Post-installation: the desktop caches, the udev rule and the units.
+set -e
+
+case "$1" in
+    configure)
+        # The udev rule gives the logged-in user access to /dev/uinput,
+        # which is what ydotool needs to press the mouse button. Without
+        # it the command is accepted and nothing happens.
+        if [ -x /usr/bin/udevadm ]; then
+            udevadm control --reload-rules || true
+            udevadm trigger --subsystem-match=misc --action=add || true
+        fi
+        if [ -x /usr/bin/update-desktop-database ]; then
+            update-desktop-database -q /usr/share/applications || true
+        fi
+        if [ -x /usr/bin/gtk-update-icon-cache ]; then
+            gtk-update-icon-cache -q -f -t /usr/share/icons/hicolor || true
+        fi
+        # The units are USER units: the assistant runs as the person who
+        # is logged in, because it reads their screen and hears their
+        # microphone. They are not enabled here — enabling a user's units
+        # from a package installation is not this package's business.
+        cat <<'MSG'
+jarvis-marklx: the assistant runs as YOU, not as root.
+
+    Start it from the menu ("JARVIS Mark LX") or from a terminal:
+
+        jarvis-marklx
+
+    To start it when you log in:
+
+        systemctl --user enable --now jarvis-marklx.service
+
+    The mouse button on Wayland needs ydotool's daemon, which this package
+    also ships as a user unit:
+
+        systemctl --user enable --now ydotoold.service
+
+    Your settings, memory and logs live in the XDG directories:
+    ~/.config/jarvis-marklx, ~/.local/share/jarvis-marklx and
+    ~/.local/state/jarvis-marklx.
+MSG
+        ;;
+    abort-upgrade|abort-remove|abort-deconfigure)
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

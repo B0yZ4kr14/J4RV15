@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# /usr/bin/jarvis-marklx — the launcher for the system package.
+#
+# It exists for three reasons:
+#
+#   1. THE PLATFORM. On a Wayland session the Qt platform plugin must be
+#      "wayland"; on an X11 session it must be "xcb". Qt guesses, and a
+#      wrong guess is a window that never appears.
+#   2. THE NAME. The compositor reads the identity of a window from the
+#      name of the executable, not from anything the program says. This
+#      script is called "jarvis-marklx", so the window is called
+#      "jarvis-marklx", and the desktop entry's StartupWMClass matches it.
+#   3. THE PLACES. The log belongs in XDG_STATE_HOME, the lock in
+#      XDG_RUNTIME_DIR and the data in XDG_DATA_HOME. In /usr, where the
+#      program lives, the user cannot write — and should not.
+#
+# Never runs as root: the assistant reads the user's screen, hears their
+# microphone and speaks with their voice.
+set -euo pipefail
+
+APP_DIR="${JARVIS_MARKLX_APP_DIR:-/usr/lib/jarvis-marklx}"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/jarvis-marklx"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/jarvis-marklx"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+LOG_DIR="$STATE_DIR"
+LOCK="$RUNTIME_DIR/jarvis-marklx.lock"
+
+# ── the interpreter ────────────────────────────────────────────────────────
+# The venv the package built is preferred: it holds the few libraries the
+# distro does not ship. It is created with --system-site-packages, so the
+# Qt, numpy and audio libraries come from the distro and stay ABI-correct.
+VENV_PYTHON="$APP_DIR/venv/bin/python"
+if [[ -x "$VENV_PYTHON" ]]; then
+    PYTHON="$VENV_PYTHON"
+elif command -v python3 >/dev/null 2>&1; then
+    PYTHON="$(command -v python3)"
+else
+    echo "jarvis-marklx: no Python interpreter found (looked for $VENV_PYTHON and python3)" >&2
+    exit 1
+fi
+
+# ── the platform ───────────────────────────────────────────────────────────
+if [[ -z "${QT_QPA_PLATFORM:-}" ]]; then
+    if [[ "${XDG_SESSION_TYPE:-}" == "wayland" ]] || [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+        export QT_QPA_PLATFORM=wayland
+    else
+        export QT_QPA_PLATFORM=xcb
+    fi
+fi
+# The tools that drive the screen on Wayland need this; on X11 they are
+# not used and their absence must not stop the assistant from starting.
+export PYTHONUNBUFFERED=1
+export PYTHONDONTWRITEBYTECODE=1
+
+mkdir -p "$DATA_DIR" "$STATE_DIR" "$RUNTIME_DIR"
+
+# ── the log ────────────────────────────────────────────────────────────────
+# The log is rotated between sessions, so a crash loop leaves the previous
+# run's log next to the current one instead of burying both.
+LOG="$LOG_DIR/jarvis-marklx.log"
+if [[ -f "$LOG" ]]; then
+    mv -f "$LOG" "$LOG.1" 2>/dev/null || true
+fi
+
+# ── the lock ───────────────────────────────────────────────────────────────
+# One instance per user. The lock lives in the runtime directory, which is
+# removed when the user logs out — so a crashed session never leaves a
+# lock that says "already running" for the next one.
+exec 9>"$LOCK"
+if ! flock -n 9; then
+    echo "jarvis-marklx: already running (lock: $LOCK)" >&2
+    exit 1
+fi
+
+cd "$APP_DIR"
+exec "$PYTHON" "$APP_DIR/main.py" "$@" >>"$LOG" 2>&1

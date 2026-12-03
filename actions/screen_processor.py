@@ -26,13 +26,6 @@ _CV2 = installed("cv2")
 cv2 = LazyModule("cv2")
 
 try:
-    import mss
-    import mss.tools
-    _MSS = True
-except ImportError:
-    _MSS = False
-
-try:
     import PIL.Image
     _PIL = True
 except ImportError:
@@ -90,10 +83,43 @@ def _compress(img_bytes: bytes, source_format: str = "PNG") -> tuple[bytes, str]
 
 
 def _capture_screen() -> tuple[bytes, str]:
+    """A picture of what is on the screen.
 
-    if not _MSS:
+    WHY IT DOES NOT JUST USE mss
+        mss reads the X server. A Wayland session has no X server of its own:
+        what mss would capture there is the XWayland root window, which is
+        empty. So on a Wayland session the picture would come back blank —
+        and the assistant would describe a black screen while the screen was
+        full of things.
+
+        The compositor is asked instead (grim, through core/screenview),
+        which is the picture of what is really there. On X11 the same call
+        goes to mss, so there is one capture path for the whole project and
+        it always belongs to the session that is running.
+
+    mss is imported lazily for the same reason: loading it opens the X
+    display, and on a native Wayland session every import printed
+
+        Xlib:  extension "MIT-SCREEN-SAVER" missing on display ":0"
+
+    — noise about a display the app never wanted to talk to.
+    """
+    try:
+        from core import screenview
+        image, _monitor, _px = screenview.capture()
+        buf = io.BytesIO()
+        image.save(buf, format="PNG")
+        return _compress(buf.getvalue(), "PNG")
+    except Exception as e:
+        print(f"[Vision] ⚠️  Screen capture failed: {e}")
+
+    # The old path, kept for the case where the project's own layer could
+    # not answer and mss still might.
+    if not installed("mss"):
         raise RuntimeError("mss is not installed. Run: pip install mss")
 
+    import mss
+    import mss.tools
     with mss.mss() as sct:
         monitors = sct.monitors          # [0] = all combined, [1..n] = real screens
         target   = monitors[1] if len(monitors) > 1 else monitors[0]

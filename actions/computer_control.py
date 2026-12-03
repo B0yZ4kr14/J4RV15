@@ -1,8 +1,10 @@
 #computer_control.py
 import io
 import json
+import os
 import platform
 import re
+import shutil
 import string
 import subprocess
 import sys
@@ -14,6 +16,7 @@ else:
 import time
 import random
 from pathlib import Path
+from typing import Any
 
 from core import appidentity, outcome
 from core.lazyimport import LazyModule, installed
@@ -98,6 +101,106 @@ def _require_pyperclip() -> bool:
     survive it."""
     return _PYPERCLIP
 
+
+# ── the project's own input layer ────────────────────────────────────────────
+def _act():
+    """core/screenact, or None when it cannot be loaded.
+
+    WHY THIS IS NOT OPTIONAL
+        pyautogui speaks X11. On a Wayland session it cannot type into a
+        native window, cannot move the pointer and cannot click: XWayland
+        injects input into X clients, and the windows on a Wayland desktop are
+        not X clients. Every one of those actions would answer "Clicked at
+        (100, 200)" and move nothing at all — a success that is not one.
+
+        core/screenact knows which session this is and uses the right tool
+        for each: wtype and ydotool on Wayland, pyautogui on X11, the native
+        APIs on Windows and macOS. Going through it is what makes this tool
+        work on the desktop it is actually running on.
+
+    THE FALLBACK IS KEPT
+        When the layer cannot be loaded at all, pyautogui is still tried, so
+        an installation without it degrades to "does not work on Wayland"
+        rather than to "does not work at all".
+    """
+    try:
+        from core import screenact
+        return screenact
+    except Exception:
+        return None
+
+
+def _wayland_session() -> bool:
+    """Is this a Wayland session? The clipboard and the focus need to know."""
+    if (os.environ.get("XDG_SESSION_TYPE") or "").strip().lower() == "wayland":
+        return True
+    return bool(os.environ.get("WAYLAND_DISPLAY"))
+
+
+def _clipboard_read() -> str:
+    """What is on the clipboard. wl-paste on Wayland, pyperclip elsewhere."""
+    if _wayland_session() and shutil.which("wl-paste"):
+        try:
+            result = subprocess.run(["wl-paste", "--no-newline"],
+                                    capture_output=True, timeout=5)
+            if result.returncode == 0:
+                return result.stdout.decode("utf-8", "replace")
+        except Exception:
+            pass
+    if _require_pyperclip():
+        try:
+            return pyperclip.paste()
+        except Exception:
+            pass
+    return ""
+
+
+def _wl_copy(text: str) -> bool:
+    """Put text on the Wayland clipboard with wl-copy.
+
+    WHY THE PIPES ARE NOT CAPTURED
+        wl-copy forks into the background to become the owner of the
+        clipboard, and that child keeps the stdout and stderr it inherited.
+        A captured pipe therefore never reaches EOF, so subprocess.run()
+        waits for it until the timeout — measured here, every write cost
+        five seconds and then raised TimeoutExpired, even though the
+        clipboard had already received the text. The child keeps the pipes,
+        so the fix is to have no pipes to keep: wl-copy is started with its
+        stdin as the only pipe, the way pyperclip's own Wayland backend
+        starts it.
+    """
+    try:
+        proc = subprocess.Popen(["wl-copy"], stdin=subprocess.PIPE)
+    except Exception:
+        return False
+    try:
+        proc.communicate(input=str(text).encode("utf-8"), timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        try:
+            proc.wait(timeout=2)
+        except Exception:
+            pass
+        return False
+    except Exception:
+        return False
+    return proc.returncode == 0
+
+
+def _clipboard_write(text: str) -> bool:
+    """Put text on the clipboard. wl-copy on Wayland, pyperclip elsewhere."""
+    if _wayland_session() and shutil.which("wl-copy"):
+        if _wl_copy(text):
+            return True
+    if _require_pyperclip():
+        try:
+            pyperclip.copy(text)
+            return True
+        except Exception:
+            pass
+    return False
+
+
 _FIRST_NAMES = [
     "Alex", "Jordan", "Taylor", "Morgan", "Casey", "Riley", "Drew", "Quinn",
     "Avery", "Blake", "Cameron", "Dakota", "Emerson", "Finley", "Harper",
@@ -174,13 +277,47 @@ def _user_profile() -> dict:
     return {}
 
 def _type(text: str, interval: float = 0.03) -> str:
+    shown = f"{text[:60]}{'…' if len(text) > 60 else ''}"
+    act = _act()
+    if act is not None:
+        result = act.type_text(str(text))
+        if result.ok:
+            return f"Typed: {shown}"
+        return f"The text could not be typed: {result.error or result.detail}"
     _require_pyautogui()
     time.sleep(0.3)
     pyautogui.typewrite(text, interval=interval)
-    return f"Typed: {text[:60]}{'…' if len(text) > 60 else ''}"
+    return f"Typed: {shown}"
 
 
 def _smart_type(text: str, clear_first: bool = True) -> str:
+    """Type into the focused field, replacing what was there.
+
+    THE CLEAR IS DONE HERE, NOT BY screenact
+        screenact's type_text refuses to select-all and delete when no field
+        was named — select-all with nothing named selects whatever has the
+        keyboard, which in a document is the whole document. That refusal is
+        right, and it left this action unable to do the one thing it is
+        named for: the text was APPENDED to the old content while the tool
+        answered "Smart-typed", so the model believed a replacement had
+        happened. The clear is done here, through the same screenact key
+        presses — which carry the guard against typing into the assistant's
+        own window — and whether it happened is said out loud either way.
+    """
+    shown = f"{text[:60]}{'…' if len(text) > 60 else ''}"
+    act = _act()
+    if act is not None:
+        note = ""
+        if clear_first:
+            cleared = _clear_field()
+            if not cleared.startswith("Field cleared"):
+                note = cleared
+        result = act.type_text(str(text))
+        if not result.ok:
+            return f"The text could not be typed: {result.error or result.detail}"
+        if note:
+            return f"Smart-typed: {shown} — {note}"
+        return f"Smart-typed: {shown}"
     _require_pyautogui()
     if clear_first:
         _clear_field()
@@ -191,37 +328,109 @@ def _smart_type(text: str, clear_first: bool = True) -> str:
         time.sleep(0.1)
         paste_key = "command" if _get_os() == "mac" else "ctrl"
         pyautogui.hotkey(paste_key, "v")
-        return f"Smart-typed (clipboard): {text[:60]}{'…' if len(text) > 60 else ''}"
+        return f"Smart-typed (clipboard): {shown}"
 
     pyautogui.typewrite(text, interval=0.04)
     return f"Smart-typed: {text[:60]}{'…' if len(text) > 60 else ''}"
 
 
-def _click(x=None, y=None, button: str = "left", clicks: int = 1) -> str:
+def _click(x=None, y=None, button: str = "left", clicks: int = 1) -> tuple[bool, str]:
+    """(did it happen, what to say about it).
+
+    The two are separate because the caller has to be able to tell them
+    apart. screenact refuses clicks that land off the screen or on the
+    assistant's own window, and a refusal that arrives as an ordinary
+    sentence is a refusal the model reads as a success.
+    """
+    act = _act()
+    if act is not None:
+        if x is not None and y is not None:
+            point = act.Point(int(x), int(y), origin="user",
+                              label=f"the point ({x}, {y})")
+            result = act.click(point, button=button, clicks=clicks)
+            if result.ok:
+                return True, f"{'Double-c' if clicks == 2 else 'C'}licked ({x}, {y}) [{button}]"
+            return False, f"The click did not happen: {result.error or result.detail}"
+        here = act.Point(_pointer()[0], _pointer()[1], origin="user",
+                         label="where the pointer is")
+        result = act.click(here, button=button, clicks=clicks)
+        if result.ok:
+            return True, f"Clicked at current position [{button}]"
+        return False, f"The click did not happen: {result.error or result.detail}"
     _require_pyautogui()
     if x is not None and y is not None:
         pyautogui.click(x, y, button=button, clicks=clicks)
-        return f"{'Double-c' if clicks == 2 else 'C'}licked ({x}, {y}) [{button}]"
+        return True, f"{'Double-c' if clicks == 2 else 'C'}licked ({x}, {y}) [{button}]"
     pyautogui.click(button=button, clicks=clicks)
-    return f"Clicked at current position [{button}]"
+    return True, f"Clicked at current position [{button}]"
+
+
+def _pointer() -> tuple[int, int]:
+    """Where the pointer is, in the screen's own coordinates.
+
+    The compositor is the authority on this, exactly as it is on where the
+    windows are: the pointer lives in the compositor's space, and a client
+    that guesses another space clicks somewhere else.
+    """
+    try:
+        from core import wayland
+        if wayland.active():
+            out = subprocess.run(["hyprctl", "cursorpos"], capture_output=True,
+                                 timeout=3, text=True, errors="replace").stdout
+            x, _, y = out.strip().partition(",")
+            if x and y:
+                return int(x), int(y)
+    except Exception:
+        pass
+    try:
+        from core import screenview
+        rect = screenview.virtual_rect()
+        return int(rect.get("width") or 0) // 2, int(rect.get("height") or 0) // 2
+    except Exception:
+        return 0, 0
 
 
 def _hotkey(*keys) -> str:
+    parts = [str(k) for k in keys if str(k).strip()]
+    if not parts:
+        return "No key was given"
+    act = _act()
+    if act is not None:
+        result = act.press("+".join(parts))
+        if result.ok:
+            return f"Hotkey: {'+'.join(parts)}"
+        return f"The keys did not go through: {result.error or result.detail}"
     _require_pyautogui()
     pyautogui.hotkey(*keys)
     return f"Hotkey: {'+'.join(keys)}"
 
 
 def _press(key: str) -> str:
+    act = _act()
+    if act is not None:
+        result = act.press(str(key))
+        if result.ok:
+            return f"Pressed: {key}"
+        return f"The key did not go through: {result.error or result.detail}"
     _require_pyautogui()
     pyautogui.press(key)
     return f"Pressed: {key}"
 
 
 def _scroll(direction: str = "down", amount: int = 3) -> str:
+    amount = max(1, min(60, abs(int(amount))))
+    act = _act()
+    if act is not None:
+        # screenact caps the wheel at 20 notches, so a request of 60 scrolls
+        # 20. The report has to name the amount that was scrolled, not the
+        # amount that was asked for.
+        notches = max(1, min(20, amount))
+        result = act.scroll(direction, notches)
+        if result.ok:
+            return f"Scrolled {direction} ×{notches}"
+        return f"The scroll did not happen: {result.error or result.detail}"
     _require_pyautogui()
     vertical   = direction in ("up", "down")
-    amount     = max(1, min(60, abs(int(amount))))
     # `amount` is wheel notches. pyautogui counts 1/120 of a notch on Windows and
     # whole notches elsewhere, so "scroll 3" moved the page by nothing on Windows.
     units      = amount * 120 if sys.platform == "win32" else amount
@@ -231,12 +440,27 @@ def _scroll(direction: str = "down", amount: int = 3) -> str:
 
 
 def _move(x: int, y: int, duration: float = 0.3) -> str:
+    act = _act()
+    if act is not None:
+        point = act.Point(int(x), int(y), origin="user", label=f"({x}, {y})")
+        result = act.hover(point)
+        if result.ok:
+            return f"Mouse → ({x}, {y})"
+        return f"The pointer did not move: {result.error or result.detail}"
     _require_pyautogui()
     pyautogui.moveTo(x, y, duration=duration)
     return f"Mouse → ({x}, {y})"
 
 
 def _drag(x1: int, y1: int, x2: int, y2: int, duration: float = 0.5) -> str:
+    act = _act()
+    if act is not None:
+        start = act.Point(int(x1), int(y1), origin="user", label=f"({x1}, {y1})")
+        end = act.Point(int(x2), int(y2), origin="user", label=f"({x2}, {y2})")
+        result = act.drag(start, end, duration=duration)
+        if result.ok:
+            return f"Dragged ({x1},{y1}) → ({x2},{y2})"
+        return f"The drag did not happen: {result.error or result.detail}"
     _require_pyautogui()
     pyautogui.moveTo(x1, y1, duration=0.2)
     pyautogui.dragTo(x2, y2, duration=duration, button="left")
@@ -244,35 +468,63 @@ def _drag(x1: int, y1: int, x2: int, y2: int, duration: float = 0.5) -> str:
 
 
 def _clipboard_get() -> str:
-    if _require_pyperclip():
-        return pyperclip.paste()
+    text = _clipboard_read()
+    if text:
+        return text
     _hotkey("ctrl", "c")
     time.sleep(0.2)
-    return "(copied — pyperclip unavailable for read)"
+    return _clipboard_read() or "(the clipboard could not be read)"
 
 
 def _clipboard_paste(text: str) -> str:
-    if _require_pyperclip():
-        pyperclip.copy(text)
-        time.sleep(0.1)
-        _require_pyautogui()
-        paste_key = "command" if _get_os() == "mac" else "ctrl"
-        pyautogui.hotkey(paste_key, "v")
-        return f"Pasted: {text[:60]}{'…' if len(text) > 60 else ''}"
-    return "pyperclip not available"
+    shown = f"{text[:60]}{'…' if len(text) > 60 else ''}"
+    if not _clipboard_write(text):
+        return "the clipboard could not be written to"
+    time.sleep(0.1)
+    paste_key = "command" if _get_os() == "mac" else "ctrl"
+    act = _act()
+    if act is not None:
+        result = act.press(f"{paste_key}+v")
+        if result.ok:
+            return f"Pasted: {shown}"
+        return f"The paste did not happen: {result.error or result.detail}"
+    _require_pyautogui()
+    pyautogui.hotkey(paste_key, "v")
+    return f"Pasted: {shown}"
 
 
 def _screenshot(save_path: str | None = None) -> str:
-    _require_pyautogui()
     path = _safe_screenshot_path(save_path)
+    # core/screenview picks grim on Wayland and mss on X11 by itself. A
+    # pyautogui screenshot on a Wayland session captures the XWayland root,
+    # which is not what the user is looking at.
+    try:
+        from core import screenview
+        image, _meta, _seconds = screenview.capture()
+        if image is not None:
+            image.save(str(path))
+            return f"Screenshot saved: {path}"
+    except Exception as e:
+        print(f"[ComputerControl] the screen could not be captured: {e}")
+    _require_pyautogui()
     img  = pyautogui.screenshot()
     img.save(str(path))
     return f"Screenshot saved: {path}"
 
 
 def _clear_field() -> str:
-    _require_pyautogui()
     select_key = "command" if _get_os() == "mac" else "ctrl"
+    act = _act()
+    if act is not None:
+        first = act.press(f"{select_key}+a")
+        if not first.ok:
+            return f"The field could not be cleared: {first.error or first.detail}"
+        time.sleep(0.1)
+        second = act.press("delete")
+        if not second.ok:
+            return f"The field could not be cleared: {second.error or second.detail}"
+        return "Field cleared"
+    _require_pyautogui()
     pyautogui.hotkey(select_key, "a")
     time.sleep(0.1)
     pyautogui.press("delete")
@@ -309,6 +561,13 @@ def _focus_window(title: str) -> str:
             return f"focus_window (macOS) failed: {e}"
 
     if os_name == "linux":
+        # A Wayland session first: wmctrl and xdotool speak X11, and on a
+        # native Wayland desktop they cannot see a single window — measured
+        # here, `wmctrl -l` listed nothing while the compositor had two
+        # windows open. The compositor's own tools are the ones that work.
+        focused = _focus_wayland_window(title)
+        if focused is not None:
+            return focused
         try:
             result = subprocess.run(
                 ["wmctrl", "-a", title],
@@ -332,6 +591,35 @@ def _focus_window(title: str) -> str:
             return f"focus_window (Linux) failed: {e}"
 
     return f"focus_window: unknown OS '{os_name}'"
+
+def _focus_wayland_window(title: str) -> str | None:
+    """Bring a Wayland window to the front, by title. None when this is not
+    a Wayland session or the compositor said no.
+
+    The compositor is the only authority on which windows exist on a Wayland
+    desktop, so the window is looked up there and focused with the
+    compositor's own dispatcher.
+    """
+    if not _wayland_session():
+        return None
+    wanted = str(title or "").strip().lower()
+    if not wanted:
+        return None
+    try:
+        from core import wayland
+        if not wayland.active():
+            return None
+        for win in wayland.windows():
+            haystack = f"{win.get('title', '')} {win.get('class', '')}".lower()
+            if wanted in haystack:
+                if wayland.focus_window(win.get("address", "")):
+                    time.sleep(0.3)
+                    return f"Focused window: {title}"
+                return f"the compositor did not bring {title} to the front"
+        return f"no open window matches {title!r}"
+    except Exception as e:
+        return f"focus_window (Wayland) failed: {e}"
+
 
 def _close_app(app_name: str, confirmed_index: int | None = None) -> str:
     """Close the application the user named — that one, and never this one.
@@ -470,12 +758,13 @@ def _screen_find(description: str) -> tuple[int, int] | None:
         from google import genai
         from google.genai import types as gtypes
 
-        _require_pyautogui()
-        w, h  = pyautogui.size()
-        img   = pyautogui.screenshot()
-        buf   = io.BytesIO()
-        img.save(buf, format="PNG")
-        image_bytes = buf.getvalue()
+        # The picture has to be the one the user is looking at. A pyautogui
+        # screenshot on a Wayland session captures the XWayland root — which
+        # on this desktop is empty — and the model would then be asked to
+        # find a button in a black rectangle.
+        w, h, image_bytes, px, origin = _screen_png()
+        if image_bytes is None:
+            return None
 
         prompt = (
             f"This is a screenshot of a {w}×{h} pixel screen. "
@@ -498,12 +787,188 @@ def _screen_find(description: str) -> tuple[int, int] | None:
 
         match = re.search(r"(\d+)\s*,\s*(\d+)", text)
         if match:
-            return int(match.group(1)), int(match.group(2))
+            # The model answered in the PICTURE's pixels. The mouse is driven
+            # in logical ones, and the two differ on a scaled display, so the
+            # numbers are related by the factor the capture measured rather
+            # than by an assumption that they are the same. The picture is
+            # also of ONE output, and the mouse is driven in the whole
+            # desktop's space, so the output's own corner is added — without
+            # it, a button on the second monitor is clicked 1280 pixels to
+            # the left of itself.
+            from core import screenview
+            return screenview.picture_point(int(match.group(1)),
+                                            int(match.group(2)),
+                                            {"left": origin[0], "top": origin[1]},
+                                            px)
 
     except Exception as e:
         print(f"[ComputerControl] ⚠️ screen_find failed: {e}")
 
     return None
+
+
+def _screen_png() -> tuple[int, int, bytes | None, float, tuple[int, int]]:
+    """(image width, image height, png bytes, image pixels per mouse unit,
+    the output's top-left in mouse units).
+
+    THE TWO SPACES, AND WHY THE FACTOR COMES BACK WITH THE PICTURE
+        A picture is in REAL pixels and the mouse is driven in LOGICAL ones.
+        On a scaled display those are different numbers: the picture of a
+        1920×1080 logical screen is 3840×2160 pixels. core/screenview
+        measures the factor on every capture instead of assuming it, and it
+        is returned here rather than dropped — a coordinate that is right in
+        one space and used in the other clicks on a neighbour of the target.
+
+    AND WHY THE ORIGIN COMES BACK TOO
+        The picture is of ONE output, and the mouse is driven in the whole
+        desktop's space. On a second monitor that output does not start at
+        (0, 0): here it starts at x=1280. A picture coordinate used as a
+        click coordinate without the origin lands on the first monitor,
+        1280 pixels to the left of the thing that was found.
+    """
+    try:
+        from core import screenview
+        image, monitor, px = screenview.capture()
+        if image is not None:
+            buf = io.BytesIO()
+            image.save(buf, format="PNG")
+            width = int(image.width or 0)
+            height = int(image.height or 0)
+            factor = float(px or 1.0) or 1.0
+            origin = (int(monitor.get("left") or 0), int(monitor.get("top") or 0))
+            return width, height, buf.getvalue(), factor, origin
+    except Exception as e:
+        print(f"[ComputerControl] the screen could not be captured: {e}")
+    try:
+        _require_pyautogui()
+        w, h = pyautogui.size()
+        buf = io.BytesIO()
+        pyautogui.screenshot().save(buf, format="PNG")
+        return int(w), int(h), buf.getvalue(), 1.0, (0, 0)
+    except Exception:
+        return 0, 0, None, 1.0, (0, 0)
+
+# ---------------------------------------------------------------------------
+# Acting on a control BY ITS NAME
+#
+# WHY THIS EXISTS AT ALL
+#     `screen_find` and `screen_click` are the vision path: a model looks at
+#     a picture of the screen and says where the button is. That is a
+#     GUESS, and a guess that gets it wrong clicks whatever is underneath.
+#
+#     A window that publishes its controls does not have to be guessed at.
+#     The platform says "there is a button called Save, at these
+#     coordinates, and here is what happens when it is pressed" — and the
+#     assistant can act on the NAME.
+#
+#     The two paths are not rivals. The tree is tried first because it is
+#     exact, and the picture is what is left when a window exposes nothing
+#     (a game, a canvas, a drawing of a button).
+#
+# WHAT "ACTING ON AN ELEMENT" MEANS HERE
+#     Two ways, in this order:
+#
+#       1. THE APPLICATION PERFORMS IT. The AT-SPI Action interface calls
+#          the target's own code over the accessibility bus. No pointer is
+#          moved, nothing is synthesised, and there is no coordinate that
+#          could land on the wrong control. On a Wayland session this is the
+#          only way that is exact.
+#       2. THE COORDINATE OF ITS RECTANGLE. The element's centre, clicked.
+#          Used when the platform publishes the control but offers no
+#          action for it, and the report says which one happened.
+# ---------------------------------------------------------------------------
+def _read_tree() -> Any:
+    """The current view of the screen, or None."""
+    try:
+        from core import screenview
+        return screenview.look()
+    except Exception as exc:
+        print(f"[ComputerControl] the screen could not be read: {exc}")
+        return None
+
+
+def _list_elements() -> str:
+    """The controls of the window in front, as a list a model can read.
+
+    The names are what matter: "Save", "Search", "Arquivo". A model can
+    then ask for one of them by name, and the platform does the rest.
+    """
+    view = _read_tree()
+    if view is None:
+        return "The screen could not be read."
+    if not view.elements:
+        return (f"{view.app or 'The window in front'} exposes no controls "
+                f"({view.reason or 'nothing to read'}). It has to be read "
+                f"visually.")
+    lines = [f"{view.app or 'application'} — {view.title or 'window in front'}"
+             f" ({len(view.elements)} controls)"]
+    for el in view.elements:
+        state = "" if el.enabled else ", disabled"
+        lines.append(f"[{el.eid}] {el.role}: {el.label or '(no name)'}"
+                     f" at {el.left},{el.top} {el.width}x{el.height}{state}")
+    return "\n".join(lines)
+
+
+def _find_element(name: str) -> Any:
+    """The control the user named, in the window in front."""
+    view = _read_tree()
+    if view is None:
+        return None, None
+    matches = view.find(name)
+    if not matches:
+        return view, None
+    return view, matches[0]
+
+
+def _click_element(name: str) -> str:
+    """Act on a control by name, exactly when the platform allows it."""
+    if not (name or "").strip():
+        return "No control was named."
+    view, element = _find_element(name)
+    if view is None:
+        return "The screen could not be read."
+    if element is None:
+        return (f"No control named {name!r} is exposed by the window in front "
+                f"({view.app or 'unknown application'}). Use screen_find to "
+                f"look for it in the picture instead.")
+    act = _act()
+    if act is None:
+        return "This computer cannot be driven on this session."
+    if element.actions:
+        result = act.activate(element)
+        if result.ok:
+            return (f"The application performed {element.label!r} itself "
+                    f"({', '.join(element.actions)}) — no coordinate was used.")
+        return (f"The application did not perform {element.label!r}: "
+                f"{result.error or result.detail}")
+    # No action of its own: the best left is its rectangle.
+    result = act.click(element)
+    if result.ok:
+        return (f"Clicked {element.label!r} at {element.center} — the "
+                f"platform publishes it but offers no action of its own.")
+    return (f"{element.label!r} could not be acted on: "
+            f"{result.error or result.detail}")
+
+
+def _type_in_element(name: str, text: str) -> str:
+    """Type into a named field, without pointing at it."""
+    if not (name or "").strip():
+        return "No field was named."
+    view, element = _find_element(name)
+    if view is None:
+        return "The screen could not be read."
+    if element is None:
+        return (f"No field named {name!r} is exposed by the window in front "
+                f"({view.app or 'unknown application'}).")
+    act = _act()
+    if act is None:
+        return "This computer cannot be driven on this session."
+    result = act.type_text(text, target=element)
+    if result.ok:
+        return f"Typed into {element.label!r}."
+    return (f"{element.label!r} could not be typed into: "
+            f"{result.error or result.detail}")
+
 
 def computer_control(
     parameters: dict,
@@ -579,13 +1044,13 @@ def computer_control(
             )
 
         if action in ("click", "left_click"):
-            return _click(params.get("x"), params.get("y"), "left", 1)
+            return _click(params.get("x"), params.get("y"), "left", 1)[1]
 
         if action == "double_click":
-            return _click(params.get("x"), params.get("y"), "left", 2)
+            return _click(params.get("x"), params.get("y"), "left", 2)[1]
 
         if action == "right_click":
-            return _click(params.get("x"), params.get("y"), "right", 1)
+            return _click(params.get("x"), params.get("y"), "right", 1)[1]
 
         if action == "move":
             return _move(int(params.get("x", 0)), int(params.get("y", 0)))
@@ -619,6 +1084,16 @@ def computer_control(
         if action == "screenshot":
             return _screenshot(params.get("path"))
 
+        if action == "list_elements":
+            return _list_elements()
+
+        if action == "click_element":
+            return _click_element(params.get("name") or params.get("text") or "")
+
+        if action == "type_in_element":
+            return _type_in_element(params.get("name") or "",
+                                    params.get("text") or "")
+
         if action == "screen_find":
             coords = _screen_find(params.get("description", ""))
             return f"{coords[0]},{coords[1]}" if coords else "NOT_FOUND"
@@ -626,11 +1101,13 @@ def computer_control(
         if action == "screen_click":
             desc   = params.get("description", "")
             coords = _screen_find(desc)
-            if coords:
-                time.sleep(0.2)
-                _click(x=coords[0], y=coords[1])
-                return f"Clicked '{desc}' at {coords}"
-            return f"Element not found on screen: '{desc}'"
+            if not coords:
+                return f"Element not found on screen: '{desc}'"
+            time.sleep(0.2)
+            ok, said = _click(x=coords[0], y=coords[1])
+            if not ok:
+                return f"The click on '{desc}' at {coords} did not happen: {said}"
+            return f"Clicked '{desc}' at {coords}"
 
         if action == "wait":
             secs = float(params.get("seconds", 1.0))
@@ -679,10 +1156,22 @@ TOOL = {
         "Direct computer control: type, click, hotkeys, scroll, move mouse, "
         "screenshots, find elements on screen, and CLOSE an application. "
         "Use action='close_app' with 'app_name' whenever the user asks to "
-        "close, quit or exit a program - 'close Spotify', 'quit Chrome'. "
+        "close, quit or exit a program - 'close Spotify', 'quit Chrome', "
+        "'Ferme Steam', 'Schließ Word', 'Discord'u kapat' - in any language. "
+        "Closing a program is ALWAYS this tool, even when a plugin deals with "
+        "that program (a game updater for Steam, a music plugin for Spotify): "
+        "those plugins do their own jobs, they do not close the program. "
         "Always name the application in 'app_name'; there is no action that "
         "closes 'whatever is in front', because that is usually the assistant. "
         "To OPEN an application use the open_app tool instead. "
+        "BY NAME, NOT BY COORDINATE: when the window in front publishes its "
+        "controls, call action='list_elements' to see them - their names, "
+        "their roles - and then action='click_element' (or "
+        "'type_in_element') with that name in 'name'. A name is exact; a "
+        "coordinate found by looking at a picture is a guess, and a guess "
+        "that is wrong clicks whatever is underneath. Use screen_find and "
+        "screen_click only for what the tree does not publish - a game, a "
+        "canvas, a picture of a button. "
         "Read the status the tool returns: 'done' means it was confirmed, "
         "'unverified' means it was requested and could NOT be confirmed - say "
         "so rather than claiming success - and 'ask' means nothing was done "
@@ -698,7 +1187,7 @@ TOOL = {
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "type | smart_type | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | close_app | screen_find | screen_click | random_data | user_data"
+                "description": "type | smart_type | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | close_app | list_elements | click_element | type_in_element | screen_find | screen_click | random_data | user_data"
             },
             "app_name": {
                 "type": "STRING",
@@ -751,6 +1240,16 @@ TOOL = {
             "title": {
                 "type": "STRING",
                 "description": "Window title for focus_window"
+            },
+            "name": {
+                "type": "STRING",
+                "description": (
+                    "For click_element and type_in_element: the NAME of the "
+                    "control as the application publishes it - 'Save', "
+                    "'Search', 'Arquivo'. Get the names from list_elements "
+                    "first. Prefer this over screen_click: a name is exact "
+                    "and a coordinate is a guess."
+                )
             },
             "description": {
                 "type": "STRING",

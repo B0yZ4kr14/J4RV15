@@ -43,7 +43,7 @@ THE DIRECTION OF THE CONTRACT — THIS IS THE IMPORTANT PART
     one line of any of them changing.
 
 WHAT main.py ACTUALLY TOUCHES
-    Measured, not assumed: `self.session` appears 29 times in main.py and every
+    Measured, not assumed: `self.session` appears 43 times in main.py and every
     one of them is one of four operations, and the receive loop reads five
     fields. That whole surface is written out in `Engine` and `Msg` below.
 """
@@ -119,7 +119,7 @@ DEFAULT_CAPS: dict[str, Any] = {
 #  Configuration fields — the UI form is GENERATED from these
 # ─────────────────────────────────────────────────────────────────────────────
 # A provider says what it needs and the settings panel draws it. This is the
-# whole reason adding a provider never touches ui.py, which is 5,848 lines and
+# whole reason adding a provider never touches ui.py, which is 503 lines and
 # should not grow a row of widgets every time somebody supports one more vendor.
 # The same promise the plugin system already makes: a new one is one file.
 @dataclass(frozen=True)
@@ -163,6 +163,10 @@ class FunctionCall:
     id: str = ""
     name: str = ""
     args: dict = field(default_factory=dict)
+    # Fields the provider needs echoed back on this call, verbatim, when the
+    # history is sent again — Gemini's thought_signature lives here. The engine
+    # copies them without knowing what they are.
+    extra: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -240,6 +244,16 @@ class Engine(Protocol):
 
     def receive(self) -> AsyncIterator[Msg]:
         """The event stream. Ends when the turn source is closed."""
+
+    def interrupt(self) -> bool:
+        """Stop the current generation — the user talked over the answer.
+
+        Returns True when a turn was cut short, which is the only case in
+        which a turn_end will NOT arrive on its own: main.py discards
+        everything until one does, so the engine has to send it. False when
+        nothing was in progress, or when the answer had already been
+        generated in full and was only still playing.
+        """
 
     async def close(self) -> None: ...
 

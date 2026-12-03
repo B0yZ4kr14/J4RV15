@@ -32,6 +32,7 @@ NO LANGUAGE PARAMETER IS SENT
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import re
 from importlib.util import find_spec
@@ -52,6 +53,11 @@ MODELS = (
     "eleven_multilingual_v2",   # best quality, slowest
 )
 DEFAULT_MODEL = MODELS[0]
+
+# How much of what was already said in this reply goes with each sentence as
+# `previous_text`. A few sentences is all the intonation needs; more only makes
+# the request bigger.
+_CONTEXT_CHARS = 400
 
 # Asked for in this order. The first is free of any conversion; the second needs
 # decoding but is available on every account.
@@ -89,8 +95,14 @@ class ElevenLabsTTS:
         self.key = (cfg.get("api_key") or "").strip()
         self.voice_id = (cfg.get("voice_id") or "").strip()
         self.model = (cfg.get("model") or DEFAULT_MODEL).strip()
-        self.stability = _num(cfg.get("stability"), 0.5)
-        self.similarity = _num(cfg.get("similarity"), 0.75)
+        self.stability = _clamp(_num(cfg.get("stability"), 0.6), 0.0, 1.0)
+        self.similarity = _clamp(_num(cfg.get("similarity"), 0.8), 0.0, 1.0)
+        self.style = _clamp(_num(cfg.get("style"), 0.0), 0.0, 1.0)
+        # The API takes 0.7 - 1.2; outside that it refuses every sentence.
+        self.speed = _clamp(_num(cfg.get("speed"), 1.0), 0.7, 1.2)
+        boost = cfg.get("speaker_boost", True)
+        self.speaker_boost = (boost if isinstance(boost, bool)
+                              else str(boost).strip().lower() not in ("0", "false", "no", "off"))
         self.caps = dict(DEFAULT_CAPS)
         self.caps["audio_out"] = True
         self.base = API
@@ -119,23 +131,58 @@ class ElevenLabsTTS:
             self._resolved_from = found
 
     # ── requests ─────────────────────────────────────────────────────────────
+    # A connection kept open between requests. Opening one costs a DNS lookup,
+    # a TCP handshake and a TLS handshake: 150-300 ms to a cloud API, paid on
+    # every sentence and every model call when each request made its own
+    # client. Kept per event loop, because an httpx client belongs to the loop
+    # it was first used on.
+    def _client(self):
+        import httpx
+        loop = asyncio.get_running_loop()
+        cl = getattr(self, "_cl", None)
+        if cl is None or cl.is_closed or getattr(self, "_cl_loop", None) is not loop:
+            cl = httpx.AsyncClient(timeout=60.0,
+                                   limits=httpx.Limits(keepalive_expiry=90.0))
+            self._cl, self._cl_loop = cl, loop
+        return cl
+
+    async def prewarm(self) -> None:
+        """Open the connection ahead of the turn — see the engine's
+        _keep_connections_warm. No key is sent and no characters are used."""
+        try:
+            await self._client().head("https://api.elevenlabs.io/", timeout=5.0)
+        except Exception:
+            pass
+
     def _headers(self) -> dict:
         return {"xi-api-key": self.key, "Content-Type": "application/json"}
 
-    def _payload(self, text: str) -> dict:
-        return {
+    def _payload(self, text: str, previous: str = "") -> dict:
+        body = {
             "text": text,
             "model_id": self.model,
             # No `language_code`: the model detects it. See the module docstring.
             "voice_settings": {"stability": self.stability,
-                               "similarity_boost": self.similarity},
+                               "similarity_boost": self.similarity,
+                               "style": self.style,
+                               "speed": self.speed,
+                               "use_speaker_boost": self.speaker_boost},
         }
+        if previous:
+            # The reply is synthesised one sentence at a time so speech starts
+            # early, and each sentence used to be read as if it were the first
+            # thing ever said: a fresh pitch and pace after every full stop.
+            # Handing the model what came just before lets it carry the
+            # intonation on, the way one continuous read would.
+            body["previous_text"] = previous[-_CONTEXT_CHARS:]
+        return body
 
-    async def _stream_once(self, cl, text: str, fmt: str) -> AsyncIterator[bytes]:
+    async def _stream_once(self, cl, text: str, fmt: str,
+                           previous: str = "") -> AsyncIterator[bytes]:
         url = f"{API}/text-to-speech/{self.voice_id}/stream"
         async with cl.stream("POST", url, headers=self._headers(),
                              params={"output_format": fmt},
-                             json=self._payload(text)) as r:
+                             json=self._payload(text, previous)) as r:
             if r.status_code >= 400:
                 body = (await r.aread()).decode("utf-8", "replace")
                 raise _HttpError(r.status_code, body)
@@ -143,7 +190,8 @@ class ElevenLabsTTS:
                 if piece:
                     yield piece
 
-    async def speak(self, text: str, voice: str = "") -> AsyncIterator[bytes]:
+    async def speak(self, text: str, voice: str = "",
+                    previous: str = "") -> AsyncIterator[bytes]:
         import httpx
 
         if voice:
@@ -157,10 +205,10 @@ class ElevenLabsTTS:
         if not text:
             return
 
-        async with httpx.AsyncClient(timeout=60.0) as cl:
+        async with contextlib.nullcontext(self._client()) as cl:
             fmt = self._format or _PCM
             try:
-                async for piece in self._emit(cl, text, fmt):
+                async for piece in self._emit(cl, text, fmt, previous):
                     yield piece
                 self._format = fmt
                 return
@@ -172,15 +220,16 @@ class ElevenLabsTTS:
                 else:
                     raise RuntimeError(f"{e.status} {_message(e.body)}") from None
 
-            async for piece in self._emit(cl, text, _MP3):
+            async for piece in self._emit(cl, text, _MP3, previous):
                 yield piece
 
-    async def _emit(self, cl, text: str, fmt: str) -> AsyncIterator[bytes]:
+    async def _emit(self, cl, text: str, fmt: str,
+                    previous: str = "") -> AsyncIterator[bytes]:
         if fmt == _PCM:
             # Already 24 kHz mono 16-bit — exactly what the speaker wants, so it
             # goes straight through, sliced only for the interrupt granularity.
             buf = b""
-            async for piece in self._stream_once(cl, text, fmt):
+            async for piece in self._stream_once(cl, text, fmt, previous):
                 buf += piece
                 while len(buf) >= 2400:
                     yield buf[:2400]
@@ -190,7 +239,7 @@ class ElevenLabsTTS:
             return
 
         mp3 = b""
-        async for piece in self._stream_once(cl, text, fmt):
+        async for piece in self._stream_once(cl, text, fmt, previous):
             mp3 += piece
         pcm = await asyncio.to_thread(_decode_mp3, mp3)
         for piece in audio.chunk(pcm):
@@ -238,6 +287,10 @@ class _HttpError(Exception):
     def __init__(self, status: int, body: str):
         super().__init__(f"{status}")
         self.status, self.body = status, body
+
+
+def _clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
 
 
 def _num(value, default: float) -> float:
@@ -314,10 +367,20 @@ PROVIDER = {
         Field("model", "Model", kind="choice", choices=MODELS,
               default=DEFAULT_MODEL, required=False,
               hint="flash is the quickest and still multilingual"),
-        Field("stability", "Stability", kind="number", default=0.5,
-              required=False, advanced=True, hint="0 to 1"),
-        Field("similarity", "Similarity", kind="number", default=0.75,
-              required=False, advanced=True, hint="0 to 1"),
+        Field("stability", "Stability", kind="number", default=0.6,
+              required=False, advanced=True,
+              hint="0 to 1 · higher = steadier, calmer delivery"),
+        Field("similarity", "Similarity", kind="number", default=0.8,
+              required=False, advanced=True,
+              hint="0 to 1 · how closely it keeps to the original voice"),
+        Field("style", "Style", kind="number", default=0.0,
+              required=False, advanced=True,
+              hint="0 to 1 · above 0 adds drama and costs speed; 0 is steadiest"),
+        Field("speed", "Speed", kind="number", default=1.0,
+              required=False, advanced=True, hint="0.7 to 1.2"),
+        Field("speaker_boost", "Speaker boost", kind="bool", default=True,
+              required=False, advanced=True,
+              hint="a little more presence and clarity"),
     ),
     "caps": {"audio_out": True},
     "factory": _make,

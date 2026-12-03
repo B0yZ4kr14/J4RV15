@@ -29,6 +29,7 @@ WHAT IS DELIBERATELY NOT HERE
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import contextlib
@@ -36,6 +37,85 @@ from importlib.util import find_spec
 from typing import Any, AsyncIterator, Optional
 
 from .base import DEFAULT_CAPS, Field, FunctionCall
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  Gemini through its OpenAI-compatible endpoint
+# ─────────────────────────────────────────────────────────────────────────────
+# Spare models, tried after the chosen one when it is out of quota, overloaded,
+# slow, or not offered to this project at all. Google counts quota per model,
+# so a spare usually still has some; a model a project cannot use answers 404
+# and is left alone for a day (_pump), so listing one too many costs a single
+# request. The rolling `-latest` aliases come first: every project has them and
+# they follow Google's current Flash models, where a pinned name is eventually
+# retired ("no longer available to new users"). Settings -> MORE -> "Fallback
+# models" replaces the list.
+_GEMINI_SPARES = ("gemini-flash-lite-latest", "gemini-flash-latest",
+                  "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+                  "gemini-2.5-flash-lite", "gemini-2.5-flash")
+_gemini_rest: dict[str, float] = {}     # model -> monotonic time it may be tried again
+
+# A first word slower than this means the model is queued, not thinking; it is
+# rested so the NEXT turn starts on a spare instead of waiting again.
+_SLOW_FIRST_S = 5.0
+_SLOW_REST_S = 600.0
+
+
+# How long the chosen model may stay silent before a spare is asked as well.
+# Its first word normally arrives in 0.5 - 1.4 s.
+_HEDGE_S = 2.0
+
+
+def _rest_for(status: int, body: str) -> float:
+    """How long to leave a model alone after a 429 or 503.
+
+    A 429 used to rest a model for a minute whatever it said. When the quota
+    that ran out was the DAILY one, every turn — and both halves of a tool
+    turn — asked three exhausted models again before reaching one that
+    worked. Google says how long to wait; that is used, up to a day."""
+    if status == 503:
+        return 20.0
+    import re as _re
+    m = _re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', body or "")
+    if m:
+        return min(max(float(m.group(1)), 10.0), 86_400.0)
+    if "PerDay" in (body or ""):
+        return 6 * 3600.0
+    return 60.0
+
+
+def _model_unusable(status: int, body: str) -> bool:
+    """This project cannot use this model through this endpoint at all — as
+    opposed to a request that is malformed everywhere.
+
+    404: retired or never offered to this project. 400 "This model only
+    supports Interactions API": Google publishes some models (and moves some
+    `-latest` aliases onto them) only through its newer Interactions API, so
+    /chat/completions refuses them however the request is written. Members
+    whose chosen model had moved there got that 400 on every turn and no
+    answer at all, because a 400 was treated as fatal while the spares below
+    it would have answered. Either way the next model is the right move."""
+    if status == 404:
+        return True
+    if status not in (400, 403):
+        return False
+    low = (body or "").lower()
+    return ("interactions api" in low or "only supports" in low
+            or ("model" in low and "not supported" in low))
+
+
+def _gemini_effort(model: str):
+    """The lowest thinking a Gemini model accepts through this endpoint, or None
+    to send nothing. Thinking is most of a Flash model's own wait in a spoken
+    turn and a voice reply does not need it.
+
+    2.5 models take "none" (thinking off). 3.x models think at least a little
+    and take "minimal". The rolling `-latest` aliases refuse the argument with
+    a bare 400 "invalid argument", so they get none at all."""
+    m = (model or "").lower()
+    if "latest" in m or "flash" not in m:
+        return None
+    return "none" if "2.5" in m or "2.0" in m else "minimal"
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  Known endpoints — so nobody has to remember a port number
@@ -47,11 +127,6 @@ from .base import DEFAULT_CAPS, Field, FunctionCall
 # resolver before falling back. macOS and most Linux distributions happen to
 # order it the other way, which is exactly why it gets shipped broken — it works
 # on the developer's machine.
-# Spare Gemini models, fastest first, for when the chosen one is out of quota.
-_GEMINI_SPARES = ("gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview",
-                  "gemini-flash-lite-latest")
-_gemini_rest: dict[str, float] = {}     # model -> monotonic time it may be tried again
-
 PRESETS: dict[str, str] = {
     "Ollama":               "http://127.0.0.1:11434/v1",
     "LM Studio":            "http://127.0.0.1:1234/v1",
@@ -134,7 +209,7 @@ CATALOG = (
     {"id": "gemini",     "label": "Google Gemini",
      "note": "cloud · leave the key empty to use your Gemini key", "local": False,
      "values": {"base_url": PRESETS["Google Gemini"], **_CLOUD,
-                "model": "gemini-3.5-flash"}},
+                "model": "gemini-flash-lite-latest"}},
     {"id": "minimax",    "label": "MiniMax",
      "note": "cloud · needs a key", "local": False,
      "values": {"base_url": PRESETS["MiniMax"], **_CLOUD,
@@ -294,6 +369,49 @@ def parts_to_openai(parts: list) -> Any:
     return out
 
 
+# ── Gemini thought signatures ────────────────────────────────────────────────
+# Gemini 3 models attach a thought_signature to the first function call of each
+# step and refuse any later request whose history carries that call without it:
+#   400 "Function call is missing a thought_signature in functionCall parts."
+# The real signature is echoed back when we have it from the same model. Where
+# we do not — a call the engine reconstructed, a repeat it answered itself, or
+# one signed by a different spare model — Google's documented placeholder tells
+# the server to skip the check rather than fail the turn.
+_SIGNED_BY = "x_signed_by"          # private marker; stripped before sending
+_SKIP_SIGNATURE = "skip_thought_signature_validator"
+
+
+def _signature_of(tc: dict) -> str:
+    return str((((tc.get("extra_content") or {}).get("google") or {})
+                .get("thought_signature")) or "")
+
+
+def _sign_history(messages: list[dict], model: str, gemini: bool) -> list[dict]:
+    """Messages ready to send to `model`: the private marker removed and, for
+    Gemini, every assistant tool-call step carrying a signature it will accept.
+    Returns new dicts; the engine's history is never modified."""
+    out = []
+    for m in messages:
+        calls = m.get("tool_calls") if isinstance(m, dict) else None
+        if not calls:
+            out.append(m)
+            continue
+        fixed = []
+        for tc in calls:
+            tc = dict(tc)
+            signer = tc.pop(_SIGNED_BY, None)
+            if not gemini:
+                tc.pop("extra_content", None)
+            elif _signature_of(tc) and signer not in (None, model):
+                tc.pop("extra_content", None)       # someone else's signature
+            fixed.append(tc)
+        if gemini and fixed and not any(_signature_of(tc) for tc in fixed):
+            fixed[0]["extra_content"] = {
+                "google": {"thought_signature": _SKIP_SIGNATURE}}
+        out.append(dict(m, tool_calls=fixed))
+    return out
+
+
 class _ToolCallBuffer:
     """Reassembles tool calls that arrive in fragments.
 
@@ -309,17 +427,36 @@ class _ToolCallBuffer:
 
     def feed(self, deltas: list) -> None:
         for d in deltas or []:
-            idx = d.get("index", 0)
-            slot = self._slots.setdefault(idx, {"id": "", "name": "", "args": ""})
+            idx = d.get("index")
+            if idx is None:
+                # Gemini's endpoint sends each parallel call whole and leaves
+                # `index` out. Read as index 0, two calls were welded into
+                # one — "home_assistantlive_panels" with arguments "{..}{..}" —
+                # which matched no tool and was retried until the round cap.
+                # Without an index, a delta carrying a new id, or a name when
+                # the current call already has one, is the next call.
+                last = max(self._slots) if self._slots else -1
+                cur = self._slots.get(last)
+                fn0 = d.get("function") or {}
+                starts_new = (cur is None
+                              or (d.get("id") and cur["id"] and d["id"] != cur["id"])
+                              or (fn0.get("name") and cur["name"]))
+                idx = last + 1 if starts_new else last
+            slot = self._slots.setdefault(idx, {"id": "", "name": "", "args": "",
+                                                "extra_content": None})
             if d.get("id"):
                 slot["id"] = d["id"]
+            if isinstance(d.get("extra_content"), dict):
+                # Gemini puts the call's thought_signature here, and refuses the
+                # next request with a 400 unless it comes back unchanged.
+                slot["extra_content"] = d["extra_content"]
             fn = d.get("function") or {}
             if fn.get("name"):
                 slot["name"] += fn["name"]
             if fn.get("arguments"):
                 slot["args"] += fn["arguments"]
 
-    def drain(self) -> list[FunctionCall]:
+    def drain(self, model: str = "") -> list[FunctionCall]:
         calls = []
         for idx in sorted(self._slots):
             slot = self._slots[idx]
@@ -341,8 +478,14 @@ class _ToolCallBuffer:
                         args = {}
             if not isinstance(args, dict):
                 args = {"value": args}
+            extra: dict = {}
+            if slot["extra_content"]:
+                extra["extra_content"] = slot["extra_content"]
+                # Which model signed it: a signature is only good for the model
+                # that made it, and the Gemini spares can answer the next round.
+                extra[_SIGNED_BY] = model
             calls.append(FunctionCall(id=slot["id"] or f"call_{idx}",
-                                      name=slot["name"], args=args))
+                                      name=slot["name"], args=args, extra=extra))
         self._slots.clear()
         return calls
 
@@ -370,6 +513,8 @@ class OpenAICompatLLM:
             except Exception:
                 pass
         self.timeout = float(cfg.get("timeout") or 60.0)
+        spares = [m.strip() for m in str(cfg.get("fallback_models") or "").split(",") if m.strip()]
+        self._spares = tuple(spares) or _GEMINI_SPARES
 
         # A budget on a model running on your own hardware, unless the user
         # chose one themselves.
@@ -414,6 +559,31 @@ class OpenAICompatLLM:
         if self._vision_known and self._vision_known != self.model:
             self._vision_known = ""
 
+    # -- connection ---------------------------------------------------------
+    # A connection kept open between requests. Opening one costs a DNS lookup,
+    # a TCP handshake and a TLS handshake: 150-300 ms to a cloud API, paid on
+    # every sentence and every model call when each request made its own
+    # client. Kept per event loop, because an httpx client belongs to the loop
+    # it was first used on.
+    def _client(self):
+        import asyncio
+        loop = asyncio.get_running_loop()
+        cl = getattr(self, "_cl", None)
+        if cl is None or cl.is_closed or getattr(self, "_cl_loop", None) is not loop:
+            cl = self._httpx.AsyncClient(
+                timeout=self.timeout, trust_env=self._trust_env,
+                limits=self._httpx.Limits(keepalive_expiry=90.0))
+            self._cl, self._cl_loop = cl, loop
+        return cl
+
+    async def prewarm(self) -> None:
+        """Open the connection ahead of the turn. A HEAD on the host with no
+        key: nothing is generated or counted. Never raises."""
+        try:
+            await self._client().head(self.base.split("/v1")[0] + "/", timeout=5.0)
+        except Exception:
+            pass
+
     # -- headers ------------------------------------------------------------
     def _headers(self) -> dict:
         h = {"Content-Type": "application/json"}
@@ -423,19 +593,19 @@ class OpenAICompatLLM:
 
     def _body(self, messages: list[dict], tools: list[dict] | None,
               stream: bool, temperature: float | None) -> dict:
-        body: dict[str, Any] = {"model": self.model, "messages": messages,
+        gemini = "generativelanguage.googleapis.com" in self.base
+        body: dict[str, Any] = {"model": self.model,
+                                "messages": _sign_history(messages, self.model, gemini),
                                 "stream": stream}
         if tools and self.caps["tools"]:
             body["tools"] = tools
             body["tool_choice"] = "auto"
         if temperature is not None:
             body["temperature"] = temperature
-        if "generativelanguage.googleapis.com" in self.base and "flash" in self.model:
-            # Gemini 3 Flash models think before every answer unless told not
-            # to, which is most of their wait in a spoken turn. Measured
-            # 2026-11-04: 3.5-flash first word ~2.4 s -> ~1.6 s at "low";
-            # the Lite models answer as well with no thinking at all.
-            body["reasoning_effort"] = "none" if "lite" in self.model else "low"
+        if gemini and _gemini_effort(self.model):
+            # Measured 2026-11-04: 3.5-flash first word ~2.4 s -> ~1.6 s at
+            # "low"; lower still with thinking off. See _gemini_effort.
+            body["reasoning_effort"] = _gemini_effort(self.model)
         if "minimax" in self.base:
             # MiniMax's M2 models put their thinking inline as <think>…</think>
             # unless asked not to. The pipeline filters that out of speech, but
@@ -468,7 +638,7 @@ class OpenAICompatLLM:
         buf = _ToolCallBuffer()
         buf.feed([{"index": i, **tc} for i, tc in
                   enumerate(msg.get("tool_calls") or [])])
-        return text, buf.drain()
+        return text, buf.drain(self.model)
 
     # -- streaming, async: this is what the pipeline engine will use ---------
     async def chat(self, messages: list[dict], tools: list[dict] | None = None,
@@ -484,8 +654,7 @@ class OpenAICompatLLM:
         # the pipeline engine, which names the provider and its target itself —
         # see providers/engine_pipeline._report. `complete()` IS wrapped, because
         # its caller is core/gemini.py's ladder, which has no such context.
-        async with self._httpx.AsyncClient(timeout=self.timeout,
-                                           trust_env=self._trust_env) as cl:
+        async with contextlib.nullcontext(self._client()) as cl:
             if not stream:
                 r = await cl.post(f"{self.base}/chat/completions",
                                   headers=self._headers(), json=body)
@@ -498,32 +667,152 @@ class OpenAICompatLLM:
                     buf = _ToolCallBuffer()
                     buf.feed([{"index": i, **tc}
                               for i, tc in enumerate(msg["tool_calls"])])
-                    yield {"tool_calls": buf.drain()}
+                    yield {"tool_calls": buf.drain(self.model)}
                 return
 
             buf = _ToolCallBuffer()
-            async with self._open_stream(cl, body) as r:
-                async for line in r.aiter_lines():
-                    if not line or not line.startswith("data:"):
-                        continue
-                    payload = line[5:].strip()
-                    if payload == "[DONE]":
-                        break
-                    try:
-                        delta = ((json.loads(payload).get("choices") or [{}])[0]
-                                 .get("delta") or {})
-                    except Exception:
-                        # One malformed frame must not end the answer. Servers
-                        # do emit keepalives and comments that are not JSON.
-                        continue
-                    if delta.get("content"):
-                        yield {"text": delta["content"]}
-                    if delta.get("tool_calls"):
-                        buf.feed(delta["tool_calls"])
+            gemini = "generativelanguage.googleapis.com" in self.base
+            order = self._gemini_order() if gemini else [body.get("model")]
+            self.last_skipped = []
+            used = ""
+            async for model, delta in self._race(cl, body, messages, order, gemini):
+                if model != used:
+                    used = self.last_model = model
+                if delta.get("content"):
+                    yield {"text": delta["content"]}
+                if delta.get("tool_calls"):
+                    buf.feed(delta["tool_calls"])
 
-            calls = buf.drain()
+            calls = buf.drain(used)
             if calls:
                 yield {"tool_calls": calls}
+
+    async def _race(self, cl, body: dict, messages: list[dict],
+                    order: list[str], gemini: bool):
+        """(model, delta) for the answer, from whichever model starts first.
+
+        The chosen model is asked first. If it has not said a word within
+        _HEDGE_S, the next one is asked AS WELL and the first to speak is kept;
+        the other is cancelled. A model out of quota or overloaded hands over to
+        the next immediately. Measured on this install: a queued model took
+        12 s to answer the second half of a tool turn while a spare answered in
+        under one; the user waited for the slow one.
+
+        Other errors are not retried on another model: a malformed request is
+        malformed everywhere, and trying it five times only burns quota."""
+        queue: asyncio.Queue = asyncio.Queue()
+        running: dict[str, asyncio.Task] = {}
+        pending = list(order)
+        winner = None
+        last_error: Exception | None = None
+        t0 = time.monotonic()
+
+        def launch() -> bool:
+            if not pending:
+                return False
+            m = pending.pop(0)
+            running[m] = asyncio.create_task(
+                self._pump(cl, body, messages, m, gemini, queue))
+            return True
+
+        launch()
+        try:
+            while True:
+                wait = (_HEDGE_S if gemini and winner is None and pending
+                        and len(running) < 2 else None)
+                try:
+                    model, kind, value = await asyncio.wait_for(queue.get(), wait)
+                except asyncio.TimeoutError:
+                    launch()            # the leader is slow: ask a spare too
+                    continue
+                if winner is not None and model != winner:
+                    continue            # a cancelled loser's last words
+                if kind == "error":
+                    running.pop(model, None)
+                    if winner == model or getattr(value, "fatal", False):
+                        raise value
+                    last_error = value
+                    self.last_skipped.append(f"{model}: {value}")
+                    if not running and not launch():
+                        raise last_error
+                    continue
+                if winner is None:
+                    winner = model
+                    for m, task in running.items():
+                        if m != winner:
+                            task.cancel()
+                    first = time.monotonic() - t0
+                    if gemini and first > _SLOW_FIRST_S:
+                        # Queued at Google. This answer is already coming, so it
+                        # is kept; the next turn starts elsewhere.
+                        _gemini_rest[model] = time.monotonic() + _SLOW_REST_S
+                if kind == "done":
+                    yield model, {}
+                    return
+                yield model, value
+        finally:
+            for task in running.values():
+                task.cancel()
+
+    async def _pump(self, cl, body: dict, messages: list[dict], model: str,
+                    gemini: bool, queue: asyncio.Queue) -> None:
+        """Stream one model's answer into `queue` as (model, kind, value)."""
+        req = dict(body, model=model,
+                   messages=_sign_history(messages, model, gemini))
+        req.pop("reasoning_effort", None)
+        if gemini and _gemini_effort(model):
+            req["reasoning_effort"] = _gemini_effort(model)
+        try:
+            for attempt in (1, 2):
+                async with cl.stream("POST", f"{self.base}/chat/completions",
+                                     headers=self._headers(), json=req) as r:
+                    if r.status_code >= 400:
+                        raw = (await r.aread()).decode("utf-8", "replace")
+                        if (gemini and r.status_code == 400 and attempt == 1
+                                and req.pop("reasoning_effort", None)):
+                            # A model that does not take the thinking setting
+                            # answers a bare "invalid argument". Once more
+                            # without it.
+                            continue
+                        err = RuntimeError(f"{r.status_code} {_terse(raw)}")
+                        if gemini and r.status_code in (429, 503):
+                            _gemini_rest[model] = time.monotonic() + _rest_for(
+                                r.status_code, raw)
+                        elif gemini and _model_unusable(r.status_code, raw):
+                            # This project is not offered the model at all
+                            # ("no longer available to new users"), or only
+                            # through the Interactions API. Not a bad request:
+                            # the next model is fine. Asked again tomorrow, in
+                            # case access changes.
+                            _gemini_rest[model] = time.monotonic() + 86_400.0
+                            print(f"[LLM] {model} cannot be used here "
+                                  f"({_terse(raw, 80)}) - using the next model")
+                        else:
+                            err.fatal = True
+                        await queue.put((model, "error", err))
+                        return
+                    async for line in r.aiter_lines():
+                        if not line or not line.startswith("data:"):
+                            continue
+                        payload = line[5:].strip()
+                        if payload == "[DONE]":
+                            break
+                        try:
+                            delta = ((json.loads(payload).get("choices") or [{}])[0]
+                                     .get("delta") or {})
+                        except Exception:
+                            # One malformed frame must not end the answer.
+                            # Servers do emit keepalives that are not JSON.
+                            continue
+                        if delta.get("content") or delta.get("tool_calls"):
+                            await queue.put((model, "delta", delta))
+                    await queue.put((model, "done", None))
+                    return
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            # A dropped connection on one model is that model's problem.
+            await queue.put((model, "error", e))
 
     def _gemini_order(self) -> list[str]:
         """The chosen model first, then spares, skipping any resting one.
@@ -533,32 +822,9 @@ class OpenAICompatLLM:
         passes that in one minute. A 429 or 503 on one model says nothing
         about the next, so the turn moves on instead of failing."""
         now = time.monotonic()
-        order = [self.model] + [m for m in _GEMINI_SPARES if m != self.model]
+        order = [self.model] + [m for m in self._spares if m != self.model]
         awake = [m for m in order if _gemini_rest.get(m, 0) <= now]
         return awake or order
-
-    @contextlib.asynccontextmanager
-    async def _open_stream(self, cl, body: dict):
-        """POST the streaming request; on Gemini, step past a model that is
-        out of quota or overloaded before anything has been said."""
-        gemini = "generativelanguage.googleapis.com" in self.base
-        models = self._gemini_order() if gemini else [body.get("model")]
-        last = ""
-        for model in models:
-            req = dict(body, model=model)
-            if gemini and "flash" in model:
-                req["reasoning_effort"] = "none" if "lite" in model else "low"
-            async with cl.stream("POST", f"{self.base}/chat/completions",
-                                 headers=self._headers(), json=req) as r:
-                if r.status_code < 400:
-                    yield r
-                    return
-                last = f"{r.status_code} {_terse((await r.aread()).decode('utf-8', 'replace'))}"
-                if not gemini or r.status_code not in (429, 503):
-                    raise RuntimeError(last)
-                # a minute's quota or a load spike: rest this model briefly
-                _gemini_rest[model] = time.monotonic() + (60 if r.status_code == 429 else 20)
-        raise RuntimeError(last)
 
     # -- for the settings panel ---------------------------------------------
     def models(self, timeout: float = 8.0) -> list[str]:
@@ -659,6 +925,10 @@ class OpenAICompatLLM:
             msg = str(e)
             if "401" in msg or "403" in msg:
                 return False, "The server refused the key."
+            if "interactions api" in msg.lower() or "only supports" in msg.lower():
+                return False, (f"'{self.model}' only works through Google's Interactions "
+                               "API, not this connection - choose another model "
+                               "(e.g. gemini-flash-lite-latest).")
             if "404" in msg:
                 return False, f"No model called '{self.model}' at that address."
             if "Connect" in msg or "connect" in msg or "timed out" in msg:
@@ -753,6 +1023,10 @@ PROVIDER = {
         Field("max_tool_chars", "Tool prompt limit", kind="number", default=0,
               required=False, advanced=True,
               hint="0 = no limit. Characters of tool descriptions sent each  turn"),
+        Field("fallback_models", "Fallback models", default="", required=False,
+              advanced=True,
+              hint="Gemini only: comma-separated models to try when the chosen one "
+                   "is busy or out of quota. Empty = a sensible default"),
     ),
     "caps": {"tools": True, "tool_format": "openai"},
     "factory": _make,

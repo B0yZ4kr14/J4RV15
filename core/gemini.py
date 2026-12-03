@@ -332,7 +332,9 @@ def is_gone_error(err: str) -> bool:
     """The model is not there, or not ours to use — a different thing from busy."""
     low = err.lower()
     return ("404" in err or "not found" in low or "is not supported" in low
-            or "permission" in low or "403" in err)
+            or "permission" in low or "403" in err
+            # served only through Google's Interactions API, never this way
+            or "interactions api" in low or "only supports" in low)
 
 
 def live_model() -> str:
@@ -713,8 +715,13 @@ def _provider_call(model: str, contents, config, timeout_ms: int):
 
 def call(contents, tier: str = FAST, config=None,
          timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "",
-         provider: str = ""):
+         provider: str = "", vision: bool = False, extra_body: dict | None = None):
     """Run one generation, walking the ladder until one answers.
+
+    `vision=True`: the request IS a picture (plugins written for Torvis pass
+    it) - only models that read images are asked, so a text-only provider on
+    the ladder is skipped. `extra_body` is for Torvis's own server and has no
+    meaning here; it is accepted and not sent.
 
     Returns the SDK's own response object, so callers that need more than the
     text — grounding metadata, candidates, usage — still get it. Returns None
@@ -747,6 +754,11 @@ def call(contents, tier: str = FAST, config=None,
         chosen = PROVIDER_PREFIX + provider
         rungs = (chosen,) + tuple(r for r in rungs if r != chosen)
         ladder = (chosen,) + tuple(m for m in ladder if m != chosen)
+
+    if vision and not provider:
+        # Gemini reads pictures; a provider the user added may not.
+        ladder = tuple(m for m in ladder if not str(m).startswith(PROVIDER_PREFIX)) or ladder
+        rungs = ()
 
     resolved_key = key or api_key()
     if not resolved_key:
@@ -872,3 +884,18 @@ def parse_json(raw: str, default=None):
                 continue
             return value
     return default
+
+
+# ── Names plugins written for Torvis ask for ──────────────────────────────────
+# Torvis can route requests through its subscription server (the "relay").
+# Jarvis has none: every request goes to the user's own key or provider.
+
+def relay() -> None:
+    """The subscription server: there is none in Jarvis."""
+    return None
+
+
+def rest_request(path: str, **kwargs):
+    """A request to the subscription server. Plugins call this only after
+    relay() said there is one, which is never the case here."""
+    raise RuntimeError("no subscription server in Jarvis - this request needs one")

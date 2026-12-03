@@ -1,0 +1,63 @@
+.TH JARVIS-MARKLX 1 "2026-12-02" "JARVIS Mark LX 1.5" "User Commands"
+.SH NAME
+jarvis\-marklx \- voice assistant that hears, sees, speaks and drives the computer
+.SH SYNOPSIS
+.B jarvis\-marklx
+.RI [ options ]
+.SH DESCRIPTION
+.B JARVIS Mark LX
+is a voice assistant for the desktop. It listens through the microphone,
+watches the screen, answers out loud and drives the computer: windows, files,
+the browser, the terminal.
+.PP
+On a Wayland session the assistant uses the compositor's own tools, because
+Wayland does not let one program drive another through the display server:
+.B grim
+for the picture,
+.B hyprctl
+for the windows,
+.B wtype
+for the keyboard and
+.B ydotool
+for the mouse button. On an X11 session it uses the X11 tools instead.
+.PP
+The assistant is meant to run as the user who is logged in. It reads the
+user's screen, hears the user's microphone and speaks with the user's voice.
+.SH OPTIONS
+.TP
+.B \-\-version
+Print the version and exit.
+.TP
+.B \-\-check
+Report what is installed and what works, without starting the assistant.
+.TP
+.B \-h, \-\-help
+Print a short help and exit.
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/jarvis-marklx/api_keys.json
+The settings, including the API key. Created with mode 0600.
+.TP
+.I $XDG_DATA_HOME/jarvis-marklx
+The memory, the conversations and the uploaded files.
+.TP
+.I $XDG_STATE_HOME/jarvis-marklx/jarvis-marklx.log
+The log of the last session.
+.TP
+.I /usr/lib/jarvis-marklx
+The program itself.
+.SH ENVIRONMENT
+.TP
+.B QT_QPA_PLATFORM
+The Qt platform plugin. The launcher chooses "wayland" or "xcb" from the
+session; setting it here overrides that.
+.TP
+.B XDG_SESSION_TYPE
+"wayland" or "x11". Read by the launcher to choose the platform.
+.SH BUGS
+Report what happened and what you expected at the project's issue tracker.
+.SH SEE ALSO
+.BR grim (1),
+.BR hyprctl (1),
+.BR wtype (1),
+.BR ydotool (1)

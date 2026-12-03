@@ -83,6 +83,9 @@ _VAD_MAX_TURN_S = 30.0     # a runaway stream is flushed rather than kept for ev
 _VAD_FLOOR_MARGIN = 3.5    # speech is this many times the measured noise floor
 _VAD_ABSOLUTE_MIN = 0.006  # ...and never below this, so a silent room's own
                            # floor of near-zero cannot make hiss into speech
+_VAD_FLOOR_FRAMES = 90     # ~6 s of 64 ms frames that the floor is measured over
+_VAD_WORD_GAP_MS = 220     # a dip shorter than this, before speech is confirmed,
+                           # is inside a word rather than the end of one
 
 # ── Stopping a model that will not stop ──────────────────────────────────────
 # Gemini Live ends a turn itself. A chat API does not: every tool result is a
@@ -101,6 +104,16 @@ _VAD_ABSOLUTE_MIN = 0.006  # ...and never below this, so a silent room's own
 # wandering, which is not harmful but is not converging either, so it is capped
 # and told to answer with what it has.
 _MAX_TOOL_ROUNDS = 4
+
+# The longest the side request for a "doing it now" line may take (see
+# _start_ack). It is also dropped the moment the tool's own answer is ready to
+# be spoken, so it never holds that up; this only bounds a hung request.
+# Measured: ~1.4 s on gemini-3.5-flash-lite.
+_ACK_DEADLINE_S = 3.0
+
+# How often the microphone may re-open the cloud connections. Below the 90 s
+# the HTTP clients keep an idle connection, so a conversation never goes cold.
+_PREWARM_EVERY_S = 45.0
 
 
 class PipelineEngine:
@@ -143,6 +156,8 @@ class PipelineEngine:
         self._history: list[dict] = []
         self._queue: asyncio.Queue = asyncio.Queue()
         self._gen: Optional[asyncio.Task] = None
+        self._loop: Optional[asyncio.AbstractEventLoop] = None   # set by receive()
+        self._empty_retry = False      # the model said nothing; it is being asked again
         self._closed = False
         # Tool calls handed out and not yet answered. A model that emits two
         # calls in one turn must have BOTH answered before the next generation,
@@ -157,13 +172,31 @@ class PipelineEngine:
         # Something arrived while a generation was running and still needs an
         # answer once that one is finished.
         self._followup = False
+        self._pending_user: list = []     # arrived mid-answer; see send_client_content
         self._mic: list[bytes] = []
         self._mic_bytes = 0
+        self._speaker_task: Optional[asyncio.Task] = None
+        # How the side "doing it now" line addresses the user (the configured
+        # user name); empty = the respectful form of the language.
+        self.addressing = ""
+        # Optional: a callable returning True while the reply must not be
+        # voiced here, so nothing is synthesised or played — the words still
+        # reach the transcript. Unset by default.
+        self.quiet = None
+        # Set by main.py (core/voiceid.py): voice_check(pcm, rate) -> verdict
+        # runs beside speech recognition; voice_decide(text, verdict) -> (drop,
+        # note for the model) then sees the words too (a stranger saying the
+        # name). voice_reason: why the last sentence was dropped, for the log.
+        self.voice_check = None
+        self.voice_decide = None
+        self.voice_reason = ""
         # Turn detection state. `auto_turn` is off unless something switches it
         # on, so push-to-talk keeps behaving exactly as it does today.
         self.auto_turn = False
         self._on_turn_end = None          # set by main.py: what to do on a flush
         self._vad_floor = _VAD_ABSOLUTE_MIN
+        self._vad_levels: list[float] = []   # recent frame levels, for the floor
+        self._vad_gap_ms = 0.0               # quiet inside a word, before start
         self._vad_speech_ms = 0.0
         self._vad_quiet_ms = 0.0
         self._vad_started = False
@@ -220,7 +253,12 @@ class PipelineEngine:
 
     # ── history ──────────────────────────────────────────────────────────────
     def _messages(self) -> list[dict]:
-        msgs = [{"role": "system", "content": self._system}] if self._system else []
+        system = self._system
+        if self._empty_retry:
+            system = (system + "\n\n" if system else "") + (
+                "Your last attempt produced no reply at all to the user's last "
+                "message. Reply to it now - briefly, in the user's language.")
+        msgs = [{"role": "system", "content": system}] if system else []
         return msgs + self._trimmed()
 
     def _trimmed(self) -> list[dict]:
@@ -233,10 +271,17 @@ class PipelineEngine:
         """
         total, cut = 0, 0
         for i in range(len(self._history) - 1, -1, -1):
-            total += len(json.dumps(self._history[i], ensure_ascii=False))
+            total += _budget_size(self._history[i])
             if total > self._history_chars:
                 cut = i + 1
                 break
+        # The turn being answered is never trimmed, however large. Before this,
+        # one message over the whole budget on its own — a big tool result —
+        # cut EVERYTHING, and the request went out with only the system
+        # prompt: Gemini's 400 "contents is not specified".
+        last_user = max((i for i, m in enumerate(self._history)
+                         if m.get("role") == "user"), default=0)
+        cut = min(cut, last_user)
         while cut < len(self._history) and self._history[cut].get("role") == "tool":
             cut += 1
         return self._history[cut:]
@@ -256,8 +301,26 @@ class PipelineEngine:
             return
         self._mic.append(data)
         self._mic_bytes += len(data)
+        self._keep_connections_warm()
         if self.auto_turn:
             await self._watch_for_turn_end(data)
+
+    def _keep_connections_warm(self) -> None:
+        """Open the model's and the voice's connections while the user is
+        still talking, so the turn does not begin with two TLS handshakes.
+
+        Measured on reused connections: the model's first token 0.97 s -> 0.45 s,
+        the voice's first sound 0.64 s -> 0.28 s. At most once per
+        `_PREWARM_EVERY_S`, and costing nothing against any quota — it touches
+        the host, not the API."""
+        now = time.monotonic()
+        if now - getattr(self, "_warmed_at", 0.0) < _PREWARM_EVERY_S:
+            return
+        self._warmed_at = now
+        for part in (self._llm, self._tts):
+            warm = getattr(part, "prewarm", None)
+            if warm is not None:
+                asyncio.create_task(warm())
 
     async def _watch_for_turn_end(self, frame: bytes) -> None:
         """Decide from the audio whether the user has finished speaking."""
@@ -271,28 +334,47 @@ class PipelineEngine:
         rms = float(np.sqrt(np.mean(samples * samples)))
         ms = samples.size / _a.MIC_RATE * 1000.0
 
-        # The floor tracks downward quickly and upward slowly: a room that goes
-        # quiet should be recognised at once, while one loud moment must not
-        # raise the bar so far that the next sentence is inaudible to it.
-        if rms < self._vad_floor:
-            self._vad_floor = rms
-        else:
-            self._vad_floor += (rms - self._vad_floor) * 0.002
+        # The floor is a low percentile of the last few seconds of levels.
+        #
+        # It used to creep toward EVERY frame, speech included, by 0.2% a
+        # frame. Over a few seconds of talking — or of the assistant's own
+        # voice, a television, a fan spinning up — that lifted the bar above
+        # the next sentence, which was then not heard at all; in a silent room
+        # it sat on the absolute minimum, where a fan counted as speech and a
+        # short command ran on for eight seconds. A percentile is set by the
+        # quiet moments between words, which is what "the room" actually is.
+        levels = self._vad_levels
+        levels.append(rms)
+        if len(levels) > _VAD_FLOOR_FRAMES:
+            del levels[0]
+        if len(levels) < 8:
+            # Half a second to learn the room before anything counts as speech;
+            # until then a steady television looks like a voice.
+            return
+        self._vad_floor = sorted(levels)[len(levels) // 10]
 
         threshold = max(self._vad_floor * _VAD_FLOOR_MARGIN, _VAD_ABSOLUTE_MIN)
 
         if rms >= threshold:
             self._vad_speech_ms += ms
             self._vad_quiet_ms = 0.0
+            self._vad_gap_ms = 0.0
             if self._vad_speech_ms >= _VAD_MIN_SPEECH_MS:
                 self._vad_started = True
             return
 
         if not self._vad_started:
-            # Nothing said yet. Do not let a long quiet stretch accumulate into
-            # a buffer that will be transcribed as silence — keep only enough to
-            # carry the leading consonant of whatever comes next.
-            keep = int(_a.MIC_RATE * 0.3) * _a.SAMPLE_WIDTH
+            # Nothing said yet. A dip between syllables or at a stop consonant
+            # is part of the word, not its end — resetting on any single quiet
+            # frame meant a short command like "saat kaç" never added up to the
+            # minimum and was dropped as though nothing had been said.
+            self._vad_gap_ms += ms
+            if self._vad_gap_ms < _VAD_WORD_GAP_MS:
+                return
+            # Genuinely quiet. Do not let it accumulate into a buffer that will
+            # be transcribed as silence — keep only enough to carry the leading
+            # consonant of whatever comes next.
+            keep = int(_a.MIC_RATE * 0.4) * _a.SAMPLE_WIDTH
             while self._mic_bytes > keep and len(self._mic) > 1:
                 self._mic_bytes -= len(self._mic.pop(0))
             self._vad_speech_ms = 0.0
@@ -302,9 +384,38 @@ class PipelineEngine:
         max_bytes = int(_a.MIC_RATE * _VAD_MAX_TURN_S) * _a.SAMPLE_WIDTH
         if self._vad_quiet_ms >= _VAD_SILENCE_MS or self._mic_bytes >= max_bytes:
             self._reset_vad()
-            await self.flush_microphone()
+            # Taken NOW, recognised BESIDE the microphone. Awaited here, the
+            # caller (main.py's mic sender) stopped reading the microphone for
+            # as long as speech recognition took — a local Whisper loading its
+            # model takes seconds — and the mic queue overflowed with QueueFull
+            # on every block. The buffer is swapped synchronously, so whatever
+            # the user says next starts a fresh one and is never mixed in.
+            if self._stt is not None and self._mic:
+                pcm, self._mic, self._mic_bytes = b"".join(self._mic), [], 0
+                self._recognise_soon(pcm)
+
+    def _recognise_soon(self, pcm: bytes, sample_rate: int = 16000) -> None:
+        """Recognise `pcm` on its own task, one turn after another in order."""
+        lock = self.__dict__.get("_stt_turn_lock")
+        if lock is None:
+            lock = self._stt_turn_lock = asyncio.Lock()
+
+        async def _run():
+            async with lock:
+                await self._recognise(pcm, sample_rate)
+
+        task = asyncio.create_task(_run())
+        tasks = self.__dict__.setdefault("_stt_tasks", set())
+        tasks.add(task)
+
+        def _done(t):
+            tasks.discard(t)
+            if not t.cancelled() and t.exception() is not None:
+                self._report("speech recognition", self._stt, t.exception())
+        task.add_done_callback(_done)
 
     def _reset_vad(self) -> None:
+        self._vad_gap_ms = 0.0
         self._vad_speech_ms = 0.0
         self._vad_quiet_ms = 0.0
         self._vad_started = False
@@ -334,6 +445,16 @@ class PipelineEngine:
         # the MICROPHONE heard and nothing else, so injected text never appears
         # there. The engine matches it — the transcript is emitted where speech
         # is actually recognised, in `flush_microphone`.
+        busy = (self._gen is not None and not self._gen.done()) or bool(self._awaiting)
+        if busy:
+            # An answer (or its tool round) is in progress. The message waits
+            # OUTSIDE the history until that answer is in it: appended now, it
+            # landed between the question and its answer, and the history then
+            # ended with the answer — a request Gemini refuses outright
+            # ("Requests ending with a model turn are not supported").
+            self._pending_user.append(content)
+            self._followup = True
+            return
         self._history.append({"role": "user", "content": content})
         self._done_calls.clear()
         self._rounds = 0
@@ -369,7 +490,30 @@ class PipelineEngine:
         if not self._awaiting:
             self._start_generation()
 
+    def note_said(self, text: str) -> None:
+        """Record a line the assistant said outside this engine (the opening's
+        greeting), so the model knows it has been said."""
+        text = (text or "").strip()
+        if text:
+            self._history.append({"role": "assistant", "content": text})
+
+    async def say_exact(self, text: str) -> None:
+        """Speak `text` word for word as a whole turn — not a model's reply.
+        For lines that must not be paraphrased: the clap launcher's greeting.
+        Returns once the last of it has been handed to the speakers."""
+        text = (text or "").strip()
+        if self._closed or not text:
+            return
+        speech = self._start_speaker()
+        speech.put_nowait((text, ""))
+        speech.put_nowait(None)
+        # In the history, so the model knows it has already greeted.
+        self._history.append({"role": "assistant", "content": text})
+        await self._speaker_task
+        await self._emit(Msg.turn_end())
+
     async def receive(self) -> AsyncIterator[Msg]:
+        self._loop = asyncio.get_running_loop()
         while True:
             msg = await self._queue.get()
             if msg is None:
@@ -380,6 +524,8 @@ class PipelineEngine:
         self._closed = True
         if self._gen and not self._gen.done():
             self._gen.cancel()
+        if self._speaker_task and not self._speaker_task.done():
+            self._speaker_task.cancel()
         await self._queue.put(None)
 
     async def warmup(self) -> None:
@@ -403,15 +549,38 @@ class PipelineEngine:
             await asyncio.gather(*jobs, return_exceptions=True)
 
     # ── interruption ─────────────────────────────────────────────────────────
-    def interrupt(self) -> None:
+    def interrupt(self) -> bool:
         """Stop the current generation. Called when the user talks over it.
 
         The generation is cancelled but the history is left as it is: whatever
         was already said was heard, and deleting it would make the assistant
         deny having said something the user is replying to.
+
+        Returns True when a turn was cut short: its end is then sent here, as
+        Live's server does, because a cancelled generation never reaches its
+        own turn_end - and main.py discards everything until one arrives (it
+        swallowed the whole next answer). False: nothing was in progress (the
+        answer was complete and only still playing), so no end is sent.
         """
+        cut = bool((self._gen and not self._gen.done())
+                   or (self._speaker_task and not self._speaker_task.done())
+                   or self._awaiting)
         if self._gen and not self._gen.done():
             self._gen.cancel()
+        # Speech is its own task now; stopping the model alone would leave the
+        # voice reading out the rest of an answer the user has talked over.
+        self._drop_ack()
+        if self._speaker_task and not self._speaker_task.done():
+            self._speaker_task.cancel()
+        if cut:
+            loop = self._loop
+            if loop is not None and not loop.is_closed():
+                # Queued behind whatever the cut answer had already emitted.
+                loop.call_soon_threadsafe(
+                    lambda: loop.create_task(self._emit(Msg.turn_end())))
+            else:
+                cut = False
+        return cut
 
     # ── generation ───────────────────────────────────────────────────────────
     def _queue_generation(self) -> None:
@@ -440,12 +609,26 @@ class PipelineEngine:
         self._gen = asyncio.create_task(self._generate())
 
     async def _generate(self) -> None:
+        # Nothing to answer: the conversation already ends with the assistant.
+        # A follow-up queued while a reply was running is usually consumed BY
+        # that reply; asking again sent a history ending in a model turn, which
+        # Gemini refuses outright ("Requests ending with a model turn are not
+        # supported") and the user heard "something went wrong".
+        if not self._history or self._history[-1].get("role") == "assistant":
+            return
         said: list[str] = []
         calls: list[FunctionCall] = []
         t0 = time.monotonic()
         first_word = None
         thinking = _ReasoningFilter()
         pending = ""            # visible text not yet a whole sentence
+        # Speech runs beside the model, not inside its loop. Awaiting each
+        # sentence's synthesis in here stopped the model's stream from being
+        # read while the voice worked: the "think" time included the voice's,
+        # and a tool call at the end of the stream waited for its own
+        # "one moment" to finish synthesising before it could run.
+        speech = self._start_speaker()
+        llm_done = None
         try:
             async for ev in self._llm.chat(self._messages(), self._tools):
                 if ev.get("text"):
@@ -463,20 +646,34 @@ class PipelineEngine:
                     # also the unit the voice synthesises, so speech now starts
                     # at the first full stop instead of at the end of the reply.
                     ready, pending = _take_sentences(pending)
+                    if not said and not ready:
+                        # Nothing spoken yet: the first clause is enough to start
+                        # on. Waiting for the full stop of a long first sentence
+                        # was the largest part of the silence after the model
+                        # had already begun answering.
+                        ready, pending = _take_first_clause(pending)
                     for sentence in ready:
+                        if not said:
+                            self._drop_ack()
                         said.append(sentence)
-                        await self._emit(Msg.said(sentence))
-                        await self._speak(sentence)
+                        speech.put_nowait((sentence, " ".join(said[:-1])))
                 if ev.get("tool_calls"):
                     calls.extend(ev["tool_calls"])
+            llm_done = time.monotonic()
 
+            # Models passed over on the way to an answer (quota, overload), so
+            # the timing line can say why a turn took the time it did.
+            self._timing.setdefault("skipped", []).extend(
+                getattr(self._llm, "last_skipped", None) or [])
             pending += thinking.flush()
             if pending.strip():
                 said.append(pending.strip())
                 if first_word is None:
                     first_word = time.monotonic() - t0
-                await self._emit(Msg.said(pending.strip()))
-                await self._speak(pending.strip())
+                speech.put_nowait((pending.strip(), " ".join(said[:-1])))
+            if said:
+                self._drop_ack()
+            speech.put_nowait(None)     # nothing more to say this round
             if thinking.hid:
                 self._timing["thought"] = thinking.hid
 
@@ -487,6 +684,18 @@ class PipelineEngine:
                 parsed = _parse_prompt_call(text, set(self.tool_names()))
                 if parsed:
                     calls, text = [parsed], ""
+
+            # Nothing at all - no words, no tool - for something the user said:
+            # the user hears silence, the one failure the prompt names first.
+            # Asked once more, told that it said nothing (see _messages); a
+            # second empty reply is left as it is.
+            if (not calls and not text.strip() and not self._empty_retry
+                    and self._history and self._history[-1].get("role") == "user"):
+                self._empty_retry = True
+                self._log("SYS: the model gave no answer - asking once more.")
+                self._gen = asyncio.create_task(self._generate())
+                return
+            self._empty_retry = False
 
             if calls:
                 self._rounds += 1
@@ -509,9 +718,7 @@ class PipelineEngine:
                     for c in repeats:
                         self._history.append({
                             "role": "assistant", "content": None,
-                            "tool_calls": [{"id": c.id, "type": "function",
-                                            "function": {"name": c.name,
-                                                         "arguments": json.dumps(c.args)}}]})
+                            "tool_calls": [_tool_call_entry(c)]})
                         self._history.append({
                             "role": "tool", "tool_call_id": c.id, "name": c.name,
                             "content": self._done_calls[_signature(c)]})
@@ -540,12 +747,15 @@ class PipelineEngine:
                     self._done_calls.setdefault(_signature(c), "")
 
                 entry: dict[str, Any] = {"role": "assistant", "content": text or None,
-                                         "tool_calls": [
-                                             {"id": c.id, "type": "function",
-                                              "function": {"name": c.name,
-                                                           "arguments": json.dumps(c.args)}}
-                                             for c in calls]}
+                                         "tool_calls": [_tool_call_entry(c)
+                                                        for c in calls]}
                 self._history.append(entry)
+                if not text.strip() and self._ack_wanted():
+                    # The model went straight to the tool without a word. The
+                    # user would hear nothing until the tool AND a second model
+                    # round were done, so a short line is made on the side
+                    # while the tool runs.
+                    self._start_ack(calls, entry)
                 self._awaiting = {c.id: c.name for c in calls}
                 self._pending_sigs = {c.id: _signature(c) for c in calls}
                 # Say the acknowledgement before running the tool.
@@ -559,8 +769,10 @@ class PipelineEngine:
                 # whole point of the instant-acknowledgement behaviour; it is
                 # worth more here than anywhere else, because a tool call is
                 # exactly when the wait is long enough to need one.
-                self._tick("llm", time.monotonic() - t0, first_word, text)
-                # Already spoken, sentence by sentence, as it arrived.
+                self._tick("llm", llm_done - t0, first_word, text)
+                # Being spoken, sentence by sentence, beside this. The tool runs
+                # now rather than after the acknowledgement has been synthesised;
+                # the next round's speech waits its turn behind it.
                 self._timing["tool_at"] = time.monotonic()
                 await self._emit(Msg.calls(calls))
                 # No turn_end here: the turn continues once the results arrive.
@@ -568,21 +780,38 @@ class PipelineEngine:
                 # if it were the whole reply.
                 return
 
-            self._tick("llm", time.monotonic() - t0, first_word, text)
+            self._tick("llm", llm_done - t0, first_word, text)
             if text:
                 self._history.append({"role": "assistant", "content": text})
+            # The turn ends after its last sound, never before it.
+            await self._speaker_task
 
             self._log(f"SYS: replied in {time.monotonic() - t0:.1f}s")
             self._print_timing()
             await self._emit(Msg.turn_end())
             if self._followup:
-                # Something was injected while this answer was being produced.
+                # Something was injected while this answer was being produced:
+                # now it joins the history, after the answer, and is answered.
                 self._followup = False
+                for content in self._pending_user:
+                    self._history.append({"role": "user", "content": content})
+                self._pending_user = []
+                self._done_calls.clear()
+                self._rounds = 0
                 self._gen = asyncio.create_task(self._generate())
 
         except asyncio.CancelledError:
+            # Let the speaker finish what it was given (an interruption cancels
+            # it directly). Left waiting for an end that never comes, it would
+            # hold up every later round's speech queued behind it.
+            speech.put_nowait(None)
             raise
         except Exception as e:
+            speech.put_nowait(None)
+            try:
+                await self._speaker_task
+            except Exception:
+                pass
             # A failed generation must still end the turn. Without this the UI
             # sits in THINKING for ever and the stall watchdog reconnects an
             # engine whose only problem was one bad request.
@@ -590,9 +819,153 @@ class PipelineEngine:
             await self._emit(Msg.said(_failure_line("the language model", e)))
             await self._emit(Msg.turn_end())
 
-    async def _speak(self, text: str) -> None:
+    def _start_ack(self, calls: list, entry: dict) -> None:
+        """Say one short line about what is being done, while it is being done.
+
+        Asked of the same model, with a prompt of a few lines rather than the
+        whole conversation, so it comes back in well under a second. It is
+        queued like any other speech: after what is already being said, and
+        before the answer the tool's result will produce. If it is not ready by
+        _ACK_DEADLINE_S it is dropped rather than allowed to hold that answer
+        up. The language is the model's to choose from the user's own words —
+        nothing here decides it."""
+        if self._tts is None or self._llm is None:
+            return
+        speech = self._start_speaker()
+        said_by_user = next((m.get("content") for m in reversed(self._history)
+                             if m.get("role") == "user"
+                             and isinstance(m.get("content"), str)), "")
+        doing = "; ".join(
+            f"{c.name}({json.dumps(c.args, ensure_ascii=False)[:160]})" for c in calls)
+
+        async def make():
+            line = ""
+            try:
+                line = await asyncio.wait_for(
+                    self._ack_line(said_by_user, doing), _ACK_DEADLINE_S)
+            except asyncio.CancelledError:
+                line = ""                       # the real answer got there first
+            except Exception:
+                line = ""
+            line = _speakable(line).strip().strip('"')
+            if line:
+                entry["content"] = line         # what it said before calling
+                speech.put_nowait((line, ""))
+            speech.put_nowait(None)
+
+        self._ack_task = asyncio.create_task(make())
+
+    def _ack_wanted(self) -> bool:
+        """A side "doing it now" line only for the FIRST tool round of a turn
+        the PERSON started, and only if nothing has been said in it yet.
+
+        Every round used to get one, so a request that took two rounds was
+        announced twice ("I am checking the lights… I am changing the light
+        colour…"). And a briefing or an alert is the system talking to the
+        model, tagged "[...]" — the person did not ask, so there is nothing to
+        acknowledge."""
+        if self._rounds > 1:
+            return False
+        last_user = next((m for m in reversed(self._history) if m.get("role") == "user"), None)
+        content = last_user.get("content") if last_user else ""
+        if isinstance(content, str) and content.lstrip().startswith("["):
+            return False
+        # Anything the assistant already said since that message counts.
+        for m in reversed(self._history):
+            if m is last_user:
+                break
+            if m.get("role") == "assistant" and str(m.get("content") or "").strip():
+                return False
+        return True
+
+    def _drop_ack(self) -> None:
+        """The answer is ready to be spoken: a "doing it now" line that has not
+        arrived yet would only hold it up, and would be late anyway."""
+        task = getattr(self, "_ack_task", None)
+        if task is not None and not task.done():
+            task.cancel()
+        self._ack_task = None
+
+    async def _ack_line(self, said_by_user: str, doing: str) -> str:
+        # The character the user gave the assistant (core/persona) holds for
+        # this line too: "call me boss" was obeyed in the answer and then the
+        # "checking it now, sir" before it said sir.
+        try:
+            from core import persona as _persona
+            wishes = _persona.lines()
+        except Exception:
+            wishes = []
+        msgs = [
+            {"role": "system", "content": (
+                "You are the voice of a personal assistant. Write ONE short "
+                "spoken sentence, at most ten words, telling the user you are "
+                "doing the action below right now. Use the same language as "
+                "the user's message. Natural and confident; no question, no "
+                "emoji, no quotation marks. "
+                + (f"Address the user as {self.addressing}. " if self.addressing else
+                   "Address the user with the ordinary respectful form for a "
+                   "superior in that language (\"sir\" in English). ")
+                + ("The user's own wishes for how you speak win over the line "
+                   "about addressing above: " + "; ".join(wishes) + ". " if wishes else "")
+                + "Output only the sentence.")},
+            {"role": "user", "content": (
+                f"The user said: {str(said_by_user)[:400]}\n"
+                f"Running now: {doing}")},
+        ]
+        text = ""
+        async for ev in self._llm.chat(msgs, None):
+            text += ev.get("text") or ""
+        return " ".join(text.split())
+
+    def _start_speaker(self) -> asyncio.Queue:
+        """A queue of (sentence, what came before it) spoken in order, by a
+        task that first lets any earlier round's speech finish, so the two
+        halves of a tool turn never talk over each other. None ends it."""
+        queue: asyncio.Queue = asyncio.Queue()
+        before = self._speaker_task
+
+        async def speaker():
+            if before is not None and not before.done():
+                try:
+                    await before
+                except BaseException:
+                    pass
+            while True:
+                item = await queue.get()
+                if item is None:
+                    return
+                sentence, previous = item
+                await self._emit(Msg.said(sentence))
+                await self._speak(sentence, previous)
+
+        self._speaker_task = asyncio.create_task(speaker())
+        return queue
+
+    def _voice_language(self) -> str:
+        """The language the voice speaks, as a code.
+
+        The ladder in core/language.py decides it: a language the user CHOSE
+        in the settings comes first, then the language they were heard
+        speaking. Without that, a user who chose Brazilian Portuguese and
+        spoke English to the microphone would hear Portuguese words in an
+        English voice — wrong in a way nobody can fix afterwards."""
+        detected = getattr(self._stt, "detected_language", "")
+        try:
+            from core import language as _language
+            return _language.voice_language(detected)
+        except Exception:
+            return str(detected or "").strip().lower()
+
+    async def _speak(self, text: str, previous: str = "") -> None:
         if self._tts is None:
             return
+        quiet = self.quiet
+        if quiet is not None:
+            try:
+                if quiet():
+                    return
+            except Exception:
+                pass
         text = _speakable(text)
         if not text.strip():
             return
@@ -601,13 +974,18 @@ class PipelineEngine:
         t0 = time.monotonic()
         first = None
         total = 0
-        # The language the user was heard speaking, handed to a voice that has
-        # one per language. A voice that does not take the argument never sees
-        # it — this is the only place that knows both halves.
+        # The language the voice speaks, by the ladder in core/language.py: the
+        # language the user chose in the settings first, then the language
+        # they were heard speaking. A voice that does not take the argument
+        # never sees it — this is the only place that knows both halves.
         kwargs = {}
-        language = getattr(self._stt, "detected_language", "")
+        language = self._voice_language()
         if language and _accepts_language(self._tts):
             kwargs["language"] = language
+        # What this reply already said, for a voice that can continue its
+        # intonation from it rather than starting fresh at every full stop.
+        if previous and _accepts(self._tts, "previous"):
+            kwargs["previous"] = _speakable(previous)
         try:
             async for pcm in self._tts.speak(text, **kwargs):
                 if pcm:
@@ -685,6 +1063,8 @@ class PipelineEngine:
                              f"{detail}{t.get('chars', 0)} chars"
                              + (f"  |  {hidden} thought (hidden)" if hidden else "")
                              + f"  |  {_name_of(self._llm)}"))
+            for note in t.get("skipped") or []:
+                lines.append(f"[Pipeline]              skipped {note[:110]}")
         if "tools" in t:
             total += t["tools"]
             lines.append(row("tools", t["tools"], t.get("tool_names", "")))
@@ -762,17 +1142,53 @@ class PipelineEngine:
         if self._stt is None or not self._mic:
             return ""
         pcm, self._mic, self._mic_bytes = b"".join(self._mic), [], 0
+        return await self._recognise(pcm, sample_rate)
+
+    async def _recognise(self, pcm: bytes, sample_rate: int = 16000) -> str:
+        """Speech recognition for one finished utterance, then the turn."""
         from . import audio as _a
 
         self._timing = {"heard_s": _a.duration_s(pcm, sample_rate)}
         t0 = time.monotonic()
+        # Who said it, worked out BESIDE speech recognition (a voiceprint takes
+        # ~25 ms, recognition far longer), so knowing the speaker costs the
+        # reply nothing. main.py sets `voice_check`; without it nothing changes.
+        check = self.voice_check
+        who = asyncio.create_task(asyncio.to_thread(check, pcm, sample_rate)) if check else None
         try:
             text = (await self._stt.transcribe(pcm, sample_rate)).strip()
         except Exception as e:
+            if who:
+                who.cancel()
             self._report("speech recognition", self._stt, e)
             return ""
         self._timing["stt"] = time.monotonic() - t0
+        note = ""
+        if who is not None and text and self.voice_decide is not None:
+            try:
+                verdict = await asyncio.wait_for(who, timeout=2.0)
+            except Exception:
+                verdict = None
+            try:
+                drop, note = self.voice_decide(text, verdict)
+            except Exception:
+                drop, note = False, ""
+            if drop:
+                # Not for us: the assistant's own voice, or a stranger who did
+                # not address it. Console only - it never reached the model.
+                print(f"[Heard] (ignored: {self.voice_reason or 'voice'}) {text}")
+                return ""
+        if not text and self._timing["heard_s"] >= 0.6:
+            # Sound, but no words — a cough, the television, a chair. The
+            # communications panel is the conversation only, and this filled it
+            # with a line for every noise in the room, so it goes to the console
+            # (SYS lines are printed there, not drawn).
+            self._log("SYS: heard a sound but no words - nothing sent.")
         if text:
+            # On the console too: when an answer is wrong, the first question
+            # is whether it was misheard or misunderstood, and only this line
+            # can say.
+            print(f"[Heard] {text}")
             # THIS is what the user said, and the only thing that should reach
             # the activity log as "You:". Emitted here rather than in
             # `send_client_content`, which is also how the app injects system
@@ -781,8 +1197,10 @@ class PipelineEngine:
             # It also clears main.py's stall watchdog immediately, so a local
             # model taking its time never looks like a dead connection.
             await self._emit(Msg.heard(text))
+            # The speaker note goes to the model only - the log shows what was said.
+            said = f"{note}\n{text}" if note else text
             await self.send_client_content(
-                turns={"role": "user", "parts": [{"text": text}]})
+                turns={"role": "user", "parts": [{"text": said}]})
         return text
 
 
@@ -942,6 +1360,36 @@ def _signature(call) -> str:
     return f"{call.name}({args})"
 
 
+# What one image costs against the history budget. Counting its base64 as text
+# made a single screenshot (~150,000 characters) worth six budgets, when a model
+# reads it as a few hundred tokens.
+_IMAGE_CHARS = 1_000
+
+
+def _budget_size(msg: dict) -> int:
+    """A message's size for the history budget, images at their real cost."""
+    content = msg.get("content")
+    if not isinstance(content, list):
+        return len(json.dumps(msg, ensure_ascii=False))
+    size = len(json.dumps({k: v for k, v in msg.items() if k != "content"},
+                          ensure_ascii=False))
+    for part in content:
+        if isinstance(part, dict) and part.get("type") == "image_url":
+            size += _IMAGE_CHARS
+        else:
+            size += len(json.dumps(part, ensure_ascii=False))
+    return size
+
+
+def _tool_call_entry(c: FunctionCall) -> dict:
+    """One call as history carries it, with whatever the provider asked to have
+    echoed back (Gemini's thought_signature) — copied, never interpreted."""
+    entry = {"id": c.id, "type": "function",
+             "function": {"name": c.name, "arguments": json.dumps(c.args)}}
+    entry.update(getattr(c, "extra", None) or {})
+    return entry
+
+
 def _speakable(text: str) -> str:
     """What is left of a reply once the parts a voice cannot say are gone."""
     cleaned = _UNSPEAKABLE.sub(" ", text or "")
@@ -971,6 +1419,29 @@ def _take_sentences(buf: str) -> tuple:
             out.append(buf[:cut].strip())
             buf = buf[cut:].lstrip()
     return out, buf
+
+
+# A comma, semicolon, colon or dash followed by a space, at least this far in:
+# long enough to sound like a phrase rather than a stammer.
+_CLAUSE_END = re.compile(r"(?<=[,;:—–、，])\s+")
+_FIRST_CLAUSE_MIN = 24
+
+
+def _take_first_clause(buf: str) -> tuple:
+    """([first clause], rest) once the buffer holds a clause worth speaking on
+    its own, else ([], buf). Used only for the opening of a reply."""
+    for m in _CLAUSE_END.finditer(buf):
+        if m.start() >= _FIRST_CLAUSE_MIN:
+            return [buf[:m.start()].strip()], buf[m.end():]
+    return [], buf
+
+
+def _accepts(tts, name: str) -> bool:
+    import inspect
+    try:
+        return name in inspect.signature(tts.speak).parameters
+    except Exception:
+        return False
 
 
 def _accepts_language(tts) -> bool:
@@ -1023,7 +1494,7 @@ def _name_of(provider) -> str:
         return "none"
     # `last_voice` first: a language-following voice picks per turn, and the
     # report has to name what actually spoke rather than what was configured.
-    for attr in ("last_voice", "model", "model_name", "voice"):
+    for attr in ("last_voice", "last_model", "model", "model_name", "voice"):
         value = getattr(provider, attr, "")
         if value:
             extra = ""

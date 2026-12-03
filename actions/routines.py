@@ -117,6 +117,13 @@ TOOL = {
     "name": "routines",
     "description": (
         "Routines — things the assistant does on its own when a moment comes. "
+        "USE THIS, and do NOT perform the actions now, when the user describes what should "
+        "happen at another time: 'change the opening brief / morning brief so that…', 'from now "
+        "on when you start…', 'every morning…'. Changing the opening brief = action 'update', "
+        "builtin 'briefing', news false to drop the news, extra = the whole instruction for what "
+        "the briefing should do instead (e.g. 'turn the house light on, or change its colour if "
+        "it is already on; show the weather on the live panel; ask which project we will work on; "
+        "keep it short'). "
         "add: kind 'say' = speak a fixed reminder (text = the exact words, in the user's language); "
         "kind 'prompt' = carry out an instruction at that moment with your tools (text = the "
         "instruction, e.g. 'tell me the weather and my agenda'); kind 'task' = start a background "

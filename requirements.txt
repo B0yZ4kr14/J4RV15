@@ -1,4 +1,4 @@
-# ── MARK LVI — Python dependencies ────────────────────────────────────────────
+# ── MARK LX — Python dependencies ─────────────────────────────────────────────
 # pip skips any line whose sys_platform marker does not match your OS, so this
 # one file serves Windows, macOS and Linux. `python setup.py` runs it for you.
 
@@ -18,6 +18,18 @@ google-genai>=2.8.0,<3
 # directly, and a package you import is a package you depend on — relying on
 # somebody else's transitive dependency works right up until they drop it.
 httpx>=0.27,<1
+# The language of a TYPED message is told by py3langid: 97 languages,
+# deterministic, under a millisecond, 4.5 MB. It is the third rung of the
+# language ladder (core/language.py), so it belongs to the assistant itself
+# and not to the list of extras.
+py3langid>=0.4,<1
+
+# ── Voice: who is speaking ───────────────────────────────────────────────────
+# The voiceprint model (29 MB) ships in models/voice/. The runtime that reads
+# it is 27 MB and ships with it: a model with nothing to run it is dead
+# weight, and a feature that silently does nothing is worse than a slightly
+# longer install.
+onnxruntime>=1.17,<2
 
 # ── Web search & browser control ──────────────────────────────────────────────
 requests>=2.31,<3
@@ -73,7 +85,7 @@ openpyxl                     # excel_writer — spreadsheet output
 youtube-transcript-api       # youtube_video — transcript fetch for summaries
 pygetwindow                  # game_updater, chat_takeover — window geometry
 
-# ── Windows-only (pip skips these automatically on macOS / Linux) ─────────────
+# ── Linux-only (pip skips these automatically on Windows / macOS) ───────────
 comtypes;   sys_platform == "win32"
 pycaw;      sys_platform == "win32"
 win10toast; sys_platform == "win32"
@@ -83,6 +95,34 @@ wmi;        sys_platform == "win32"
 # screen_agent (to aim without a model call), the WhatsApp pair, and
 # game_updater (Steam's install dialog).
 pywinauto;  sys_platform == "win32"
+
+# ── Linux-only: the accessibility bridge ─────────────────────────────────────
+# This is what lets the assistant act on a CONTROL BY NAME — the "Save"
+# button, the "Search" field — instead of on a coordinate a model guessed
+# from a picture. It is the difference between clicking a button and
+# clicking whatever happens to be under the cursor.
+#
+# `python3-pyatspi` is the Python half of the bridge and is a pure-Python
+# wheel, so it installs anywhere. It needs PyGObject underneath, and
+# PyGObject is a SOURCE package: it compiles against the system's
+# GObject-introspection headers and NO WHEEL EXISTS for it. So it is NOT
+# required here — requiring it would break `pip install -r requirements.txt`
+# on every machine without libgirepository-2.0-dev.
+#
+# There are two ways to have the bridge, and the app finds whichever is
+# here (core/atspi.py):
+#
+#   1. the SYSTEM python, which has `gi` and the Atspi typelib on every
+#      desktop that ships GTK — this is the normal case, and it needs
+#      nothing from pip at all;
+#   2. this environment, with PyGObject + python3-pyatspi — setup.py tries
+#      to build it and carries on when it cannot.
+#
+# On a Debian/Ubuntu system the first way needs:
+#   sudo apt install python3-gi gir1.2-atspi-2.0
+# and on Arch:
+#   sudo pacman -S python-gobject
+python3-pyatspi>=1.19,<2; sys_platform == "linux"
 
 # ── Documents, media & hardware readouts ──────────────────────────────────────
 # Also try/except-guarded at the point of use. They are declared because a
@@ -103,6 +143,13 @@ pynvml                       # system_monitor + the HUD's GPU meter (NVIDIA)
 #   pip install pydub        # file_processor: audio metadata and conversion
 #                            #   (also needs ffmpeg on PATH for most formats)
 #   pip install mediapipe    # pushup_counter: elbow-angle rep detection
+#   pip install pyghidra     # reverse_engineering: the Python 3 bridge to
+#                            #   Ghidra 12.2+, for listing functions and
+#                            #   decompiling one. Ghidra also ships a copy of
+#                            #   it (Ghidra/Features/PyGhidra/pypkg/dist), so
+#                            #   it can be installed with no network at all.
+#                            #   The module is named `pyghidra` since Ghidra
+#                            #   12.2 — older builds called it `pyhidra`.
 
 # ── Optional: running the assistant on your own models ───────────────────────
 # ⚙ → ENGINE & PROVIDERS lets you replace Gemini Live with your own speech
@@ -139,3 +186,14 @@ pynvml                       # system_monitor + the HUD's GPU meter (NVIDIA)
 # macOS / Linux OS actions (volume, brightness, reminders) shell out to native
 # tools (pactl / brightnessctl / osascript / systemd), so no extra Python
 # packages are needed there — nothing Windows-specific is ever pulled in.
+
+# ── Plugins from the Academy ──────────────────────────────────────────────────
+# Plugins written for Torvis run here unchanged; these few they use are small
+# and installed with everything else. (A plugin that needs something more says
+# exactly what to install when it cannot load - core/plugin_loader.)
+sgp4              # Planet Watch: satellite and ISS positions
+babel>=2.14,<3    # Planet Watch: country and language names in the user's language (CLDR)
+av>=12            # Video summarizer: reads the sound of a video file
+#
+# Not installed by default (about 50 MB): the Push-up counter's body tracking.
+#   pip install mediapipe

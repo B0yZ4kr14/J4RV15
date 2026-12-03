@@ -87,16 +87,61 @@ def _sample(schema: dict) -> dict:
     return out
 
 
+def _real_player_methods() -> set[str]:
+    """The names the real player actually has.
+
+    The stub used to answer to ANY name, which made the harness blind to the
+    one failure it exists to catch: a plugin calling a method the real
+    `JarvisUI` does not have. The plugin would run fine here and silently
+    degrade in the app — `hasattr(player, "open_browser")` is always True in
+    the harness and always False in the real thing.
+
+    So the surface is taken from the real class, plus the few names the app
+    attaches to it at runtime (main.py) and the tools reach for.
+    """
+    names: set[str] = set()
+    try:
+        from ui import JarvisUI
+        names |= {n for n in dir(JarvisUI) if not n.startswith("_")}
+    except Exception:
+        pass
+    names |= {
+        # Attached by main.py at runtime, and used by the plugins.
+        "request_say",
+        "run_tool",
+        "get_plugins",
+        "get_plugin_settings",
+        "plugin_say",
+        "tool_catalog",
+        "push_visemes",
+        # The documented thread-safe surface (AGENTS.md).
+        "write_log",
+        "show_content",
+        "show_quiz",
+        "show_review",
+        "show_video",
+    }
+    return names
+
+
 class Player:
     """Stands in for JarvisUI. Records every call; every method is safe to call
-    from any thread, as the real ones are."""
+    from any thread, as the real ones are.
+
+    A name the real player does not have raises AttributeError, exactly as it
+    would in the app — so a plugin that reaches for a method that does not
+    exist is caught here instead of degrading in silence.
+    """
 
     def __init__(self):
         self.calls: list[str] = []
+        self._real = _real_player_methods()
 
     def __getattr__(self, name):
-        if name.startswith("__"):
-            raise AttributeError(name)
+        if name.startswith("__") or name not in self._real:
+            raise AttributeError(
+                f"the real player has no '{name}' — the plugin would fail here "
+                f"too, in the app")
 
         def method(*args, **kwargs):
             self.calls.append(name)

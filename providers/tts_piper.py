@@ -190,6 +190,42 @@ def language_of(voice: str) -> str:
     return voice.split("_")[0].lower() if voice else ""
 
 
+def tag_of(voice: str) -> str:
+    """"pt_BR-faber-medium" -> "pt-br". The language AND the region.
+
+    The base code is not enough to choose a voice with: "pt_PT-tugão-medium"
+    is a European voice and "pt_BR-faber-medium" is a Brazilian one, and a
+    Brazilian user asked for Brazilian Portuguese, not for Portuguese."""
+    entry = (_catalog or {}).get(voice) or {}
+    code = str(entry.get("language") or "")
+    if not code:
+        code = voice.split("-")[0] if voice else ""
+    return code.replace("_", "-").lower()
+
+
+def best_for(tag: str) -> str:
+    """The best voice Piper publishes for a language tag, "" when there is none.
+
+    "pt-BR" -> "pt_BR-faber-medium": the region is part of the match, and the
+    best quality wins among the voices that match it."""
+    want = str(tag or "").replace("_", "-").lower()
+    if not want:
+        return ""
+    code = want.split("-")[0]
+    cat = catalog()
+    if not cat:
+        return ""
+    exact = sorted(n for n in cat if tag_of(n) == want)
+    loose = sorted(n for n in cat if language_of(n) == code)
+    for group in (exact, loose):
+        if not group:
+            continue
+        order = {"high": 0, "medium": 1, "low": 2, "x_low": 3}
+        group.sort(key=lambda n: (order.get(str(cat[n].get("quality") or "").lower(), 9), n))
+        return group[0]
+    return ""
+
+
 def _use_certifi() -> bool:
     """Point urllib at certifi's certificates. False when there is nothing new to try.
 
@@ -306,12 +342,15 @@ class PiperTTS:
         The chosen voice unless the user is speaking another language and a
         voice for it is already here. Downloading mid-sentence is deliberately
         not attempted: sixty megabytes of silence is a worse answer than the
-        wrong accent."""
+        wrong accent.
+
+        The REGION counts, when the language has one: Brazilian Portuguese
+        wants a Brazilian voice, and an English voice reading Portuguese words
+        is the accent everybody hears as a machine."""
         if not (self.follow and language):
             return self.voice
-        code = language.split("-")[0].split("_")[0].lower()
-        if self.voice and language_of(self.voice) == code:
-            return self.voice
+        want = str(language).replace("_", "-").lower()
+        code = want.split("-")[0]
         # `installed()` reads the folder, and this runs on every sentence.
         # Cached for a few seconds: a voice appearing mid-conversation is
         # possible (a download just finished) but not something to pay a disk
@@ -319,6 +358,14 @@ class PiperTTS:
         now = time.monotonic()
         if now - self._scan_at > 5.0:
             self._scan, self._scan_at = installed(), now
+        # 1. the voice for this language AND this region (pt-BR -> pt_BR-*).
+        for name in self._scan:
+            if tag_of(name) == want:
+                return name
+        # 2. the configured voice, when it is for this language.
+        if self.voice and language_of(self.voice) == code:
+            return self.voice
+        # 3. any voice for this language.
         for name in self._scan:
             if language_of(name) == code:
                 return name
@@ -359,6 +406,29 @@ class PiperTTS:
                       f"({self.voice}, {rate} Hz)")
         except Exception as e:
             self._log(f"SYS: voice not ready - {type(e).__name__}: {str(e)[:100]}")
+
+        # The voice for the language the user CHOSE, and it is fetched here
+        # rather than mid-sentence for the same reason the other one is: sixty
+        # megabytes of silence in the middle of a conversation. Brazilian
+        # Portuguese wants a Brazilian voice, not an English one reading
+        # Portuguese words.
+        try:
+            from core import language as _language
+            want = _language.voice_language()
+        except Exception:
+            want = ""
+        # Only a language WITH a region asks for another voice: "pt-BR" means
+        # a Brazilian voice, and a plain "en" is the configured voice's own
+        # business.
+        if want and "-" in want:
+            voice = best_for(want)
+            if voice and voice != self.voice:
+                try:
+                    await asyncio.to_thread(download, voice, self._log)
+                    self._log(f"SYS: the {voice} voice is here ({want})")
+                except Exception as e:
+                    self._log(f"SYS: the {want} voice is not here - "
+                              f"{type(e).__name__}: {str(e)[:100]}")
 
     # -- the contract -------------------------------------------------------
     async def speak(self, text: str, voice: str = "",

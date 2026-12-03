@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>jarvis-marklx</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>CC-BY-NC-4.0</project_license>
+  <name>JARVIS Mark LX</name>
+  <summary>Voice assistant that hears, sees, speaks and drives the computer</summary>
+  <description>
+    <p>
+      JARVIS Mark LX is a voice assistant for the desktop. It hears you through
+      the microphone, sees the screen, speaks back, and drives the computer:
+      windows, files, the browser, the terminal.
+    </p>
+    <p>
+      On Wayland it uses the compositor's own tools — grim for the picture,
+      hyprctl for the windows, wtype for the keyboard and ydotool for the
+      mouse — because a Wayland session does not let one program drive
+      another through the display server.
+    </p>
+    <p>
+      It speaks the language you ask it in, keeps what you tell it on this
+      machine, and asks for confirmation before it does anything that touches
+      your private data.
+    </p>
+  </description>
+  <launchable type="desktop-id">jarvis-marklx.desktop</launchable>
+  <categories>
+    <category>Utility</category>
+    <category>AudioVideo</category>
+    <category>Network</category>
+  </categories>
+  <keywords>
+    <keyword>assistant</keyword>
+    <keyword>voice</keyword>
+    <keyword>automation</keyword>
+  </keywords>
+  <provides>
+    <binary>jarvis-marklx</binary>
+  </provides>
+  <releases>
+    <release version="1.5" date="2026-12-02">
+      <description>
+        <p>System packages for Arch Linux and Ubuntu Desktop.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

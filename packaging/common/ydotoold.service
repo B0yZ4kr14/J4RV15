@@ -1,0 +1,15 @@
+[Unit]
+Description=ydotool daemon (virtual input for the mouse button)
+Documentation=https://github.com/KeyWC/ydotool
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+# The socket lives in the user's runtime directory: the daemon serves the
+# user who runs it, and ydotool looks for it exactly there.
+ExecStart=/usr/bin/ydotoold --socket-path=%t/.ydotool_socket
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

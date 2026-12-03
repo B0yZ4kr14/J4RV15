@@ -16,6 +16,8 @@ from pathlib import Path
 
 import psutil
 
+from core.paths import api_keys_file, config_dir
+
 if platform.system() == "Windows":
     _WIN_HIDE: dict = {"creationflags": subprocess.CREATE_NO_WINDOW}
 else:
@@ -71,8 +73,12 @@ def _base_dir() -> Path:
     return Path(__file__).resolve().parent.parent
 
 BASE_DIR   = _base_dir()
-CONFIG_DIR = BASE_DIR / "config"
-API_FILE   = CONFIG_DIR / "api_keys.json"
+# The settings file lives where core.paths says it lives: beside the code in
+# a source tree, and under the XDG configuration directory in a system
+# package. Reading it from anywhere else is how the interface ends up
+# showing the defaults while the rest of the app has the real settings.
+CONFIG_DIR = config_dir()
+API_FILE   = api_keys_file()
 
 
 def _read_full_config() -> dict:
@@ -85,7 +91,7 @@ def _read_full_config() -> dict:
 
 # Single source of truth for the release name — the window title, the header
 # badge and the readme must never disagree again.
-APP_VERSION  = "MARK LVII"
+APP_VERSION  = "MARK LX"
 APP_PROTOCOL = APP_VERSION.split()[-1]
 
 _DEFAULT_W, _DEFAULT_H = 980, 700
@@ -108,6 +114,10 @@ class C:
     PRI_GHO   = "#001f2e"
     ACC       = "#ff6b00"
     ACC2      = "#ffcc00"
+    # Mark 58 Deck: what needs attention (a value running high, the voice while
+    # it speaks). Not linked to the accent the user picks, on purpose: amber
+    # has to stay amber against any cyan, green or violet.
+    AMB       = "#ffb547"
     GREEN     = "#00ff88"
     GREEN_D   = "#00aa55"
     RED       = "#ff3355"

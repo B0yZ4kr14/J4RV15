@@ -205,6 +205,33 @@ def _has_module(python: str, module: str) -> bool:
         return False
 
 
+# Runs the plain-script test files one by one, each in its own process — one
+# of them ends with os._exit(), which would take the runner down with it.
+# Every script's own output is printed, so the report still shows what each
+# suite said; a script that prints no summary at all is reported as such
+# rather than counted as a pass.
+_SCRIPT_TEST_RUNNER = (
+    "import subprocess,sys\n"
+    "bad=[];quiet=[];verdicts=[]\n"
+    "for item in sys.argv[1:]:\n"
+    "    kind,_,target=item.partition(':')\n"
+    "    cmd=[sys.executable]+(['-m',target] if kind=='m' else [target])\n"
+    "    r=subprocess.run(cmd,capture_output=True,text=True,errors='replace')\n"
+    "    out=(r.stdout or '')+(r.stderr or '')\n"
+    "    print(out)\n"
+    "    low=out.lower()\n"
+    "    if r.returncode: bad.append(target)\n"
+    "    elif 'passed' not in low and 'failed' not in low: quiet.append(target)\n"
+    "    said=[l.strip() for l in out.splitlines() if 'passed,' in l.lower() or 'all passed' in l.lower()]\n"
+    "    verdicts.append(target+': '+(said[-1] if said else 'exit '+str(r.returncode)))\n"
+    "print('--- test scripts ---')\n"
+    "for v in verdicts: print('  '+v)\n"
+    "if bad: print('scripts that failed: '+', '.join(bad))\n"
+    "if quiet: print('scripts with no test summary: '+', '.join(quiet))\n"
+    "sys.exit(1 if (bad or quiet) else 0)\n"
+)
+
+
 def detect_stack(folder: Path) -> dict:
     """Languages, frameworks, entry points and how to test — read, not guessed."""
     exts: dict[str, int] = {}
@@ -226,7 +253,8 @@ def detect_stack(folder: Path) -> dict:
     languages = [l for l, _ in sorted(counts.items(), key=lambda kv: -kv[1])]
 
     stack: dict = {"languages": languages, "frameworks": [], "entry_points": [],
-                   "python": None, "test_cmd": None, "test_name": "", "node": False,
+                   "python": None, "test_cmd": None, "test_name": "",
+                   "test_cmd_fallback": None, "node": False,
                    "notes": [], "profiles": []}
 
     # Dependencies name the frameworks better than any guess could.
@@ -273,6 +301,26 @@ def detect_stack(folder: Path) -> dict:
             else:
                 stack["test_cmd"] = [py, "-m", "unittest", "discover", "-q"]
                 stack["test_name"] = "unittest"
+        # A project may keep its tests as plain scripts, one file per area,
+        # with a `check()` helper and a "N passed, M failed" summary. Neither
+        # pytest nor unittest sees those, so the command above finds nothing
+        # and the assistant would report "no tests ran" as a pass. Where there
+        # is no other command the scripts ARE the command; where there is one,
+        # they are the fallback that runs when it turns up nothing at all.
+        script_tests = _script_style_tests(folder)
+        if script_tests:
+            runner = [py, "-c", _SCRIPT_TEST_RUNNER, *script_tests]
+            if stack["test_cmd"]:
+                stack["test_cmd_fallback"] = runner
+                stack["notes"].append(
+                    f"{len(script_tests)} test script(s) that pytest and unittest "
+                    f"do not see; they run when the usual command finds no tests.")
+            else:
+                stack["test_cmd"] = runner
+                stack["test_name"] = "script tests"
+                stack["notes"].append(
+                    f"{len(script_tests)} test script(s), run with the project's "
+                    f"interpreter (not pytest).")
 
     # Node: only when it can actually run — a test script that is not npm's
     # placeholder, and dependencies installed.
@@ -440,6 +488,71 @@ def _module_name(rel: str) -> str:
     return rel[:-3].replace("/", ".").removesuffix(".__init__")
 
 
+def _is_script_suite(tree) -> bool:
+    """A script-style suite: a `check()` helper, and no pytest or unittest.
+
+    Read from the parsed tree, not from the text: a file that merely mentions
+    pytest inside a string is still a script suite, and a file that really
+    imports pytest is not. A helper named `test_something` is not a pytest
+    test either — this project's suites use those names for plain helpers —
+    so the `check()` helper is what decides.
+    """
+    has_check = False
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            mod = (node.module or "") if isinstance(node, ast.ImportFrom) else \
+                ",".join(a.name for a in node.names)
+            if "pytest" in mod or "unittest" in mod:
+                return False
+        elif isinstance(node, ast.ClassDef):
+            for base in node.bases:
+                name = getattr(base, "id", "") or getattr(base, "attr", "")
+                if name.endswith("TestCase"):
+                    return False
+        elif isinstance(node, ast.FunctionDef) and node.name == "check":
+            has_check = True
+    return has_check
+
+
+def _script_style_tests(folder: Path) -> list[str]:
+    """Plain-script test files, in the form the runner takes them.
+
+    This project writes its tests as scripts: one file per area, a `check()`
+    helper, a "N passed, M failed" summary and a non-zero exit on failure.
+    There is no pytest and no unittest to discover, so without this the
+    assistant would never run them — and would report "no tests ran" as a
+    pass, while a whole suite sat there, green.
+
+    Only files that really look like that are taken. A file that imports
+    pytest, subclasses unittest.TestCase or defines `def test_` is somebody
+    else's test suite and is left alone.
+
+    A file inside a package is run as a module (`python -m pkg.name`):
+    running it as a path would put the package directory on sys.path
+    instead of the project root, and its own imports would fail.
+    """
+    out: list[str] = []
+    for path in sorted(_walk(folder)):
+        name = path.name
+        if not name.endswith("_tests.py"):
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, SyntaxError, ValueError):
+            continue
+        if not _is_script_suite(tree):
+            continue
+        try:
+            rel = path.relative_to(folder)
+        except ValueError:
+            continue
+        if (path.parent / "__init__.py").exists():
+            out.append("m:" + _module_name(str(rel)))
+        else:
+            out.append("f:" + str(rel))
+    return out
+
+
 def _missing_module(err: str) -> str:
     m = re.search(r"No module named '([^']+)'", err or "")
     return m.group(1).split(".")[0] if m else ""
@@ -546,15 +659,12 @@ def _froze(exc: subprocess.TimeoutExpired, candidates: list[str], limit: float) 
 #  The project's own tests
 # ─────────────────────────────────────────────────────────────────────────────
 _FAIL_RE = (re.compile(r"^(?:FAILED|ERROR) (\S+)", re.M),               # pytest -q
-            re.compile(r"^(?:FAIL|ERROR): (\S+ \([^)]+\))", re.M))       # unittest
+            re.compile(r"^(?:FAIL|ERROR): (\S+ \([^)]+\))", re.M),      # unittest
+            re.compile(r"^FAIL ([^:\s].*?)\s*$", re.M))                 # plain scripts
 
 
-def run_tests(folder: Path, stack: dict) -> dict | None:
-    """{"ok", "failed": [ids], "output"} from the project's own test command,
-    or None when it has none that can run."""
-    cmd = stack.get("test_cmd")
-    if not cmd:
-        return None
+def _run_test_command(folder: Path, cmd: list[str]) -> dict:
+    """Run one test command and judge what it did."""
     env = dict(os.environ, CI="1", PYTHONDONTWRITEBYTECODE="1", QT_QPA_PLATFORM="offscreen",
                PYTHONIOENCODING="utf-8")
     try:
@@ -562,16 +672,40 @@ def run_tests(folder: Path, stack: dict) -> dict | None:
                            encoding="utf-8", errors="replace", timeout=_TEST_TIMEOUT)
     except subprocess.TimeoutExpired:
         return {"ok": False, "failed": ["(the test run timed out)"],
-                "output": f"Tests did not finish within {_TEST_TIMEOUT}s."}
+                "output": f"Tests did not finish within {_TEST_TIMEOUT}s.",
+                "ran_nothing": False}
     except OSError as e:
-        return None if "not found" in str(e).lower() else \
-            {"ok": False, "failed": ["(could not start)"], "output": str(e)}
+        return {"ok": False, "failed": ["(could not start)"], "output": str(e),
+                "ran_nothing": False}
     output = (r.stdout or "") + "\n" + (r.stderr or "")
     failed = sorted({m for rx in _FAIL_RE for m in rx.findall(output)})
-    # "no tests ran" (pytest 5, unittest "Ran 0 tests") is not a failure.
-    if r.returncode == 5 or re.search(r"Ran 0 tests", output):
-        return {"ok": True, "failed": [], "output": output[-3000:]}
-    return {"ok": r.returncode == 0, "failed": failed, "output": output[-3000:]}
+    # "no tests ran" (pytest 5, unittest "Ran 0 tests") is not a failure —
+    # but it is also not a pass, which is why the caller gets to decide.
+    ran_nothing = (r.returncode == 5 or re.search(r"Ran 0 tests", output) is not None)
+    return {"ok": True if ran_nothing else r.returncode == 0,
+            "failed": failed, "output": output[-3000:], "ran_nothing": ran_nothing}
+
+
+def run_tests(folder: Path, stack: dict) -> dict | None:
+    """{"ok", "failed": [ids], "output"} from the project's own test command,
+    or None when it has none that can run."""
+    cmd = stack.get("test_cmd")
+    fallback = stack.get("test_cmd_fallback")
+    if not cmd and not fallback:
+        return None
+    if not cmd:
+        # Nothing else to run: the script suites are the whole suite.
+        result = _run_test_command(folder, fallback)
+        result.pop("ran_nothing", None)
+        return result
+    result = _run_test_command(folder, cmd)
+    # The usual command found nothing to run. For a project that keeps its
+    # tests as plain scripts that is a miss, not a pass — so those scripts
+    # get their turn before anything here is called green.
+    if result.get("ran_nothing") and fallback:
+        result = _run_test_command(folder, fallback)
+    result.pop("ran_nothing", None)
+    return result
 
 
 def test_regressions(before: dict | None, after: dict | None) -> str:
@@ -584,7 +718,13 @@ def test_regressions(before: dict | None, after: dict | None) -> str:
             return ""                     # it was failing the same way already
         return ("These tests passed before the change and fail now: "
                 + ", ".join(new[:10]) + "\n\n" + after["output"][-2000:])
-    return "The project's tests fail after the change:\n" + after["output"][-2000:]
+    # The baseline was green, so every failure now is a new one — and the
+    # name of the failing test is more useful than the tail of the output,
+    # which is usually the last suite's noise.
+    named = ", ".join(after["failed"][:10])
+    head = (f"These tests pass before the change and fail now: {named}\n\n"
+            if named else "")
+    return head + "The project's tests fail after the change:\n" + after["output"][-2000:]
 
 
 # ─────────────────────────────────────────────────────────────────────────────

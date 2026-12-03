@@ -1,0 +1,15 @@
+# /dev/uinput, for ydotool.
+#
+# The mouse button is delivered by ydotool, which talks to a virtual input
+# device it creates through /dev/uinput. On most systems that device is
+# root:root 0600, so the daemon cannot open it and the click never reaches
+# the screen — the command is accepted and nothing happens, which is the
+# failure that makes an assistant look broken.
+#
+# TAG+="uaccess" gives the logged-in user access through the seat's ACL,
+# and the group and mode cover the case where the ACL is not applied.
+KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess", GROUP="input", MODE="0660"
+ACTION=="remove", KERNEL=="uinput", SUBSYSTEM=="misc", GOTO="uinput_end"
+ACTION!="add|change", GOTO="uinput_end"
+KERNEL=="uinput", SUBSYSTEM=="misc", ENV{ID_INPUT}=="1", TAG+="systemd"
+LABEL="uinput_end"
