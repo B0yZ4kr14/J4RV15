@@ -288,6 +288,20 @@ python tools/validate_accessibility.py    # acts on a control BY NAME — 20 ok,
 - **Muting the microphone also stops voice interruption.**
 - **The microphone can be muted from the conversation** — *"mute the microphone"*,
   *"unmute it"*, *"set the mic to 60%"* — and the answer says whether it landed.
+- **The Face Lock says when it is not armed.** A saved face that this computer
+  cannot open — a locked keyring — is not a face the lock can use, and the
+  assistant says so instead of locking with nothing behind it. And a face that
+  cannot be *protected* is **not saved in the clear**: it refuses, and says the
+  keyring is locked. A biometric written down readable, silently, is worse than
+  no face at all.
+- **One settings file, one place to look for it.** The Debian and Arch packages
+  install the code where the user cannot write, and the settings move to
+  `~/.config/j4rv15/`. Three modules were reading that file and two of them
+  looked in the wrong place — hardcoded beside the code. Measured in a system
+  install: the model ladder found no key at all, the conversation could not
+  start, and the *"did you actually ask?"* gate never ran, so every guarded
+  action went through unchecked. One module decides where the files live now,
+  and everybody asks it.
 - **"I typed it" is checked, not assumed.** After typing, the field is read back and
   the answer says whether the text arrived. A password field is never read back, and
   on Wayland the read-back cannot work at all — so it says so, instead of reporting
@@ -984,6 +998,13 @@ door stayed:
 * **"Revoke all devices" now ends the live sessions** it always claimed to. It
   cleared the remembered devices and left every session those devices had
   already opened working, which is the one case anybody presses it for.
+* **The phone's command is a request, and it is not a voice.** It is judged as
+  one — against what was said in the room, so a passing remark cannot refuse
+  it — and it does **not** inherit the verdict of a voice heard earlier.
+  Measured: a guest who had spoken ten minutes before silently swallowed the
+  owner's own command from the phone (the assistant said "ok" and nothing was
+  saved), and an unsure voice parked a phone command on a screen the person was
+  not looking at.
 * When HTTPS *is* switched on, commands are **AES-256-GCM**, not AES-CBC. CBC
   concealed a message and did nothing to stop one being changed; an attacker on
   the same network could flip bits and the assistant would act on whatever fell
