@@ -74,7 +74,13 @@ passed a syntax check and did nothing when used.
   command), `validate_wayland.py`, `validate_computer_use.py`,
   `validate_microphone.py`, `validate_audio_output.py`,
   `configure_assistant.py`, `install_plugins.py`, `analyze_plugins.py`,
+  `install_harness_skill.py` (links the harness's skill into the agents),
   `extras_manifest.json`
+- `agent-harness/` — the CLI-Anything harness for the assistant:
+  `cli-anything-j4rv15`, its own package (`setup.py`), its own tests
+  (`cli_anything/j4rv15/tests/`), its analysis (`J4RV15.md`) and its own venv
+- `skills/` — the skills for the agents; `cli-anything-j4rv15/SKILL.md` is
+  the harness's
 - `packaging/` — Linux packaging: `debian/` and `arch/` build files plus
   `common/` (systemd units, `.desktop` entries, icons, man page)
 - `Plugins_Extras/` — extra plugins deliberately kept out of the auto-loaded
@@ -204,6 +210,32 @@ Helper modules may live beside it with a leading underscore
 A new plugin is **enabled automatically** the moment its file exists — nothing
 needs to be registered or switched on. Never edit `config/api_keys.json` to
 "enable" one; that file holds the user's API keys and settings.
+
+**A CORRECTION BELONGS IN THE ORIGIN, NOT ONLY IN `plugins/`.**
+`tools/install_plugins.py` copies from `Plugins_Extras/` — including the
+`.py` files inside the `*.zip` archives — and then adds the `guarded` flag.
+So a fix made only in `plugins/` is deleted by the next installation. This
+was measured, not assumed: six installed plugins had been corrected after
+the install (`calorie_counter`, `chat_takeover`, `excel_writer` and
+`spaced_repetition` now ask the model through `core.gemini`, `gods_eye`
+writes its reports under the XDG data directory, and `whatsapp_guard` was
+rewritten), while their copies in `Plugins_Extras/` were still the old ones.
+The origins were brought back in line, and the installer is idempotent
+again. The manifest (`tools/extras_manifest.json`) decides which files are
+guarded, which are skipped and which version wins; the installer does
+exactly what that record says.
+
+**THE SMOKE HARNESS IS NOT A SANDBOX — RUN IT IN ONE.** `core/_smoke_harness.py`
+loads every plugin the way the app loads it and calls `run()` on a worker
+thread with the Qt event loop running, which is the only arrangement in which
+a plugin that builds a widget off the Qt thread shows its fault. But it
+executes the plugins for real: the `maps` plugin once opened a Chromium on
+Google Maps during a verification run, and the camera plugins open the
+camera. On a live desktop, run it inside a bubblewrap with no network, no
+`XDG_RUNTIME_DIR` (no compositor), no `/dev/video*` (no camera) and a
+private `HOME` — the plugins then report what is missing, which is the
+truthful answer, and the desktop is untouched. The measured result of that
+run: 40 plugins, 0 errors, 0 Qt warnings, and none of them returning `None`.
 
 ## Asking a model for something
 
@@ -755,14 +787,25 @@ the checker prints one proof per item instead of a verdict.
 into `requirements.txt`: the hub and the harnesses live in their own virtual
 environments, and the assistants invoke them as commands.
 
+**THE HARNESS FOR THIS PROJECT EXISTS, IN THIS REPOSITORY.**
+`agent-harness/` holds a CLI-Anything harness for the assistant:
+`cli-anything-j4rv15`, installed with `pip install -e agent-harness`, with
+its own `setup.py`, its own tests (`agent-harness/cli_anything/j4rv15/tests/`)
+and its own analysis (`agent-harness/J4RV15.md`). The skill for the agents
+is `skills/cli-anything-j4rv15/SKILL.md`, linked into Hermes, Codex,
+OpenCode and MiniMax Code by `tools/install_harness_skill.py`.
+
 **A harness built here is a Click CLI over the REAL assistant.** The
 methodology's own rule is to wrap the real backend instead of reimplementing
 it, and for this project the backend is the app itself — the assistant's tools
-(`actions/*.py`), the window (`gui/`), the desktop (`core/screenact.py`,
-`core/wayland.py`). So a harness for J4RV15 is a CLI that starts or talks to
-the running assistant, not a re-implementation of it, and it inherits the
-brakes in `core/guard.py`: a harness that moves the mouse goes through
-`core/screenact.py`, so the emergency stop still applies to it.
+(`actions/*.py`), its plugins (`plugins/`), its state (`core/app_process.py`,
+`core/guard.py`, `core/paths.py`). So the harness for J4RV15 is a CLI that
+reads the assistant's own files and calls the assistant's own modules: the
+catalogue comes from the `TOOL` and `PLUGIN` dicts, the brake from
+`core/guard.py`, the running instances from `core/app_process.py`, the
+instructions from `AGENTS.md`, `core/prompt.txt` and `agents/*.md`. It
+inherits the brakes: `call` refuses while the emergency stop is engaged, and
+a guarded tool refuses without an explicit confirmation.
 
 ## Code style
 
@@ -819,6 +862,22 @@ brakes in `core/guard.py`: a harness that moves the mouse goes through
   - `python tools/_validate_accessibility_tests.py` — what the accessibility
     validator is allowed to press, and which window it is allowed to open
   - `python -m providers._tests` — provider self-test
+- **The harness's suite is pytest, and it lives in its own environment.**
+  `agent-harness/` has one pytest suite, and it is NOT one of the script
+  suites above:
+  ```bash
+  bash agent-harness/install.sh          # once: its own venv, click + pytest
+  cd agent-harness
+  CLI_ANYTHING_FORCE_INSTALLED=1 .venv/bin/python -m pytest cli_anything/j4rv15/tests -v
+  ```
+  **WHY IT IS NOT IN THE PROJECT'S VENV.** `core/code_checks.py` picks the
+  project's test command by asking whether the project's interpreter has
+  pytest. With pytest in `~/.venv`, it would pick pytest for the project's own
+  script suites — which pytest does not see — and the coding agent would
+  report "no tests ran" as a pass. That was measured: installing pytest in
+  the project venv broke `core/_code_checks_tests.py` and would have hidden
+  the whole script suite behind the harness's pytest files. The project's venv
+  keeps `requirements.txt` and nothing else; the harness's venv keeps pytest.
 - Two of them must run as modules (`-m`), not as file paths: `_clap_tests`
   imports `core.clap`, so `python core/_clap_tests.py` dies with
   `ModuleNotFoundError: No module named 'core'` — the script's own directory
@@ -854,16 +913,17 @@ brakes in `core/guard.py`: a harness that moves the mouse goes through
   `uv venv --seed --python 3.13 .venv` — **`--seed` matters**: `uv venv`
   without it creates a venv with no pip in it, and `setup.py` then dies on
   `No module named pip`.
-- The baseline measured on 2026-12-03, after the brakes arrived and after
-  the environment was rebuilt from scratch:
-  **1354 checks, 1354 passing** —
+- The baseline measured on 2026-12-03, after the brakes arrived, after
+  the environment was rebuilt from scratch, and after the CLI-Anything
+  harness came with its own suite:
+  **1495 checks, 1495 passing** —
   54 (mark60) + 51 (mark59) + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
   + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 43 (guard)
   + 29 (computer_control) + 17 (open_app) + 9 (file_processor) + 13 (audio_output)
   + 46 (j4rv15) + 9 (validate_wayland) + 14 (validate_accessibility)
-  + 125 (providers) + 55 (audio_devices).
+  + 125 (providers) + 55 (audio_devices) + 141 (the harness, pytest).
   The `j4rv15` suite grew from 31 to 46 — the emergency stop and its command
   came with the brakes. The `file_processor` and `validate_wayland` suites came
   with the two bugs the December audit found, and the `open_app` suite grew
@@ -880,7 +940,9 @@ brakes in `core/guard.py`: a harness that moves the mouse goes through
   not change the person's work. The atspi suite counts
   31 or 36 depending on what is on the screen: its live part asks the
   accessibility bridge about the window in front, and a window with more
-  controls publishes more of them.
+  controls publishes more of them. The harness's 141 are pytest, in the
+  harness's own venv — see the testing instructions above for why they
+  cannot live in the project's.
 - The suite used to carry one failure, and it was not "theirs": `core/_plugins_tests.py`
   failed "guarded and unguarded do not overlap", because
   `tools/extras_manifest.json` listed `shopping_list`, `spaced_repetition` and
