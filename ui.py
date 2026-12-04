@@ -453,6 +453,14 @@ class JarvisUI:
     def on_barge_in_mode(self, cb):
         self._win.on_barge_in_mode = cb
 
+    @property
+    def on_barge_in_record(self):
+        return self._win.on_barge_in_record
+
+    @on_barge_in_record.setter
+    def on_barge_in_record(self, cb):
+        self._win.on_barge_in_record = cb
+
     def push_visemes(self, frames, hop: float, at: float) -> None:
         """Thread-safe: post a schedule of (level, openness, width) mouth frames
         for JARVIS's own speech. `at` is the wall-clock time the batch begins to

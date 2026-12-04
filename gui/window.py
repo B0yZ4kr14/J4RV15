@@ -240,6 +240,7 @@ class MainWindow(QMainWindow):
         self.on_wake_manual    = None   # callable: () -> None — manual sleep/wake
         self.on_push_to_talk   = None   # callable: (enable: bool) -> str scope
         self.on_barge_in_mode  = None   # callable: (mode: str) -> None — the mode moved
+        self.on_barge_in_record = None  # callable: (on: bool) -> None — the recording moved
         self.ptt_hold          = None   # callable: (held: bool) -> None — windowed chord
         self.wake_get_state    = None   # callable: () -> dict {enabled, awake, ready}
         self._muted            = False
@@ -2084,6 +2085,11 @@ class MainWindow(QMainWindow):
         self._barge_btn.clicked.connect(self._toggle_barge_in)
         self._refresh_barge_btn()
 
+        # Recording the room, to tune the echo canceller to it. Local only.
+        self._barge_rec_btn = _row(QPushButton())
+        self._barge_rec_btn.clicked.connect(self._toggle_barge_rec)
+        self._refresh_barge_rec_btn()
+
         self._hud_btn = _row(QPushButton())
         self._hud_btn.clicked.connect(self._toggle_hud_style)
         self._refresh_hud_btn()
@@ -3229,6 +3235,46 @@ class MainWindow(QMainWindow):
             "on": "SYS: Interruption by voice is always on — talk over me and I stop.",
             "off": "SYS: Interruption by voice is off — talking over me does not stop me.",
         }.get(want, "SYS: Interruption by voice waits until this room has been heard."))
+
+    def _refresh_barge_rec_btn(self):
+        """Repaint the recording row from the saved setting."""
+        from memory.config_manager import get_barge_in
+        on = bool(get_barge_in().get("record"))
+        self._barge_rec_btn.setText(f"🎙  RECORD ROOM: {'ON' if on else 'OFF'}")
+        self._barge_rec_btn.setStyleSheet(btn_css("on" if on else "off"))
+        self._barge_rec_btn.setToolTip(
+            "The last seconds of the microphone and of my own voice are written to "
+            "logs/aec/ after every answer, to tune the echo canceller to this room. "
+            "On this machine only — nothing leaves it."
+            if on else
+            "Nothing is recorded. Turn it on to tune the echo canceller to this room: "
+            "the microphone and my own voice are written to logs/aec/ after every "
+            "answer, on this machine only.")
+
+    def _toggle_barge_rec(self):
+        """Turn the recording of the room on or off.
+
+        The writing goes through memory/config_manager.py, which is the only
+        writer of the settings, and the session is told so the buffer of
+        microphone follows at once instead of at the next launch.
+        """
+        from memory.config_manager import get_barge_in, save_barge_in_record
+        want = not bool(get_barge_in().get("record"))
+        try:
+            save_barge_in_record(want)
+        except Exception as e:
+            self._log.append_log(f"ERR: Recording the room not changed — {e}")
+            return
+        if self.on_barge_in_record:
+            try:
+                self.on_barge_in_record(want)
+            except Exception as e:
+                self._log.append_log(f"ERR: Recording the room not applied — {e}")
+        self._refresh_barge_rec_btn()
+        self._log.append_log(
+            "SYS: I am recording the room — the microphone is written to logs/aec/ "
+            "after every answer, on this machine only." if want else
+            "SYS: I am not recording the room any more — nothing is written.")
 
     def _refresh_hud_btn(self):
         from memory.config_manager import get_hud_style

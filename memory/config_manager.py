@@ -641,6 +641,15 @@ def next_barge_in_mode(mode: str) -> str:
     return BARGE_IN_MODES[(BARGE_IN_MODES.index(v) + 1) % len(BARGE_IN_MODES)]
 
 
+def save_barge_in_record(enabled: bool) -> None:
+    """Write whether the room is recorded, to tune the echo canceller.
+
+    What is written is the last seconds of the microphone and of the
+    assistant's own voice, after every answer. It stays on this machine.
+    """
+    save_barge_in(record=bool(enabled))
+
+
 # ── Habit learning (core/habits.py) ──────────────────────────────────────────
 # enabled     notice repeated actions and offer to make them routines
 # min_days    on how many different days it must have happened

@@ -136,6 +136,19 @@ SEND_SAMPLE_RATE    = 16000
 RECEIVE_SAMPLE_RATE = 24000
 CHUNK_SIZE          = 1024
 
+
+def _aec_record_dir() -> Path:
+    """Where the recorded room is written: logs/aec/ in the STATE folder.
+
+    NOT next to the code. In a system package the code lives in
+    /usr/lib/j4rv15 and belongs to root: writing the recording there fails
+    with a permission error, and the setting would be a lie exactly where it
+    matters most. A log goes to the state folder, like the other logs — and
+    in a source run that is the same place it has always been.
+    """
+    from core.paths import state_dir
+    return Path(state_dir()) / "logs" / "aec"
+
 # RMS below which 16-bit PCM is treated as room silence; above _LEVEL_FULL it
 # reads as a full-height waveform. Tuned so ordinary speech lands mid-range and
 # the bars still move for a quiet talker — language- and device-independent.
@@ -757,8 +770,7 @@ class JarvisLive:
         try:
             from memory.config_manager import get_barge_in as _gbi
             if _gbi().get("record"):
-                from collections import deque as _dq
-                self._aec_rec = _dq(maxlen=int(25 * SEND_SAMPLE_RATE / CHUNK_SIZE))
+                self._aec_rec = self._aec_record_buffer()
         except Exception:
             pass
         # `stream.write()` returns when the buffer accepts the audio, not when the
@@ -775,6 +787,7 @@ class JarvisLive:
         self._play_cursor          = 0.0
         self.ui.on_push_to_talk   = self.set_push_to_talk
         self.ui.on_barge_in_mode  = self._on_barge_in_mode
+        self.ui.on_barge_in_record = self._on_barge_in_record
         self.ui.ptt_hold          = self._on_ptt
         self.ui.on_text_command   = self._on_text_command
         self.ui.on_remote_clicked = self._make_remote_key
@@ -1798,6 +1811,27 @@ class JarvisLive:
             pass
 
     # ── interrupting by voice (core/aec) ────────────────────────────────────
+    def _aec_record_buffer(self):
+        """The buffer of the last seconds of microphone, when recording is on.
+
+        Nothing is written until an answer ends: this is what the record is
+        made of.
+        """
+        from collections import deque as _dq
+        return _dq(maxlen=int(25 * SEND_SAMPLE_RATE / CHUNK_SIZE))
+
+    def _on_barge_in_record(self, enabled: bool) -> None:
+        """The screen turned the recording of the room on or off: the buffer
+        follows now.
+
+        The buffer is made when the session starts, so a change the user has
+        just made would otherwise wait for the next launch.
+        """
+        try:
+            self._aec_rec = self._aec_record_buffer() if enabled else None
+        except Exception as e:
+            print(f"[Barge-in] record not changed: {e}")
+
     def _on_barge_in_mode(self, mode: str) -> None:
         """The screen moved the interruption by voice: the new mode counts now.
 
@@ -1883,7 +1917,7 @@ class JarvisLive:
                     break
             if len(blocks) < 10:
                 return
-            out = Path(__file__).resolve().parent / "logs" / "aec"
+            out = _aec_record_dir()
             out.mkdir(parents=True, exist_ok=True)
             t0 = blocks[0][0]
             mic = np.concatenate([b for _, b in blocks]).astype(np.int16)

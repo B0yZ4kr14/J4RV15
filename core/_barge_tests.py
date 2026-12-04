@@ -210,6 +210,120 @@ try:
               j._barge_allowed() is False,
               f"cached={j.__dict__.get('_barge_mode')}")
 
+    # ── the recording of the room ───────────────────────────────────────────
+    # `barge_in.record`: the last seconds of the microphone, and of the
+    # assistant's own voice, are written to logs/aec/ after every answer, so
+    # the echo canceller can be tuned to a room. main.py read it, and there
+    # was no way to write it and no screen to turn it on.
+    check("the recording has a writer of its own",
+          hasattr(CM, "save_barge_in_record"),
+          "memory/config_manager.py has no save_barge_in_record()")
+    rec_writer = getattr(CM, "save_barge_in_record", None)
+    if rec_writer is not None:
+        rec_writer(True)
+        check("the recording is written", CM.get_barge_in().get("record") is True,
+              str(CM.get_barge_in()))
+        rec_writer(False)
+        check("and turned off", CM.get_barge_in().get("record") is False,
+              str(CM.get_barge_in()))
+        if writer is not None:
+            writer("on")
+            rec_writer(True)
+            check("the two settings live side by side",
+                  CM.get_barge_in()["mode"] == "on"
+                  and CM.get_barge_in()["record"] is True,
+                  str(CM.get_barge_in()))
+
+    # ── the screen for it ───────────────────────────────────────────────────
+    rec_btn = getattr(win, "_barge_rec_btn", None) if win is not None else None
+    rec_refresh = getattr(win, "_refresh_barge_rec_btn", None) if win is not None else None
+    rec_toggle = getattr(win, "_toggle_barge_rec", None) if win is not None else None
+    if (rec_btn is not None and rec_refresh is not None and rec_toggle is not None
+            and rec_writer is not None):
+        check("the recording button is in the CONTROLS drawer",
+              win._ctrl_drawer.isAncestorOf(rec_btn), type(rec_btn).__name__)
+        rec_writer(False)
+        rec_refresh()
+        check("the button shows the recording is off",
+              "OFF" in rec_btn.text(), rec_btn.text())
+        rec_writer(True)
+        rec_refresh()
+        check("and that it is on", "ON" in rec_btn.text(), rec_btn.text())
+        told = []
+        win.on_barge_in_record = lambda on: told.append(on)
+        rec_toggle()
+        check("a tap writes the other way",
+              CM.get_barge_in().get("record") is False, str(CM.get_barge_in()))
+        check("the session is told", told == [False], str(told))
+        check("the button follows", "OFF" in rec_btn.text(), rec_btn.text())
+    else:
+        check("the recording button can be read and tapped", False,
+              "the window has no way to show or move the recording")
+
+    # ── and the buffer follows at once ──────────────────────────────────────
+    check("the session can be told of a recording change",
+          hasattr(M.JarvisLive, "_on_barge_in_record"),
+          "main.py has no _on_barge_in_record()")
+    if hasattr(M.JarvisLive, "_on_barge_in_record"):
+        j._aec_rec = None
+        j._on_barge_in_record(True)
+        check("the buffer is made at once", j._aec_rec is not None)
+        j._on_barge_in_record(False)
+        check("and dropped at once", j._aec_rec is None)
+
+    # ── and the recording lands where the user can write ────────────────────
+    # In a system package the code lives in /usr/lib/j4rv15 and belongs to
+    # root: writing the recording there fails with a permission error, and the
+    # setting would be a lie exactly where it matters. A log goes to the state
+    # folder, like the other logs.
+    #
+    # This runs in a subprocess because the paths are worked out when the
+    # modules are imported, and the pretending has to happen before that.
+    import subprocess  # noqa: E402
+
+    _RECORD_PROBE = r'''
+import os, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, os.environ["APP_DIR"])
+
+import core.paths as P
+P.is_system_install = lambda: True          # the Debian/Arch package
+
+home = Path(tempfile.mkdtemp(prefix="j4rv15-sys-"))
+os.environ["HOME"] = str(home)
+os.environ["XDG_STATE_HOME"] = str(home / ".local" / "state")
+
+import main as M
+
+try:
+    d = M._aec_record_dir()
+except AttributeError:
+    # the old way: next to the code
+    d = Path(M.__file__).resolve().parent / "logs" / "aec"
+print("RECORD " + str(d))
+print("STATE " + str(P.state_dir()))
+print("CODE " + str(Path(M.__file__).resolve().parent))
+'''
+
+    out = {}
+    try:
+        proc = subprocess.run([sys.executable, "-c", _RECORD_PROBE], capture_output=True,
+                              text=True, timeout=180,
+                              env={**os.environ, "APP_DIR": str(ROOT)})
+        for line in proc.stdout.splitlines():
+            if " " in line:
+                key, _, value = line.partition(" ")
+                if key in ("RECORD", "STATE", "CODE"):
+                    out[key] = value.strip()
+    except Exception as e:
+        out["error"] = f"{type(e).__name__}: {e}"
+    record = out.get("RECORD", "")
+    state = out.get("STATE", "/nonexistent")
+    code = out.get("CODE", "/nonexistent")
+    check("the recording goes to the state folder, not next to the code",
+          bool(record) and record.startswith(state) and not record.startswith(code),
+          f"record={record} state={state} code={code}")
+
 except Exception as e:  # a crash is a failure, not an excuse to stay silent
     FAIL += 1
     print(f"FAIL the suite ran to the end {type(e).__name__}: {e}")
