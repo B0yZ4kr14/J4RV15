@@ -11,7 +11,6 @@ That's it. Delete the file anytime to remove.
 """
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 import time
@@ -77,10 +76,10 @@ def _base_dir() -> Path:
 
 
 def _get_os() -> str:
-    """Detect OS."""
+    """Detect OS — from the settings, wherever the program keeps them."""
     try:
-        cfg = json.loads((_base_dir() / "config" / "api_keys.json").read_text(encoding="utf-8"))
-        val = cfg.get("os_system")
+        from memory.config_manager import get_setting
+        val = get_setting("os_system")
         if val:
             return str(val).lower()
     except Exception:

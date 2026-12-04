@@ -749,6 +749,35 @@ def get_plugin_config(namespace: str) -> dict:
     return dict(val) if isinstance(val, dict) else {}
 
 
+def get_plugin_setting(namespace: str, key: str, default=None):
+    """One setting of one plugin's namespace.
+
+    THE NAME A PLUGIN ALREADY ASKED FOR
+        `plugins/gods_eye.py` imported this name for a long time and it did
+        not exist: the ImportError was swallowed by a bare `except Exception`,
+        so the first branch never ran and the plugin read the settings file
+        itself, behind the manager's back — the very thing the branch was
+        written to avoid. A name nobody calls is a name nobody checks.
+
+    So the function exists now, and the plugin asks for it and no longer
+    reads the file.
+    """
+    val = get_plugin_config(namespace).get(key)
+    return default if val is None else val
+
+
+def get_setting(key: str, default=None):
+    """One setting, by name — what an action or a plugin usually wants.
+
+    The whole dict is `load_api_keys()`; this is the one-liner for the
+    common case ("what colour is the interface?", "which camera?"). The
+    default is returned when the setting was never written, so a missing one
+    is not an error and the caller decides what it means.
+    """
+    val = load_api_keys().get(key)
+    return default if val is None else val
+
+
 @_locked
 def save_plugin_config(namespace: str, values: dict) -> None:
     """Merge `values` into a namespace's stored config (read-modify-write, like

@@ -21,6 +21,9 @@ from typing import Any
 from core import appidentity, outcome
 from core.lazyimport import LazyModule, installed
 
+# The one place that decides where the files live.
+from core.paths import data
+
 # pyautogui and pyperclip are imported on first USE, not at launch — see
 # core/lazyimport.py for why and for what stays the same. The flags still mean
 # "is it installed?" and still answer without importing anything.
@@ -37,19 +40,13 @@ def _configure_pyautogui(module) -> None:
 pyautogui = LazyModule("pyautogui", _configure_pyautogui)
 pyperclip = LazyModule("pyperclip")
 
-def _base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
-
-
-_BASE         = _base_dir()
-_CONFIG_PATH  = _BASE / "config" / "api_keys.json"
-_MEMORY_PATH  = _BASE / "memory" / "long_term.json"
+_MEMORY_PATH  = Path(data("memory", "long_term.json"))
 
 def _load_config() -> dict:
+    """The settings, from the one place that knows where they live."""
     try:
-        return json.loads(_CONFIG_PATH.read_text(encoding="utf-8"))
+        from memory.config_manager import load_api_keys
+        return load_api_keys() or {}
     except Exception:
         return {}
 

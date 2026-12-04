@@ -33,14 +33,18 @@ time out after `duration_minutes` (default 10).
 import asyncio
 import base64
 import io
-import json
 import re
 import sys
 import threading
 import time
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+try:
+    from core.paths import data_dir as _data_dir
+except ImportError:          # a core older than core/paths.py
+    _data_dir = lambda: Path(__file__).resolve().parent.parent
+
+BASE_DIR = _data_dir()
 
 PLUGIN = {
     "guarded": True,
@@ -157,10 +161,10 @@ _LIVE_SYSTEM = (
 # ── config helpers (same pattern as actions/screen_processor.py) ─────────────
 
 def _config() -> dict:
+    """The settings, from the one place that knows where they live."""
     try:
-        return json.loads(
-            (BASE_DIR / "config" / "api_keys.json").read_text(encoding="utf-8")
-        )
+        from memory.config_manager import load_api_keys
+        return load_api_keys() or {}
     except Exception:
         return {}
 

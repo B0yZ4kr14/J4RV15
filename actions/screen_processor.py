@@ -9,9 +9,6 @@ main Gemini Live session; there is no separate vision session here.
 from __future__ import annotations
 
 import io
-import json
-import sys
-from pathlib import Path
 
 import numpy as np
 
@@ -32,28 +29,26 @@ except ImportError:
     _PIL = False
 
 
-def _base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
-
-
-_BASE        = _base_dir()
-_CONFIG_PATH = _BASE / "config" / "api_keys.json"
-
-
 def _load_config() -> dict:
+    """The settings, from the one place that knows where they live."""
     try:
-        return json.loads(_CONFIG_PATH.read_text(encoding="utf-8"))
+        from memory.config_manager import load_api_keys
+        return load_api_keys() or {}
     except Exception:
         return {}
 
 
 def _save_config_key(key: str, value) -> None:
+    """Write one setting — through the only writer of the settings file.
+
+    It used to write the file itself, with `write_text` and no lock: a
+    SECOND writer of the file the config manager owns. In a system package
+    that write is a permission error (the code folder belongs to root), and
+    everywhere else it is a race with every other writer.
+    """
     try:
-        cfg = _load_config()
-        cfg[key] = value
-        _CONFIG_PATH.write_text(json.dumps(cfg, indent=4), encoding="utf-8")
+        from memory.config_manager import update_config
+        update_config(**{key: value})
     except Exception as e:
         print(f"[Vision] ⚠️  Could not save config key '{key}': {e}")
 

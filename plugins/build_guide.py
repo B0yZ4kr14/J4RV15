@@ -95,7 +95,12 @@ cv2 = LazyModule("cv2")
 _HAS_CV2 = installed("cv2")
 
 _NS = "build_guide"
-BASE_DIR = Path(__file__).resolve().parent.parent
+try:
+    from core.paths import data_dir as _data_dir
+except ImportError:          # a core older than core/paths.py
+    _data_dir = lambda: Path(__file__).resolve().parent.parent
+
+BASE_DIR = _data_dir()
 OUT_DIR = BASE_DIR / "reports" / "build_guide"
 STATE_FILE = BASE_DIR / "memory" / "build_guide_cache.json"   # git-ignored pattern
 KEEP_FILES = 30
@@ -161,8 +166,10 @@ def _setting_float(key: str, default: float) -> float:
 
 
 def _config() -> dict:
+    """The settings, from the one place that knows where they live."""
     try:
-        return json.loads((BASE_DIR / "config" / "api_keys.json").read_text(encoding="utf-8"))
+        from memory.config_manager import load_api_keys
+        return load_api_keys() or {}
     except Exception:
         return {}
 

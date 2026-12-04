@@ -56,7 +56,12 @@ from pathlib import Path
 from typing import Any, Optional
 
 _NS = "aircraft_report"
-BASE_DIR = Path(__file__).resolve().parent.parent
+try:
+    from core.paths import data_dir as _data_dir
+except ImportError:          # a core older than core/paths.py
+    _data_dir = lambda: Path(__file__).resolve().parent.parent
+
+BASE_DIR = _data_dir()
 CACHE_FILE = BASE_DIR / "memory" / "aircraft_report_cache.json"   # git-ignored pattern
 OUT_DIR = BASE_DIR / "reports" / "aircraft_report"
 
@@ -664,8 +669,8 @@ def _on_gui_thread(job, timeout: float = 10.0):
 
 def _accent() -> str:
     try:
-        cfg = json.loads((BASE_DIR / "config" / "api_keys.json").read_text(encoding="utf-8"))
-        color = str(cfg.get("ui_color") or "")
+        from memory.config_manager import get_setting
+        color = str(get_setting("ui_color", "") or "")
         if re.fullmatch(r"#[0-9a-fA-F]{6}", color):
             return color
     except Exception:

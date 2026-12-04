@@ -23,11 +23,8 @@ The computer is driven through the project's own input layer
 uses the tool that works on it. pyautogui speaks X11 only, and on a Wayland
 session it drives nothing at all.
 """
-import json
-import sys
 import threading
 import time
-from pathlib import Path
 
 try:
     from core import screeninput as _input
@@ -91,19 +88,6 @@ _last_post_at      = 0.0
 _upload_running    = False  # a background upload is in progress right now
 
 
-def _get_base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
-
-
-BASE_DIR        = _get_base_dir()
-API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
-
-
-def _get_api_key() -> str:
-    with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)["gemini_api_key"]
 
 
 def _require_pyautogui() -> None:

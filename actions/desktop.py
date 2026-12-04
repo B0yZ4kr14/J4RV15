@@ -1,13 +1,14 @@
 #desktop.py
 import os
-import sys
-import json
 import shutil
 import subprocess
 import time
 import platform
 from pathlib import Path
 from datetime import datetime
+
+# The one place that decides where the settings live.
+from core.paths import data_dir
 
 from core import outcome
 from core.undo import push_undo
@@ -19,15 +20,6 @@ from core.undo import push_undo
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
 
-def _get_base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
-
-def _get_api_key() -> str:
-    path = _get_base_dir() / "config" / "api_keys.json"
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)["gemini_api_key"]
     
 def _get_desktop() -> Path | None:
     """The folder THIS system shows as the desktop, or None when it has none.
@@ -178,7 +170,7 @@ def _keep_dir() -> Path:
         xdg = os.environ.get("XDG_PICTURES_DIR", "")
         if xdg and Path(xdg).is_dir():
             pictures = Path(xdg)
-    base = pictures if pictures.is_dir() else _get_base_dir() / "config"
+    base = pictures if pictures.is_dir() else Path(data_dir())
     keep = base / "Jarvis Wallpapers"
     keep.mkdir(parents=True, exist_ok=True)
     return keep

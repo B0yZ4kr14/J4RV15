@@ -54,7 +54,12 @@ def _get_gv():
     return gv
 
 _NS = "gods_eye"
-BASE_DIR = Path(__file__).resolve().parent.parent
+try:
+    from core.paths import data_dir as _data_dir
+except ImportError:          # a core older than core/paths.py
+    _data_dir = lambda: Path(__file__).resolve().parent.parent
+
+BASE_DIR = _data_dir()
 # The reports are WRITTEN, so they go where the user can write — beside the
 # code in a source tree, under the XDG data directory in a system package,
 # where /usr/lib belongs to root and cannot be written to.
@@ -175,21 +180,13 @@ def _setting(key: str, default: Any = None) -> Any:
             return val
     except Exception:
         pass
-    try:
-        from memory.config_manager import load_api_keys
-        cfg = load_api_keys() or {}
-        sect = cfg.get(_NS) or cfg.get("plugin_settings", {}).get(_NS, {})
-        if key in sect and sect[key] is not None and sect[key] != "":
-            return sect[key]
-    except Exception:
-        pass
     return default
 
 
 def _accent() -> str:
     try:
-        cfg = json.loads((BASE_DIR / "config" / "api_keys.json").read_text(encoding="utf-8"))
-        colour = str(cfg.get("ui_color") or "")
+        from memory.config_manager import get_setting
+        colour = str(get_setting("ui_color", "") or "")
         if re.fullmatch(r"#[0-9a-fA-F]{6}", colour):
             return colour
     except Exception:
