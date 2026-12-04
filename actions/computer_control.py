@@ -877,7 +877,10 @@ def _screen_png() -> tuple[int, int, bytes | None, float, tuple[int, int]]:
     """
     try:
         from core import screenview
-        image, monitor, px = screenview.capture()
+        # The MASKED picture: this one goes to a model, and the assistant's
+        # own window carries a log of what it believes it did. A model that
+        # can read it is being asked a leading question.
+        image, monitor, px = screenview.masked_capture()
         if image is not None:
             buf = io.BytesIO()
             image.save(buf, format="PNG")

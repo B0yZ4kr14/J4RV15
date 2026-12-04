@@ -106,7 +106,11 @@ def _capture_screen() -> tuple[bytes, str]:
     """
     try:
         from core import screenview
-        image, _monitor, _px = screenview.capture()
+        # The MASKED picture: this one goes to a model, and the assistant's
+        # own window carries a log of what it believes it did. A model that
+        # can read it is being asked a leading question. The picture the
+        # USER asks for is left alone — that one is a request for the screen.
+        image, _monitor, _px = screenview.masked_capture()
         buf = io.BytesIO()
         image.save(buf, format="PNG")
         return _compress(buf.getvalue(), "PNG")

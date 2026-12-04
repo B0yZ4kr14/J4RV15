@@ -471,7 +471,10 @@ def _grab_camera(player, view: _CameraView) -> tuple[Optional[np.ndarray], str]:
 def _grab_screen() -> tuple[Optional[np.ndarray], str]:
     try:
         from core import screenview
-        image, _mon, _ratio = screenview.capture()
+        # The MASKED picture: this one goes to a model, and the assistant's
+        # own window carries a log of what it believes it did. A model that
+        # can read it is being asked a leading question.
+        image, _mon, _ratio = screenview.masked_capture()
         rgb = np.array(image.convert("RGB"))
         return rgb[:, :, ::-1].copy(), ""
     except Exception as exc:

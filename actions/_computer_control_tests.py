@@ -297,7 +297,12 @@ def fake_capture(monitor=None):
     return PICTURE, dict(MONITOR), FACTOR
 
 
+# The mask is switched off here: it would ask the compositor for the real
+# windows of this desktop, and a test must not depend on what is on the
+# screen. The mask has its own suite (core/_mask_tests.py).
 with patched_others(**{"core.screenview.capture": fake_capture,
+                       "core.screenview.own_visible_regions":
+                           lambda *a, **k: [],
                        "core.gemini.call": fake_call}):
     with patched(_get_api_key=lambda: "test-key-not-a-real-one"):
         coords = CC._screen_find("the send button")
@@ -320,6 +325,8 @@ OFFSCREEN = {"left": 1280, "top": 0, "width": 200, "height": 100}
 seen.clear()
 with patched_others(**{"core.screenview.capture":
                        lambda monitor=None: (PICTURE, dict(OFFSCREEN), FACTOR),
+                       "core.screenview.own_visible_regions":
+                           lambda *a, **k: [],
                        "core.gemini.call": fake_call}):
     with patched(_get_api_key=lambda: "test-key-not-a-real-one"):
         coords = CC._screen_find("the send button")
@@ -330,6 +337,8 @@ check("the output's corner is added to the point",
 seen.clear()
 with patched_others(**{"core.screenview.capture":
                        lambda monitor=None: (PICTURE, dict(MONITOR), 1.0),
+                       "core.screenview.own_visible_regions":
+                           lambda *a, **k: [],
                        "core.gemini.call": fake_call}):
     with patched(_get_api_key=lambda: "test-key-not-a-real-one"):
         coords = CC._screen_find("the send button")
