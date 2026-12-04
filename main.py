@@ -1702,6 +1702,9 @@ class JarvisLive:
         tag = self._language_switch(text)
         if tag:
             text = f"{text}\n\n{self._language_directive(text, tag)}"
+        # "don't interrupt me", typed: the setting is written here, and the
+        # answer that follows already obeys it.
+        self._barge_in_switch(text)
         self._typed_pending = text
         self._last_said = text
         self._presence.note_activity("typed")
@@ -2901,6 +2904,13 @@ class JarvisLive:
                                         # microphone is NOT drained: the rest of
                                         # what was said is still the command.
                                         self.interrupt(keep_microphone=True)
+                                # "don't interrupt me", heard: the setting it
+                                # writes is the only thing that makes the
+                                # assistant obey, so it is applied HERE, while
+                                # the words are still arriving. The answer is
+                                # not cut: this one is not about the language
+                                # of the answer.
+                                self._barge_in_switch(" ".join(in_buf))
 
                         if sc.turn_complete:
                             if self._turn_done_event:
@@ -3745,6 +3755,47 @@ class JarvisLive:
             name = tag
         self.ui.write_log(f"SYS: the assistant speaks {name} from now on.")
         return tag
+
+    def _barge_in_switch(self, words: str) -> str:
+        """The mode of the interruption by voice the user asked for, "" when
+        they did not ask for one.
+
+        "don't interrupt me" has to work even when the model forgets to call
+        the barge-in tool: the setting it writes is the only thing that makes
+        the assistant stop, and a person who says it and is ignored says it
+        again louder. The persona wishes needed a safety net for exactly that
+        reason (core/persona.py:catch_missed).
+
+        The words are read here and the setting is written. The model is not
+        interrupted: the answer to "don't interrupt me" is an answer, not
+        something that has to be cut and said again.
+
+        "" when the user did not ask for one, or when the model already made
+        the change by calling the tool: the setting is then already the
+        wanted mode and nothing would change.
+        """
+        words = str(words or "")[:400].strip()
+        if not words or words.startswith("["):
+            return ""
+        try:
+            from core import bargein as _barge
+            want = _barge.switch_request(words)
+            if not want:
+                return ""
+            from memory.config_manager import get_barge_in, save_barge_in_mode
+            if str(get_barge_in().get("mode") or "") == want:
+                return ""          # the model already called the tool
+            save_barge_in_mode(want)
+        except Exception as e:
+            print(f"[Barge-in] switch not applied: {type(e).__name__}")
+            return ""
+        try:
+            from core import bargein as _barge
+            sentence = _barge.SENTENCE.get(want, "")
+        except Exception:
+            sentence = ""
+        self.ui.write_log(f"SYS: interruption by voice — {sentence}")
+        return want
 
     def _language_directive(self, words: str, tag: str) -> str:
         """The instruction that carries a language change into the next answer.

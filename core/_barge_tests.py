@@ -60,12 +60,16 @@ CM.CONFIG_FILE = _tmp / "api_keys.json"
 
 
 class FakeUI:
-    """The bits of the interface _barge_allowed() asks for."""
+    """The bits of the interface the barge-in code asks for."""
 
     muted = False
 
     def __init__(self):
         self.on_barge_in_mode = None
+        self.lines = []
+
+    def write_log(self, text):
+        self.lines.append(text)
 
 
 try:
@@ -323,6 +327,78 @@ print("CODE " + str(Path(M.__file__).resolve().parent))
     check("the recording goes to the state folder, not next to the code",
           bool(record) and record.startswith(state) and not record.startswith(code),
           f"record={record} state={state} code={code}")
+
+    # ── the voice command ───────────────────────────────────────────────────
+    # "don't interrupt me" has to work even when the model forgets to call
+    # the tool: the persona wishes needed a safety net for exactly that
+    # reason (core/persona.py:catch_missed), and a person who says it and is
+    # ignored says it again louder.
+    try:
+        from core import bargein as BG
+    except Exception as e:
+        BG = None
+        check("the words are read somewhere", False, f"{type(e).__name__}: {e}")
+    if BG is not None:
+        check("don't interrupt me asks for off",
+              BG.switch_request("don't interrupt me") == "off",
+              BG.switch_request("don't interrupt me"))
+        check("nao me interrompas asks for off",
+              BG.switch_request("nao me interrompas") == "off",
+              BG.switch_request("nao me interrompas"))
+        check("deixa de me interromper asks for off",
+              BG.switch_request("deixa de me interromper") == "off",
+              BG.switch_request("deixa de me interromper"))
+        check("always interrupt me asks for on",
+              BG.switch_request("always interrupt me") == "on",
+              BG.switch_request("always interrupt me"))
+        check("sempre me interrompe asks for on",
+              BG.switch_request("sempre me interrompe") == "on",
+              BG.switch_request("sempre me interrompe"))
+        check("let it decide asks for auto",
+              BG.switch_request("let it decide") == "auto",
+              BG.switch_request("let it decide"))
+        check("como antes asks for auto",
+              BG.switch_request("como antes") == "auto",
+              BG.switch_request("como antes"))
+        check("a question about it is not a request",
+              BG.switch_request("podes nao me interrompar?") == "",
+              BG.switch_request("podes nao me interrompar?"))
+        check("and neither is an unrelated sentence",
+              BG.switch_request("abre o Spotify") == "",
+              BG.switch_request("abre o Spotify"))
+
+    # ── the tool the model calls ────────────────────────────────────────────
+    try:
+        from actions import set_barge_in as SB
+    except Exception as e:
+        SB = None
+        check("there is a tool for it", False, f"{type(e).__name__}: {e}")
+    if SB is not None:
+        out = SB.set_barge_in_action({"action": "set", "mode": "off"})
+        check("the tool writes the mode", CM.get_barge_in()["mode"] == "off",
+              CM.get_barge_in()["mode"])
+        check("and says what changed", "interrupt" in out.lower(), out[:140])
+        SB.set_barge_in_action({"action": "toggle"})
+        check("the tool moves it on", CM.get_barge_in()["mode"] == "auto",
+              CM.get_barge_in()["mode"])
+        out = SB.set_barge_in_action({"action": "list"})
+        check("the tool can say what it is", "auto" in out.lower(), out[:140])
+
+    # ── and the session applies what the user asked for ─────────────────────
+    check("the session reads the words",
+          hasattr(M.JarvisLive, "_barge_in_switch"),
+          "main.py has no _barge_in_switch()")
+    if hasattr(M.JarvisLive, "_barge_in_switch") and BG is not None:
+        CM.save_barge_in_mode("auto")
+        want = j._barge_in_switch("don't interrupt me")
+        check("the session applies what the user asked for",
+              CM.get_barge_in()["mode"] == "off", CM.get_barge_in()["mode"])
+        check("and says which one", want == "off", want)
+        CM.save_barge_in_mode("auto")
+        want = j._barge_in_switch("abre o Spotify")
+        check("an unrelated request changes nothing",
+              CM.get_barge_in()["mode"] == "auto" and want == "",
+              f"{CM.get_barge_in()['mode']} {want}")
 
 except Exception as e:  # a crash is a failure, not an excuse to stay silent
     FAIL += 1
