@@ -2443,7 +2443,7 @@ def _same_workspace(one: Any, other: Any) -> bool:
 
     The two sides do not have the same shape: the compositor's client list
     carries the workspace by NAME (core/wayland.py:windows()) and the active
-    workspace by id and name (core/wayland.py:active_workspace()). So both
+    workspace by id and name (core/wayland.py:active_workspaces()). So both
     are read as "an id, or a name".
 
     True when it cannot be told: a window that might be on the screen is
@@ -2516,7 +2516,7 @@ def _wayland_own_rects() -> list[tuple[int, int, int, int]]:
     try:
         from core import wayland as W
         clients = W.windows()
-        active = W.active_workspace()
+        workspaces = W.active_workspaces()
     except Exception:
         return []
     out: list[tuple[int, int, int, int]] = []
@@ -2524,6 +2524,10 @@ def _wayland_own_rects() -> list[tuple[int, int, int, int]]:
         try:
             if not _own_window(window):
                 continue
+            # The workspace that is on the screen is the one of THIS
+            # window's OWN output: each output has its own, and the
+            # focused one is not necessarily the window's.
+            active = workspaces.get(int(window.get("monitor") or 0)) or {}
             if not _same_workspace(window.get("workspace") or "", active):
                 continue
             out.append((int(window.get("left") or 0), int(window.get("top") or 0),

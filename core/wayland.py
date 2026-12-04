@@ -350,6 +350,7 @@ def windows() -> list[dict]:
                 "height": int(size[1]),
                 "floating": bool(entry.get("floating")),
                 "workspace": (entry.get("workspace") or {}).get("name") or "",
+                "monitor": int(entry.get("monitor") or 0),
             })
         except (TypeError, ValueError, AttributeError, IndexError):
             continue
@@ -384,26 +385,32 @@ def active_window() -> dict:
         return {}
 
 
-def active_workspace() -> dict:
-    """The workspace on top of the focused output: id, name and monitor.
+def active_workspaces() -> dict[int, dict]:
+    """The active workspace of every output, by the output's id.
 
-    A window on another workspace is not on the screen: the picture of that
-    output does not carry it. Measured 2026-12-04: the assistant's window was
-    on workspace 1 while the user worked on workspace 12, and the two outputs
-    showed different workspaces.
+    EACH OUTPUT HAS ITS OWN. `hyprctl activeworkspace` answers for the
+    FOCUSED output only, and on a desktop with two of them that is the
+    wrong answer for a window on the other one. Measured 2026-12-04 on this
+    desktop: the eDP-1 showed workspace 1 — where the assistant's window
+    was — while the focused HDMI-A-1 showed workspace 14.
+
+    A window is on the screen when it is on ITS output's active workspace.
     """
-    data = _hyprctl_json(["activeworkspace"])
-    if not isinstance(data, dict) or not data:
-        return {}
-    try:
-        return {
-            "id": int(data.get("id") or 0),
-            "name": str(data.get("name") or ""),
-            "monitor": str(data.get("monitor") or ""),
-            "monitorID": int(data.get("monitorID") or 0),
-        }
-    except (TypeError, ValueError):
-        return {}
+    data = _hyprctl_json(["monitors"])
+    out: dict[int, dict] = {}
+    for entry in data or []:
+        try:
+            if entry.get("disabled"):
+                continue
+            workspace = entry.get("activeWorkspace") or {}
+            out[int(entry.get("id") or 0)] = {
+                "id": int(workspace.get("id") or 0),
+                "name": str(workspace.get("name") or ""),
+                "monitor": str(entry.get("name") or ""),
+            }
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return out
 
 
 def focus_window(address: str) -> bool:

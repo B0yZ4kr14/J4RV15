@@ -182,9 +182,9 @@ for where in (Path(__file__).resolve().parent.parent / "plugins" / "build_guide.
 ME = os.getpid()
 CLIENTS = [
     {"address": "0xa", "class": "brave-browser", "pid": 111, "left": 1291,
-     "top": 27, "width": 1898, "height": 1042, "workspace": {"id": 12, "name": "12"}},
+     "top": 27, "width": 1898, "height": 1042, "workspace": "12", "monitor": 1},
     {"address": "0xb", "class": "j4rv15", "pid": ME, "left": 11, "top": 27,
-     "width": 1258, "height": 682, "workspace": {"id": 1, "name": "1"}},
+     "width": 1258, "height": 682, "workspace": "1", "monitor": 0},
 ]
 
 
@@ -197,22 +197,47 @@ def fake_active():
             "top": 27, "width": 1258, "height": 682}
 
 
-def fake_workspace():
-    return {"id": 1, "name": "1", "monitor": "eDP-1", "monitorID": 0}
+# EACH OUTPUT HAS ITS OWN ACTIVE WORKSPACE. Measured on this desktop: the
+# eDP-1 showed workspace 1 — where the assistant's window was — while the
+# FOCUSED HDMI-A-1 showed workspace 14. A window is on the screen when it
+# is on ITS output's active workspace, so the answer has to be per output.
+def fake_workspaces():
+    return {0: {"id": 1, "name": "1", "monitor": "eDP-1"},
+            1: {"id": 14, "name": "14", "monitor": "HDMI-A-1"}}
 
 
 with patched(S, _WAYLAND_BACKEND=True, _OS="linux"), \
         patched(W, windows=fake_windows, active_window=fake_active,
-                active_workspace=fake_workspace):
+                active_workspaces=fake_workspaces):
     rects = S.own_window_rects()
 
 check("the assistant's own Wayland window is found",
       rects == [(11, 27, 1258, 682)], str(rects))
+check("the window is found even when the FOCUSED output shows another workspace",
+      rects == [(11, 27, 1258, 682)],
+      "the answer is per output, not per focused output")
+
+
+# THE OTHER WAY ROUND, WHICH IS THE ONE THAT PROVES IT. The FOCUSED output
+# shows the window's own workspace, and the window's OWN output shows another
+# one. A global answer — the focused output's workspace — would paint the
+# window here; the per-output answer must not.
+def fake_workspaces_global():
+    return {0: {"id": 12, "name": "12", "monitor": "eDP-1"},
+            1: {"id": 1, "name": "1", "monitor": "HDMI-A-1"}}
+
+
+with patched(S, _WAYLAND_BACKEND=True, _OS="linux"), \
+        patched(W, windows=fake_windows, active_window=fake_active,
+                active_workspaces=fake_workspaces_global):
+    rects_global = S.own_window_rects()
+check("the focused output's workspace does not decide it",
+      rects_global == [], str(rects_global))
 
 # Another application's window is not ours.
 with patched(S, _WAYLAND_BACKEND=True, _OS="linux"), \
         patched(W, windows=fake_windows, active_window=fake_active,
-                active_workspace=fake_workspace):
+                active_workspaces=fake_workspaces):
     regions = S.own_visible_regions()
 check("the visible region of the Wayland window is found",
       bool(regions), str(regions))
@@ -224,13 +249,15 @@ for left, top, width, height in regions:
 
 # A window on another workspace is not on the screen: painting it would put
 # a grey box where the user is working.
-def fake_workspace_other():
-    return {"id": 12, "name": "12", "monitor": "HDMI-A-1", "monitorID": 1}
+def fake_workspaces_other():
+    """The eDP-1 is showing another workspace now."""
+    return {0: {"id": 12, "name": "12", "monitor": "eDP-1"},
+            1: {"id": 14, "name": "14", "monitor": "HDMI-A-1"}}
 
 
 with patched(S, _WAYLAND_BACKEND=True, _OS="linux"), \
         patched(W, windows=fake_windows, active_window=fake_active,
-                active_workspace=fake_workspace_other):
+                active_workspaces=fake_workspaces_other):
     rects_other = S.own_window_rects()
 check("a window on another workspace is not painted",
       rects_other == [], str(rects_other))
@@ -264,7 +291,7 @@ def active_is_the_other_window():
 with patched(S, _WAYLAND_BACKEND=True, _OS="linux"), \
         patched(W, windows=clients_with_a_window_in_front,
                 active_window=active_is_the_other_window,
-                active_workspace=fake_workspace):
+                active_workspaces=fake_workspaces):
     regions_front = S.own_visible_regions()
 
 
