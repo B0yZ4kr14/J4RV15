@@ -137,6 +137,12 @@ the habit record stay in `memory/` and are kept out of any upload.
   you to be clearly louder rather than guess. It is changed in **CONTROLS**, in
   the window — **✋ INTERRUPT BY VOICE** — and the new mode counts at once, not
   five seconds later.
+- **You can say it.** *"Don't interrupt me"*, *"always interrupt me"*, *"let it
+  decide"* — in English or in the language you are speaking — switch the mode
+  without touching the window. It works two ways, on purpose: the model is
+  told to call the `barge_in` tool, and the words are also read directly, so
+  it still happens when the model forgets. A question is not a request —
+  *"could you not interrupt me?"* is answered, not obeyed.
 - `barge_in.record`: **🎙 RECORD ROOM**, also in **CONTROLS**. While it is on,
   the last seconds of the microphone — and of the assistant's own voice — are
   written to `logs/aec/` after every answer, as a pair of aligned wav files and
@@ -544,7 +550,7 @@ scans the copy for key shapes and personal paths before you upload it.
 | 📺 Video on the HUD | Plays YouTube, a local file or any video URL **where the avatar sits** — starts muted, sound on request |
 | 🪜 Model Ladder | Every Gemini model the key can reach, in one measured order — a quota, a timeout, an outage or a retired model steps to the next rung instead of failing |
 | 🔌 Choose Your Engine | Gemini Live, or your own STT + LLM + TTS — picked in the UI, no file editing |
-| 🏠 Local & Third-Party Models | Ollama · LM Studio · llama.cpp · vLLM · OpenAI · Groq · DeepSeek · Mistral · xAI · OpenRouter — one setting, because they share a protocol |
+| 🏠 Local & Third-Party Models | Ollama · LM Studio · llama.cpp · vLLM · OpenAI · Groq · DeepSeek · Mistral · xAI · OpenRouter · **OmniRoute** — one setting, because they share a protocol |
 | 🗣️ Local Speech | Whisper on your CPU for hearing, Piper for speaking — **~50 languages**, neural, entirely offline |
 | 🌍 The Voice Follows You | Whisper hears which language you spoke; the answer comes back in that language's voice, switching mid-conversation |
 | 🤫 Reasoning Stays Private | `<think>` blocks from qwen3, deepseek-r1 and their distills are never read aloud |
@@ -837,6 +843,30 @@ The assistant makes requests of its own — reading a document, working out what
 They come out of Gemini's **text** quota, which is a different pool from the conversation's, and on the free tier it is the text pool that empties first. When it does, the voice keeps working and everything else silently stops.
 
 Those calls can now fall back to another model on their own — the conversation, the latency and the voice completely unchanged. It is the cheapest useful thing in this release and it takes one dropdown.
+
+#### 🔀 One gateway, many models, and the Gemini key kept for the voice
+**OmniRoute** is a router that runs on this machine and puts a hundred models behind one address — `http://127.0.0.1:20128/v1` — speaking the same dialect as every other provider here. It is in the panel as two services, because one service carries one model and the two slots want different ones:
+
+| Slot | Service | Model |
+|---|---|---|
+| Background requests | **OmniRoute** | `auto/best-chat` |
+| Writing code | **OmniRoute (code)** | `auto/best-coding` |
+
+Turn on *"try the side-call provider first"* and those calls go to the gateway **before** Gemini, so the Gemini text quota is spent only when the gateway is down. Measured here, warm:
+
+| | |
+|---|---|
+| `auto/best-chat` | 0.7 – 1.8 s |
+| `auto/best-coding` | 0.7 s |
+| the first call after the gateway was idle | **23 s** — the router resolving an alias to a model it then has to wake up |
+
+That last number is why a provider rung carries **its own deadline** (45 s) instead of the tier's ten: a rung that is slower than the others may not also be the one that gives up first. With the tier's deadline the first answer was cut off, and a request made to save a Gemini token came back with nothing.
+
+**What stays on Gemini:** the conversation. The Live session holds the voice — speaking, listening, and the turn — and nothing in this changes it. What moves is the work done *beside* the conversation: documents, screen, code, the background agents.
+
+**What does not move: pictures.** A request that *is* a picture still goes to Gemini, because the models behind the gateway did not answer one: measured, `auto/best-chat` timed out on an image and `auto/best-vision` answered `503`. The screen-reading path therefore still spends Gemini tokens, and says so rather than pretending otherwise.
+
+The key lives in the settings file, written by the config manager like every other credential; the gateway's own key file (`~/.local/share/omniroute/keys/agents-mcp`) is where it is read from once.
 
 #### 🌍 A voice in about fifty languages, on your own machine
 
@@ -1431,6 +1461,7 @@ J4RV15/
 │   ├── general.md            # Everyday long work
 │   └── researcher.md         # Deep research (mode: research)
 ├── reports/                  # Finished task reports, Markdown (git-ignored)
+├── PENDENCIAS_2026-12.md     # What is still missing, measured — the audit's other half
 ├── setup.py                  # OS-aware installer (skips wrong-OS dependencies, checks your Python)
 ├── .gitignore                # Keeps your API key, TLS key and memories out of the repository
 ├── providers/                # OPTIONAL — delete it and the assistant runs on Gemini,
