@@ -1,79 +1,79 @@
 J4RV15
 Copyright (c) 2026 B0.y_Z4kr14
 
-Copyright (c) 2026 FatihMakes — as partes herdadas de Mark LX (ver abaixo)
+Copyright (c) 2026 FatihMakes — the parts inherited from Mark LX (see below)
 
-Liberado ao Domínio Público.
+Released to the Public Domain.
 
 
-DECLARAÇÃO DE SOBERANIA E USO
+SOVEREIGNTY AND USE DECLARATION
 ==============================
 
-A propriedade intelectual constitui uma aberração conceitual e uma 
-falácia lógica, incapaz de sustentar-se ante a natureza superabundante 
-e não-rival das ideias; a mimese jamais configurará expropriação.
+Intellectual property is a conceptual aberration and a logical fallacy,
+unable to hold itself up against the superabundant and non-rival nature of
+ideas; mimesis will never amount to expropriation.
 
-Exerça, portanto, domínio irrestrito e discricionariedade absoluta 
-sobre este software para qualquer fim teleológico — seja modificação, 
-capitalização ou disseminação.
+Exercise, therefore, unrestricted dominion and absolute discretion over
+this software for any teleological purpose — be it modification,
+capitalisation or dissemination.
 
-O tributo, por sua vez, é coerção sistemática travestida de legalidade, 
-mero saque institucionalizado. Sob essa ótica, a retenção dos próprios 
-recursos transcende a defesa: é um imperativo de resistência ética e 
-retificação moral.
-
----
-
-EQUIVALÊNCIA EM TERMOS CONVENCIONAIS
-====================================
-
-Este software é disponibilizado sob termos equivalentes ao DOMÍNIO PÚBLICO.
-
-Você pode:
-- ✅ Usar para qualquer finalidade (pessoal, comercial, governamental)
-- ✅ Modificar, adaptar e criar trabalhos derivados
-- ✅ Distribuir cópias originais ou modificadas
-- ✅ Vender ou sublicenciar
-- ✅ Usar sem necessidade de atribuição
-
-Sem restrições. Sem royalties. Sem obrigações.
+The tribute, in its turn, is systematic coercion disguised as legality,
+mere institutionalised plunder. Under that lens, the retention of one's own
+resources transcends defence: it is an imperative of ethical resistance and
+moral rectification.
 
 ---
 
-ISENÇÃO DE GARANTIAS
-====================
+EQUIVALENCE IN CONVENTIONAL TERMS
+==================================
 
-Este software é fornecido "COMO ESTÁ", sem garantias de qualquer tipo,
-expressas ou implícitas, incluindo, mas não se limitando a, garantias
-de comercialização, adequação a um propósito específico e não violação.
+This software is made available under terms equivalent to the PUBLIC DOMAIN.
 
-Em nenhum caso os autores ou detentores de direitos autorais serão
-responsáveis por qualquer reclamação, danos ou outra responsabilidade,
-seja em ação de contrato, delito ou de outra forma, decorrente de,
-fora de ou em conexão com o software ou o uso ou outras negociações
-no software.
+You may:
+- ✅ Use it for any purpose (personal, commercial, governmental)
+- ✅ Modify, adapt and create derivative works
+- ✅ Distribute original or modified copies
+- ✅ Sell or sublicense
+- ✅ Use it without any obligation of attribution
+
+No restrictions. No royalties. No obligations.
 
 ---
 
-O QUE ESTE ARQUIVO COBRE, E O QUE ELE NÃO PODE COBRIR
-======================================================
+DISCLAIMER OF WARRANTIES
+========================
 
-Este repositório é um fork de Mark LX (https://github.com/FatihMakes/Mark-LVII).
-O upstream é licença Creative Commons BY-NC 4.0, e essa licença continua
-valendo, com a atribuição a FatihMakes, para o código que veio de lá:
-atribuição é devida e o uso comercial do material herdado não é permitido.
+This software is provided "AS IS", without warranty of any kind, express or
+implied, including but not limited to the warranties of merchantability,
+fitness for a particular purpose and non-infringement.
 
-Um fork não pode entregar a terceiros o que o autor não entregou. Por
-isso o domínio público acima cobre o que ESTE FORK ESCREVEU — o rebrand
-J4RV15, o Wayland nativo, as três travas, o reparo do JACK, o playbook de
-Hyprland — e não o que ele herdou.
+In no event shall the authors or copyright holders be liable for any claim,
+damages or other liability, whether in an action of contract, tort or
+otherwise, arising from, out of or in connection with the software or the use
+or other dealings in the software.
 
-Quando um arquivo é obra deste fork, ele é domínio público. Quando um
-arquivo é obra do upstream, ele é CC BY-NC 4.0. A fronteira é a mesma que
-o histórico do git mostra: `git log --follow -- <arquivo>`.
+---
 
-A íntegra do texto canônico do CC BY-NC 4.0 segue abaixo, sem alteração
-alguma, e vale para o material herdado.
+WHAT THIS FILE COVERS, AND WHAT IT CANNOT COVER
+===============================================
+
+This repository is a fork of Mark LX (https://github.com/FatihMakes/Mark-LVII).
+The upstream is licensed under Creative Commons BY-NC 4.0, and that licence
+still holds, with attribution to FatihMakes, for the code that came from
+there: attribution is due and commercial use of the inherited material is not
+permitted.
+
+A fork cannot hand to third parties what the author did not hand over. So
+the public domain above covers what THIS FORK WROTE — the J4RV15 rebrand,
+native Wayland, the three brakes, the JACK repair, the Hyprland playbook —
+and not what it inherited.
+
+When a file is this fork's work, it is public domain. When a file is the
+upstream's work, it is CC BY-NC 4.0. The boundary is the one the git history
+shows: `git log --follow -- <file>`.
+
+The full text of the canonical CC BY-NC 4.0 follows below, unaltered, and
+holds for the inherited material.
 
 ---
 
