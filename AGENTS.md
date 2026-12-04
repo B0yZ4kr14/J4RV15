@@ -335,6 +335,28 @@ implementation, and these are its callers:
 | the opening briefing | `core/briefing.py:language()` and `main.py` (`_send_startup_briefing`) |
 | the news alerts | `main.py` (`_routine_news_watch`) |
 | the **voice** that reads the answer aloud | `core/language.py:voice_language()` → `providers/engine_pipeline.py` |
+| the **opening line** the assistant greets with | `core/language.py:greeting_line()` → `main.py:_greeting_line()` |
+
+**THE OPENING LINE WAS THE ONE LAYER THAT NEVER ASKED.** The clap launcher's
+welcome line has a default, and the default is an English sentence this
+project made up — *"Welcome home, sir."* It is spoken **word for word** (the
+model is told to say exactly that and nothing else), and the briefing then
+continues *"in the same language as that line"*, so the time check after it is
+English too.
+
+Measured on 2026-12-04, with Brazilian Portuguese chosen and the whole
+conversation in Portuguese, **every** start of the assistant began:
+
+```
+"Welcome home, sir."
+"It is 10:53, sir, and I am fetching the news, after noting our fragmented chatter yesterday."
+```
+
+Two English sentences, before the news switched to Portuguese. The rule now:
+**a line the user wrote is always spoken, word for word** (their words, their
+language); **the default is spoken only when English is what the assistant
+speaks**; otherwise the greeting is the model's own, in the language the
+ladder decides — and the briefing already asks for it.
 
 **Rung 3 needs `py3langid`.** The language of a *typed* message is told by
 `py3langid` (`core/language.py:written()`), and `plausible()` asks whether
