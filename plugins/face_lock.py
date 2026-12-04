@@ -349,7 +349,20 @@ def enrol() -> tuple[bool, str]:
             return False, ("Different faces were seen during the scan. It needs only the owner "
                            "in view - try again.")
         import numpy as np
-        fc.save_profile(np.stack(feats))
+        from core import secretstore
+        try:
+            fc.save_profile(np.stack(feats))
+        except secretstore.Unavailable:
+            # THE FACE WAS NOT SAVED, AND NOT IN THE CLEAR EITHER. The
+            # system has no key to protect it with — a keyring that stayed
+            # locked — and a biometric written down readable is worse than
+            # no face at all, because the person would believe it is there.
+            inputlock.show(_OWNER, title=_T_SAVED, line=_L_DONE, tone="bad")
+            print("[FaceLock] face NOT saved: this system has no key to protect it with",
+                  flush=True)
+            return False, ("The face could not be saved because this computer has no key "
+                           "available to protect it with — the keyring is locked. Unlock it "
+                           "and save the face again.")
         inputlock.show(_OWNER, title=_T_SAVED, line=_L_DONE, tone="ok")
         _hold_frames(cam, eyes, "ok", 1.4, ticks=(total, total))
         print(f"[FaceLock] face saved ({len(feats)} views)", flush=True)
@@ -509,6 +522,10 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         return note if ok else f"status=failed reason={note} Say so briefly in the user's language."
     if action == "lock":
         if not fc.has_profile():
+            if fc.profile_file_present():
+                return ("status=failed reason=a face is saved but cannot be opened on this "
+                        "computer - the keyring is locked. Tell the user to unlock the "
+                        "keyring and try again.")
             return ("status=failed reason=no face is saved yet. Offer to learn the user's face "
                     "first (Face Lock, action='enroll').")
         if not inputlock.fallback_available():
@@ -524,6 +541,9 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 else "No face was saved, so there was nothing to delete.")
     if action == "status":
         if not fc.has_profile():
+            if fc.profile_file_present():
+                return ("A face is saved but cannot be opened on this computer - the keyring "
+                        "is locked. Unlock it and Face Lock can use the face again.")
             return "No face is saved. Face Lock locks nothing until the user's face is learnt."
         on = _toggle("lock_on_start", True) and inputlock.fallback_available()
         return ("A face is saved. " + ("It locks at every start until it sees the owner."
@@ -574,7 +594,16 @@ def _lock_at_start() -> None:
     # microphone opens (main.py) - and never in a test that imports this file.
     if inputlock.interface(120) is None:
         return
-    if not (_enabled() and _toggle("lock_on_start", True) and fc.has_profile()):
+    if not (_enabled() and _toggle("lock_on_start", True)):
+        return
+    if not fc.has_profile():
+        # The file may be on disk and still not be a profile: a keyring that
+        # stayed locked means the face cannot be opened here. It has to be
+        # said, because "the lock is armed" and "the lock is not armed" must
+        # never look alike.
+        if fc.profile_file_present():
+            print("[FaceLock] not locking at start: the saved face cannot be opened "
+                  "on this computer (the keyring is locked)", flush=True)
         return
     if not inputlock.fallback_available():
         print(f"[FaceLock] not locking at start: no {_other_key()} to unlock with otherwise")

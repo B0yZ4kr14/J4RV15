@@ -112,7 +112,16 @@ def get_base_dir():
     return Path(__file__).resolve().parent
 
 BASE_DIR        = get_base_dir()
-API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
+# The settings file, where the program itself decides its files live. It used
+# to be hardcoded beside the code, which is wrong in a system package: there
+# the code is read-only and the settings live in $XDG_CONFIG_HOME/j4rv15.
+# Measured: the intent gate raised on every check (so it never ran) and the
+# Live session could not open, because this path was not where the key was.
+try:
+    from core.paths import api_keys_file as _api_keys_file
+    API_CONFIG_PATH = _api_keys_file()
+except Exception:                                   # pragma: no cover
+    API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
 PROMPT_PATH     = BASE_DIR / "core" / "prompt.txt"
 # The conversation's model. A NAME, not a decision: the ladder lives in
 # core/gemini.py and this is only whichever rung is currently in use, kept here
@@ -3968,6 +3977,15 @@ class JarvisLive:
                     # actually typed.
                     self._last_said = text
                     self._last_typed = time.monotonic()
+                    # AND IT IS NOT A VOICE. The verdict on the last voice
+                    # heard belongs to that voice: a guest who spoke ten
+                    # minutes ago does not get to silence the owner's own
+                    # command from the phone, and an unsure verdict does not
+                    # get to park a phone command on a screen the person is
+                    # not looking at. The typed path clears this too
+                    # (`_on_text_command`), and the routine path
+                    # (`_routine_prompt`) for the same reason.
+                    self._turn_voice = None
                     await self.session.send_client_content(
                         turns={"role": "user", "parts": [{"text": text}]},
                         turn_complete=True,

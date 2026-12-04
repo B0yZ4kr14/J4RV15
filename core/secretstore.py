@@ -23,8 +23,17 @@ ELSEWHERE (Linux, macOS)
     the config folder when the system has none). `name` and the program's id
     are the authenticated data, so — as with DPAPI — a blob copied into another
     setting does not open, and a changed byte opens to nothing.
-    When no key can be had in this run (a keyring that stays locked),
-    `available()` is False and values are stored as they are, as before.
+
+WHEN NO KEY CAN BE HAD, NOTHING IS STORED
+    It used to be: "when no key can be had in this run, values are stored as
+    they are, as before". That is a secret that quietly lost its protection
+    — the file was readable by everything that copies it, which is the whole
+    reason this module exists — and it was silent. core/oskey's own text says
+    the caller should "store nothing new protected and opens nothing".
+
+    So `protect()` now REFUSES: it raises `Unavailable`, and the caller
+    decides what to do about it. The only caller is the face profile — a
+    biometric — and it says so instead of writing it down readable.
 
     `os_key` False turns this off for a process that must keep its settings
     file as it always was (a cloud body on a server: its folder is already
@@ -56,6 +65,16 @@ _NONCE = 12
 # Elsewhere than Windows: protect with the OS-kept key. A server process sets
 # this False before it reads any setting (see the module text).
 os_key = True
+
+
+class Unavailable(Exception):
+    """This system cannot protect a value right now.
+
+    A keyring that stayed locked, a Secret Service that is not there, a
+    cipher that refuses. The caller has to hear about it: the alternative is
+    a secret written down readable, which is the thing this module exists
+    to prevent.
+    """
 
 
 def _key() -> bytes | None:
@@ -156,13 +175,25 @@ else:
 
 
 def protect(value: str, name: str) -> str:
-    """The string to store for `value` under setting `name`. "" stays ""."""
-    if not value or not available():
+    """The string to store for `value` under setting `name`. "" stays "".
+
+    Raises `Unavailable` when this system cannot protect anything — and it
+    does NOT fall back to writing the value in the clear. A value that was
+    protected and quietly becomes readable is worse than a value that was
+    never saved, because the person is told nothing in either case.
+
+    An empty value is not a secret and is returned as it is.
+    """
+    if not value:
         return value
+    if not available():
+        raise Unavailable("no key on this system to protect the value with")
     try:
         return _PREFIX + base64.b64encode(_protect(value.encode("utf-8"), name)).decode("ascii")
-    except Exception:
-        return value        # never lose a key because protection failed; stays readable as before
+    except Unavailable:
+        raise
+    except Exception as exc:
+        raise Unavailable(f"the value could not be protected ({type(exc).__name__})") from None
 
 
 # Opened values, by (name, stored form): the settings file is read many times a
@@ -218,5 +249,10 @@ def rewrap(stored: str, name: str) -> str | None:
     value, legacy = _open(stored, name)
     if value is None or not legacy:
         return None
-    fresh = protect(value, name)
+    try:
+        fresh = protect(value, name)
+    except Unavailable:
+        # The value cannot be re-wrapped here, so it stays as it is: a value
+        # that is still readable where it was made beats one that is lost.
+        return None
     return fresh if is_protected(fresh) else None

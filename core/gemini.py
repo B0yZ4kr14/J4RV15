@@ -78,7 +78,27 @@ if getattr(sys, "frozen", False):
 else:
     _BASE = Path(__file__).resolve().parent.parent
 
-_KEY_FILE = _BASE / "config" / "api_keys.json"
+# WHERE THE KEY IS — ONE DEFINITION, NOT THREE
+#     It used to be hardcoded here as "the code's folder / config /
+#     api_keys.json". That is right for a source run and WRONG for a system
+#     package, where the code is read-only and the settings moved to
+#     $XDG_CONFIG_HOME/j4rv15.
+#
+#     Measured in a system install: this reader found no key at all, so the
+#     whole ladder called a provider with nothing while the app still looked
+#     configured — and the same mistake in main.py meant the "did you ask
+#     for that?" gate never ran and the Live session could not open at all.
+#
+#     core/paths.py is where the program decides where its files live.
+#     memory/config_manager already asked it; these two asked their own
+#     memory of the layout, and their memory was the wrong one.
+try:
+    from core.paths import api_keys_file as _api_keys_file
+    _KEY_FILE = _api_keys_file()
+except Exception:                                   # pragma: no cover
+    # A module that cannot be imported is a broken install; beside the code
+    # is the old answer and is better than no answer at all.
+    _KEY_FILE = _BASE / "config" / "api_keys.json"
 
 # Ladders, tried left to right. Change a model HERE and the whole app follows.
 FAST = "fast"      # short classification, extraction, one-line decisions

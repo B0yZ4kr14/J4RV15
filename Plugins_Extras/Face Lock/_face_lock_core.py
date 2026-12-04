@@ -94,11 +94,21 @@ def _profile_path() -> Path:
 
 
 def save_profile(features: np.ndarray) -> None:
+    """Save the enrolled views.
+
+    Raises `core.secretstore.Unavailable` when this system cannot protect
+    them — and the face is NOT saved in the clear. Writing it readable
+    "as before" would put a biometric in a file that every backup and every
+    sync folder carries, and would say nothing about it.
+    """
     from core import secretstore
     feats = np.asarray(features, dtype=np.float32).reshape(-1, 128)
     blob = base64.b64encode(feats.tobytes()).decode("ascii")
+    # Protected BEFORE anything is written: a profile that cannot be
+    # protected is not saved at all.
+    features_field = secretstore.protect(blob, PROFILE_NAME)
     doc = {"v": 1, "model": MODEL_ID, "views": int(feats.shape[0]),
-           "features": secretstore.protect(blob, PROFILE_NAME),
+           "features": features_field,
            "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     path = _profile_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -123,8 +133,19 @@ def load_profile() -> np.ndarray | None:
         return None
 
 
-def has_profile() -> bool:
+def profile_file_present() -> bool:
+    """Is there a profile FILE on disk? Not the same question as `has_profile`."""
     return _profile_path().is_file()
+
+
+def has_profile() -> bool:
+    """Is there a profile that can be opened HERE?
+
+    Not merely a file on disk. A profile this system cannot open — a
+    keyring that stayed locked — is not a profile, and saying it is one is
+    how a lock ends up armed with nothing behind it.
+    """
+    return load_profile() is not None
 
 
 def forget_profile() -> bool:
