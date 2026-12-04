@@ -575,6 +575,19 @@ cut at a word boundary, and say that you did. `memory/conversations.py` and
   the assistant's own log readable is the one failure this exists to
   prevent. `core/_mask_tests.py` holds the properties.
 
+  **THE WORKSPACE ON THE SCREEN IS THE ONE OF THE WINDOW'S OWN OUTPUT.**
+  `hyprctl activeworkspace` answers for the **focused** output only, and each
+  output has its own active workspace. Measured 2026-12-04 on this desktop:
+  the eDP-1 showed workspace 1 — where the assistant's window was — while the
+  focused HDMI-A-1 showed workspace 15. A single global answer therefore
+  filtered the window out, and `own_window_rects()` returned `[]` **again**,
+  with the Wayland branch already in place. The rule is per output now
+  (`core/wayland.py:active_workspaces()`): a window is on the screen when it
+  is on **its own** output's active workspace. Measured after the fix, on the
+  running assistant: `own_window_rects()` → `[(11, 27, 1258, 682)]`, and the
+  picture of the eDP-1 came back with 1 939 140 of 2 073 600 pixels painted —
+  the other output, where the window is not, with **0** painted.
+
 - **A picture is of ONE output; the mouse is driven in the whole desktop's
   space.** On a second monitor that output does not start at (0, 0) — on this
   desktop it starts at x=1280 — so a picture coordinate used as a click
