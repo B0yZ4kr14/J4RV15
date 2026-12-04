@@ -42,8 +42,14 @@ _KEY_SHAPES = [
     ("a Google API key", re.compile(r"AIza[0-9A-Za-z_\-]{35}")),
     ("an OpenAI-style secret key", re.compile(r"\bsk-[A-Za-z0-9_\-]{24,}")),
 ]
-_TEXT = {".py", ".pyw", ".txt", ".md", ".json", ".toml", ".cfg", ".ini", ".yaml",
-         ".yml", ".html", ".js", ".css", ".bat", ".sh", ".ps1", ".xml", ".csv"}
+# There is no list of extensions here, and that is the point: a whitelist of
+# extensions is a hole with the file names in it. A file is read if it is
+# text, whatever it is called.
+# A file bigger than this is not read as text: the regexes over it cost more
+# than they are worth. Its BYTES are still searched — a path inside a big
+# file is a path.
+_TEXT_LIMIT = 2_000_000
+_CHUNK = 1_000_000
 
 
 def publishable_files() -> list[str]:
@@ -73,7 +79,20 @@ def publishable_files() -> list[str]:
 
 
 def scan(dest: Path, files: list[str]) -> list[str]:
-    """Anything in the copy that still looks private."""
+    """Anything in the copy that still looks private.
+
+    EVERY file is looked at. The extension is not a security boundary: the
+    home folder is written in a .patch, in a PKGBUILD with no extension at
+    all, in a debian/rules and in a man page named "j4rv15.1" — and a
+    scanner that reads only the extensions it knows does not see any of
+    them. Measured on 2026-12-04: it said "NOT READY" and named two files,
+    while a third carried the same home folder, because it was a .patch.
+
+    So a file is read if it is TEXT, whatever it is called. The home folder
+    and the user name are looked for as BYTES, so they are found in a file
+    of any kind; the shapes of a key are looked for in the text, because a
+    string that looks like a key inside a picture is noise, not a leak.
+    """
     problems = []
     user = ""
     try:
@@ -82,28 +101,70 @@ def scan(dest: Path, files: list[str]) -> list[str]:
         pass
     home = str(Path.home())
     markers = [m for m in {home, home.replace("\\", "/"), home.replace("\\", "\\\\")} if m]
+    marker_bytes = [(m, m.encode("utf-8", "ignore")) for m in markers]
+    user_rx = (re.compile(rb"[\\/]" + re.escape(user).encode() + rb"[\\/]")
+               if user and len(user) >= 4 else None)
     for rel in files:
         if _SECRET_FILES.search(rel.replace("\\", "/")):
             problems.append(f"{rel}: a key or credential file")
             continue
         path = dest / rel
-        if path.suffix.lower() not in _TEXT or path.stat().st_size > 2_000_000:
-            continue
         try:
-            text = path.read_text(encoding="utf-8", errors="ignore")
+            size = path.stat().st_size
         except Exception:
             continue
+        try:
+            raw = path.read_bytes() if size <= _TEXT_LIMIT else b""
+        except Exception:
+            continue
+        # ── the paths, as bytes, in every file ──────────────────────────────
+        hit = ""
+        for m, mb in marker_bytes:
+            if mb and (mb in raw or (size > _TEXT_LIMIT and _big_has(path, mb))):
+                hit = m
+                break
+        if hit:
+            problems.append(f"{rel}: contains this computer's home folder ({hit})")
+        elif user_rx and (user_rx.search(raw) or
+                          (size > _TEXT_LIMIT and _big_has(path, user_rx))):
+            problems.append(f"{rel}: contains a path with your user name ({user})")
+        # ── the key shapes, in the text ──────────────────────────────────────
+        if size > _TEXT_LIMIT:
+            continue
+        if b"\x00" in raw[:65536]:
+            continue                      # a picture is not text
+        text = raw.decode("utf-8", errors="ignore")
         for label, rx in _KEY_SHAPES:
             if rx.search(text):
                 problems.append(f"{rel}: contains what looks like {label}")
-        for m in markers:
-            if m in text:
-                problems.append(f"{rel}: contains this computer's home folder ({m})")
-                break
-        else:
-            if user and len(user) >= 4 and re.search(rf"[\\/]{re.escape(user)}[\\/]", text):
-                problems.append(f"{rel}: contains a path with your user name ({user})")
     return problems
+
+
+def _big_has(path: Path, needle) -> bool:
+    """Whether a file bigger than the text limit holds the bytes given.
+
+    Read in pieces, because the whole point of the limit is not to hold a
+    huge file in memory — and a path that crosses a piece boundary still
+    has to be found, so the tail of each piece is carried over.
+    """
+    rx = needle if hasattr(needle, "search") else None
+    want = needle if rx is None else None
+    try:
+        with path.open("rb") as fh:
+            carry = b""
+            while True:
+                chunk = fh.read(_CHUNK)
+                if not chunk:
+                    return False
+                buf = carry + chunk
+                if want is not None and want in buf:
+                    return True
+                if rx is not None and rx.search(buf):
+                    return True
+                carry = buf[-4096:]
+    except Exception:
+        return False
+    return False
 
 
 def main() -> int:
