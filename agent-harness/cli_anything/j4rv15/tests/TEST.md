@@ -17,9 +17,9 @@ own files would prove nothing about the assistant.
 |---|---|---|
 | `test_core.py` | unit — synthetic data, no app tree needed | 76 |
 | `test_full_e2e.py` | end-to-end — the installed command, the real assistant | 65 |
-| `test_flow.py` | both — the segmented pass through the real assistant | 30 |
+| `test_flow.py` | both — the segmented pass through the real assistant | 34 |
 
-Total planned: **171**.
+Total planned: **175**.
 
 ---
 
@@ -179,7 +179,7 @@ cli_anything/j4rv15/tests/test_full_e2e.py::TestRepl::test_the_repl_answers_a_co
 cli_anything/j4rv15/tests/test_flow.py::TestTheAssistantsOwnInterpreter::test_the_bridge_says_so_when_there_is_no_interpreter PASSED [ 99%]
 cli_anything/j4rv15/tests/test_flow.py::TestTheAssistantsOwnInterpreter::test_the_bridge_answers_from_the_apps_interpreter PASSED [100%]
 
-======================== 171 passed in 62.16s (0:01:02) ========================
+======================== 175 passed in 85.65s (0:01:25) ========================
 ```
 
 The full run:
@@ -189,7 +189,7 @@ The full run:
 platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0 -- /home/b0yz4kr14/Projects/J4RV15/agent-harness/.venv/bin/python
 cachedir: .pytest_cache
 rootdir: /home/b0yz4kr14/Projects/J4RV15/agent-harness
-collecting ... collected 171 items
+collecting ... collected 175 items
 
 cli_anything/j4rv15/tests/test_core.py::TestSafeValue::test_constant PASSED [  0%]
 cli_anything/j4rv15/tests/test_core.py::TestSafeValue::test_string PASSED [  1%]
@@ -334,18 +334,18 @@ cli_anything/j4rv15/tests/test_full_e2e.py::TestRepl::test_the_repl_answers_a_co
 cli_anything/j4rv15/tests/test_flow.py::TestTheAssistantsOwnInterpreter::test_the_bridge_says_so_when_there_is_no_interpreter PASSED [ 99%]
 cli_anything/j4rv15/tests/test_flow.py::TestTheAssistantsOwnInterpreter::test_the_bridge_answers_from_the_apps_interpreter PASSED [100%]
 
-======================== 171 passed in 62.16s (0:01:02) ========================
+======================== 175 passed in 85.65s (0:01:25) ========================
 ```
 
 ### Summary
 
 | | |
 |---|---|
-| tests | **171 passed, 0 failed** |
+| tests | **175 passed, 0 failed** |
 | unit (`test_core.py`) | 76 |
 | end-to-end (`test_full_e2e.py`) | 65 |
-| the flow (`test_flow.py`) | 30 |
-| time | 62.2 s |
+| the flow (`test_flow.py`) | 34 |
+| time | 85.7 s |
 | the command under test | the installed `cli-anything-j4rv15` (`CLI_ANYTHING_FORCE_INSTALLED=1`) |
 
 The plan above was written before the test code and named 38 unit tests and
@@ -353,7 +353,7 @@ The plan above was written before the test code and named 38 unit tests and
 end-to-end ones. The extra ones came from the edges the first pass did not
 think of — the AST reader refusing a dict built by a call, the session
 history being capped, two bundles published in the same second, and the
-brake refusing a tool while it is engaged. The 30 of `test_flow.py` came
+brake refusing a tool while it is engaged. The 34 of `test_flow.py` came
 with the flow itself.
 
 ### The flow, on a live desktop
@@ -366,8 +366,8 @@ the brake file while the flow ran.
 
 ```
 antes:    o ficheiro do freio não existe, o assistente não está a correr
-00:12:33  APPEARED        <- o observador, sozinho
-00:12:34  GONE
+00:24:51  APPEARED        <- o observador, sozinho
+00:24:52  GONE
 depois:   o ficheiro do freio não existe, as seis janelas estão intactas
 ```
 
@@ -378,8 +378,13 @@ What the report says about it:
 | `estado` | ok | the harness reaches the real tree and the real state folder |
 | `catalogo` | ok | 26 actions + 40 plugins + 36 guarded, 10 instruction files |
 | `chamada_guidata` | ok | `emergency_stop` answered `status=done action=emergency_stop state=running …` |
+| `chamada_guidata` | ok | the action answered in the app's vocabulary; the dry run said it would engage the brake and did not; a guarded tool refused without `--yes` |
 | `freio` | ok | the file appeared with its reason, a second action was refused, the release could not be forged, the file was gone again |
 | `repl` | ok | the interactive session answered 4 of 4 |
+
+The observer saw the file appear ONCE. The dry run of the brake — the
+segment that says what it would do and changes nothing — did not put it
+there; only the `freio` segment did, and it took it off again.
 
 The app's own audit log carries the trace of the release:
 

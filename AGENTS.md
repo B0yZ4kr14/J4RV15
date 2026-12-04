@@ -78,7 +78,8 @@ passed a syntax check and did nothing when used.
   `extras_manifest.json`
 - `agent-harness/` — the CLI-Anything harness for the assistant:
   `cli-anything-j4rv15`, its own package (`setup.py`), its own tests
-  (`cli_anything/j4rv15/tests/`), its analysis (`J4RV15.md`) and its own venv
+  (`cli_anything/j4rv15/tests/`), its analysis (`J4RV15.md`), the flow that
+  walks the whole app in segments (`core/flow.py`) and its own venv
 - `skills/` — the skills for the agents; `cli-anything-j4rv15/SKILL.md` is
   the harness's
 - `packaging/` — Linux packaging: `debian/` and `arch/` build files plus
@@ -813,16 +814,19 @@ a guarded tool refuses without an explicit confirmation.
 walks the assistant from end to end and answers with the evidence of each
 segment: `estado` (what the assistant is), `catalogo` (what it offers, read
 from its own source), `chamada_guidata` (one real action, run through the
-app's own registry, guided by the parameters that action declares),
+app's own registry, guided by the parameters that action declares — and the
+harness's own brakes, a dry run that changes nothing and a guarded tool that
+refuses without `--yes`),
 `freio` (the brake: engaged, proved to refuse a second action, taken off
 again) and `repl` (the same ground through the interactive session). Only
 the `freio` segment writes anything, and it writes the brake's own file and
 gives it back in a `finally` — if the brake was already on when the flow
 started, the segment does not touch it and says so, because that brake
 belongs to whoever put it there. Measured on the live desktop: the file
-appeared at 00:12:33 and was gone at 00:12:34, seen by an observer process
+appeared at 00:24:51 and was gone at 00:24:52, seen by an observer process
 that belongs to neither the flow nor the assistant, with the person's six
-windows untouched.
+windows untouched — and the observer saw it appear once, because the dry run
+of the brake changes nothing.
 
 **AN ACTION THE HARNESS CANNOT IMPORT IS RUN WHERE THE APP RUNS IT.** The
 harness's own venv carries `click` and `pytest` and nothing else, so an
@@ -942,14 +946,14 @@ marked line, because the app prints while it works.
 - The baseline measured on 2026-12-04, after the brakes arrived, after
   the environment was rebuilt from scratch, and after the CLI-Anything
   harness came with its own suite and its flow:
-  **1525 checks, 1525 passing** —
+  **1529 checks, 1529 passing** —
   54 (mark60) + 51 (mark59) + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
   + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 43 (guard)
   + 29 (computer_control) + 17 (open_app) + 9 (file_processor) + 13 (audio_output)
   + 46 (j4rv15) + 9 (validate_wayland) + 14 (validate_accessibility)
-  + 125 (providers) + 55 (audio_devices) + 171 (the harness, pytest).
+  + 125 (providers) + 55 (audio_devices) + 175 (the harness, pytest).
   The `j4rv15` suite grew from 31 to 46 — the emergency stop and its command
   came with the brakes. The `file_processor` and `validate_wayland` suites came
   with the two bugs the December audit found, and the `open_app` suite grew
@@ -966,11 +970,14 @@ marked line, because the app prints while it works.
   not change the person's work. The atspi suite counts
   31 or 36 depending on what is on the screen: its live part asks the
   accessibility bridge about the window in front, and a window with more
-  controls publishes more of them. The harness's 171 are pytest, in the
+  controls publishes more of them. The harness's 175 are pytest, in the
   harness's own venv — see the testing instructions above for why they
   cannot live in the project's. Thirty of them are the flow's: the segments,
   the brake the flow engages and gives back, and the boundary that keeps the
-  real brake of this desktop out of the tests.
+  real brake of this desktop out of the tests. Four of them are the
+  harness's own brakes: a dry run that changes nothing, a guarded tool that
+  refuses, the refusal that names the brake, and the brake of somebody
+  else left exactly as it was found.
 - The suite used to carry one failure, and it was not "theirs": `core/_plugins_tests.py`
   failed "guarded and unguarded do not overlap", because
   `tools/extras_manifest.json` listed `shopping_list`, `spaced_repetition` and

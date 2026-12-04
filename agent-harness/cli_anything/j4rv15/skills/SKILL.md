@@ -155,7 +155,7 @@ The segments, in order:
 |---------|----------------|
 | `estado` | the harness reaches the running assistant and its own state folder |
 | `catalogo` | the catalogue is read from the assistant's own source, not from a copy |
-| `chamada_guidata` | a tool runs through the assistant's own registry and answers in its own vocabulary |
+| `chamada_guidata` | a tool runs through the assistant's own registry and answers in its own vocabulary — and the harness's own brakes hold: a dry run changes nothing, a guarded tool refuses without `--yes` |
 | `freio` | the brake file appears, refuses a second action, and is taken off again |
 | `repl` | the interactive session answers the same questions an agent would type |
 
