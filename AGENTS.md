@@ -538,6 +538,43 @@ cut at a word boundary, and say that you did. `memory/conversations.py` and
   the plugins were written against). Capture through
   `core/screenview.capture()`, which picks `grim` on Wayland and `mss`
   on X11 by itself.
+- **A PICTURE THAT GOES TO A MODEL IS MASKED; THE ONE THE USER ASKS FOR IS
+  NOT.** The assistant's window shows the goal, the plan and a running log of
+  what it believes it did. A model asked *"was this done"* that can read the
+  assistant claiming it was is being asked a leading question — the answer is
+  already written on the screen, in the assistant's own words.
+  `core/screenview.masked_capture()` paints those windows over; the raw
+  `capture()` stays raw, because "take a screenshot" is a request for what is
+  on the screen and hiding a corner of it would be a lie. The three paths
+  that send a picture to a model use the masked one:
+  `actions/computer_control.py:_screen_png()`,
+  `actions/screen_processor.py:_capture_screen()` and
+  `plugins/build_guide.py:_grab_screen()` (with its origin in
+  `Plugins_Extras/`).
+
+  **THE MASK WAS NEVER PAINTED, AND ON WAYLAND THE WINDOW WAS NOT EVEN
+  FOUND.** `own_window_rects()` and `own_visible_regions()` have been in
+  `core/screenview.py` since the first commit, and nothing called them: the
+  docstrings described a behaviour that did not exist. Worse, they went
+  through Xlib, and on a Wayland session the assistant's window is a
+  **native** Wayland one — not an X client, not in the X server's list.
+  Measured 2026-12-04 on this desktop with the assistant running:
+  `own_window_rects()` returned `[]` for a window that was plainly on the
+  screen. The Wayland path asks the compositor instead
+  (`core/wayland.py:windows()`) and recognises the window by the process
+  that owns it, or by the assistant's own name.
+
+  **WHAT IS IN FRONT, ON WAYLAND, IS AN APPROXIMATION — AND IT SAYS SO.**
+  Wayland does not answer *"what is under this point"*: `hyprctl clients`
+  lists the clients in **creation** order, not stacking order (measured: the
+  window that had the focus was the *last* in the list). So the compositor's
+  one true statement is used — the window that has the focus is the one in
+  front: if the assistant's window is the focused one it is visible
+  everywhere, and otherwise it is visible only where the focused window does
+  not reach. The approximation errs towards **painting**, because leaving
+  the assistant's own log readable is the one failure this exists to
+  prevent. `core/_mask_tests.py` holds the properties.
+
 - **A picture is of ONE output; the mouse is driven in the whole desktop's
   space.** On a second monitor that output does not start at (0, 0) — on this
   desktop it starts at x=1280 — so a picture coordinate used as a click
@@ -1411,6 +1448,8 @@ names it brings in are not knowable from the file alone.
     limit that is reported, and the one that refuses
   - `python core/_greeting_tests.py` — the opening line, and the language it
     speaks in
+  - `python core/_mask_tests.py` — the mask over the assistant's own windows:
+    the picture a model reads is painted, the one the user asks for is not
   - `python core/_audio_devices_tests.py` — which devices exist, which of them
     the app may open, and the route the sound takes through the sound server
   - `python -m core._clap_tests` — clap detection
