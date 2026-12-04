@@ -546,7 +546,19 @@ cut at a word boundary, and say that you did. `memory/conversations.py` and
   and so a change the user has just made would wait for the cache to
   expire. The screen tells the session
   (`ui.on_barge_in_mode` → `main.py:_on_barge_in_mode()`) and the new mode
-  goes into the cache straight away.
+  goes into the cache straight away. The same holds for `barge_in.record`:
+  the buffer of microphone is made when the session starts, so the screen
+  tells the session (`ui.on_barge_in_record` →
+  `main.py:_on_barge_in_record()`) and the buffer follows at once.
+- **THE RECORDING WENT NEXT TO THE CODE, WHERE A SYSTEM PACKAGE CANNOT
+  WRITE.** `barge_in.record` saves the room to `logs/aec/`, and the path was
+  built by hand from `main.py`'s own folder. In a source run that is right;
+  in a system package the code is `/usr/lib/j4rv15` and belongs to root, so
+  the write failed with a permission error and the setting was a lie exactly
+  where it mattered. Measured in a subprocess with the system install
+  pretended: the recording went to `<code>/logs/aec` instead of the state
+  folder. The path now comes from `core/paths.py:state_dir()` — a log goes
+  to the state folder — and `core/_barge_tests.py` keeps it there.
 
 ## Driving the computer (`core/screenact.py`, `core/screeninput.py`)
 
@@ -1488,7 +1500,8 @@ names it brings in are not knowable from the file alone.
   - `python core/_mask_tests.py` — the mask over the assistant's own windows:
     the picture a model reads is painted, the one the user asks for is not
   - `python core/_barge_tests.py` — the interruption by voice: the writer, the
-    screen that offers it, and the mode meaning something
+    screen that offers it, the mode meaning something, and the recording of
+    the room landing where the user can write
   - `python core/_audio_devices_tests.py` — which devices exist, which of them
     the app may open, and the route the sound takes through the sound server
   - `python -m core._clap_tests` — clap detection
