@@ -79,7 +79,19 @@ com um `KeyError` a meio de uma acção.
 (`Plugins_Extras/`) migrate-se com eles, e `core/_settings_tests.py` — a regra
 tornada executável — mantém a contagem a zero.
 
-### 2.1 Dez definições que são lidas e nunca escritas
+### 2.1 Dez definições que são lidas e nunca escritas — FEITO NESTA RODADA
+
+> **FEITO — 2026-12-04.** As dez têm ecrã e escritor. Um painel
+> (`gui/overlays.py:SettingsOverlay`, aberto por **⚙ → 🎛 ASSISTANT
+> SETTINGS**) mostra as dez; cinco escritores novos vivem em
+> `memory/config_manager.py` (`save_tasks_max_parallel`, `save_video_where`,
+> `save_operator_contact`, `save_dashboard_https`, `save_ui_language`) e os
+> cinco leitores que existiam já são usados pelo painel. Os cinco leitores
+> que liam o ficheiro por conta própria perguntam agora ao gestor
+> (`get_tasks_max_parallel()`, `get_video_where()`, `get_operator_contact()`,
+> `get_dashboard_https()`, `get_ui_language()`). **74 checks** em
+> `core/_settings_screen_tests.py`, com **32 falhas** contra o código antigo.
+> A tabela abaixo fica como a medição do antes.
 
 *Medido: o escritor existe (ou não existe) e nunca é chamado; o leitor existe
 e é chamado.*
@@ -152,13 +164,25 @@ não existe `save_ui_language`, e nada escreve a chave. É a **rampa 4** da
 escada da linguagem (`core/language.py`) — ou seja, a decisão de que idioma a
 interface fala está tomada por um valor que ninguém pode mudar.
 
+> **PARCIALMENTE FEITO — 2026-12-04.** `save_ui_language()` existe e o painel
+> escreve-a, e o leitor (`core/i18n.py`) pergunta ao gestor. Mas **a interface
+> continua em inglês**: `ui_language` decide a linguagem de que as frases do
+> assistente caem por omissão e a que os plugins respondem — as *chains* dos
+> menus são hard-coded em inglês em `gui/`, e um idioma precisa do seu
+> catálogo (`locales/<tag>.json`) para ter frases próprias. O readme diz isto
+> com todas as letras. Traduzir a interface inteira continua por fazer (§7).
+
 **Quanto custa:** grande, se for a sério. Traduzir a interface inteira é
 dezenas de cadeias. A versão honesta e barata é: **pôr `ui_language` no painel
 de providers com um escritor, e dizer no readme que a interface está em
 inglês** — o readme passa a ser verdade e a escada deixa de ter uma rung
 morta.
 
-### 2.3 Três instruções que mandam escrever o ficheiro à mão
+### 2.3 Três instruções que mandam escrever o ficheiro à mão — FEITO NESTA RODADA
+
+> **FEITO — 2026-12-04.** As três apontam agora para o escritor e para o
+> painel; o `core/_settings_screen_tests.py` verifica, por texto, que a
+> instrução não volta.
 
 **A)** `main.py:2273`, no bloco que monta a configuração do Live:
 
@@ -363,6 +387,7 @@ Para não repetir trabalho, e para que ninguém tenha dúvida destes pontos:
 | Traduções | `core/i18n.py` + `locales/en.json` (16 chaves) existem e são usados — mas só pelo ecra de bloqueio e por alguns plugins (ver §2.2) |
 | Quem decide onde vivem as definições | `core/paths.py` — e `gui/window.py:648` **já** pergunta (`gui/theme.py:65`, `CONFIG_DIR = config_dir()`); `core/gemini.py` e `main.py` **já** perguntam, com um recurso de reserva. Os dezassete do §2.0 são os que não |
 | Quem escreve as definições | `memory/config_manager.py` — **excepto** `actions/screen_processor.py:52`, que escreve `camera_index` à mão (ver §2.0) |
+| Quem escreve as definições, depois do §2.1 | `memory/config_manager.py` e mais nada — o painel das definições **não** escreve o ficheiro: entrega os valores à janela, e a janela pergunta ao gestor (`gui/window.py:_apply_settings`) |
 
 ---
 
@@ -380,20 +405,26 @@ Para não repetir trabalho, e para que ninguém tenha dúvida destes pontos:
 | **Os dezassete módulos com o caminho à mão** migraram-se para o resolvedor | `memory/config_manager.py` + `core/paths.py` | 21 checks em `core/_settings_tests.py`; 19 falhas contra o código antigo (`KeyError: 'gemini_api_key'`) |
 | **O segundo escritor do ficheiro** deixou de escrever | `actions/screen_processor.py` | a escrita passou por `update_config()` |
 | **O `ImportError` engolido** do `gods_eye` deixou de ser engolido | `memory/config_manager.get_plugin_setting()` | a função passou a existir |
+| **As dez definições lidas sem ser persistidas** têm ecrã e escritor | `gui/overlays.py:SettingsOverlay` + `gui/window.py:_apply_settings` + `memory/config_manager.py` | 74 checks em `core/_settings_screen_tests.py`; **32 falhas** contra o código antigo |
+| **Os cinco leitores** deixaram de abrir o ficheiro das definições | `core/tasks/desktop.py`, `actions/video_player.py`, `core/weather_met.py`, `dashboard/server.py`, `core/i18n.py` | a suite lê o AST de cada um e falha se encontrar `load_api_keys` |
+| **As três instruções** que mandavam editar o ficheiro à mão deixaram de mandar | `main.py`, `memory/config_manager.py`, `dashboard/server.py` | a suite procura as frases pelo texto |
 
 ---
 
 ## 7. A ordem que se recomenda
 
-1. **§2.1** — os dez painéis que faltam. Começar por `media_resolution`
-   (custa tokens) e por `thinking_enabled` (é o que o §2.3 manda resolver).
-2. **§2.2** — o escritor de `ui_language` e a frase honesta no readme.
-3. **§2.3** — as três instruções que mandam editar o ficheiro à mão.
-4. **§2.4** — as preferências do `gods_eye`, que ainda não se podem mudar
+1. **§2.2** — traduzir a interface (as cadeias de `gui/`), que é grande. A
+   parte barata já está feita: o escritor de `ui_language` existe e o readme
+   diz que a interface está em inglês.
+2. **§2.4** — as preferências do `gods_eye`, que ainda não se podem mudar
    (o `ImportError` engolido já foi corrigido).
-5. **§3.1** — a suíte do `screenview`.
-6. **§3.3** — `outranks_us` usada no `screenact.py`, ou apagada.
-7. **§4.1 / §4.2** — limpeza: quatro escritores e três `.bak`.
+3. **§3.1** — a suíte do `screenview`.
+4. **§3.3** — `outranks_us` usada no `screenact.py`, ou apagada.
+5. **§4.1 / §4.2** — limpeza: quatro escritores e três `.bak`.
+
+> O §2.1 (os dez painéis), o §2.3 (as três instruções) e o §2.0 (os
+> dezassete módulos) **já não estão nesta lista**: foram feitos nesta ronda,
+> e o §6 diz como cada um foi provado.
 
 Cada item desta lista cabe num commit. E cada um deles segue a regra do
 projecto: **o teste escreve-se antes da correcção, e corre-se contra o
