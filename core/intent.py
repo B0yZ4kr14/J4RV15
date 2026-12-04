@@ -24,13 +24,18 @@ WHAT
 from __future__ import annotations
 
 import json
+import time
 import urllib.request
-from typing import Optional
+from typing import Any, Optional
 
 # Small and fast; not the model the conversation runs on, so a free key's
 # per-model limit (15 requests a minute) is not shared with the conversation.
 # Tried in order: one that is gone or busy falls through to the next.
 MODELS = ("gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash-lite")
+
+# The ways a model can say "no" without saying it in a boolean.
+_NO = {"no", "not", "false", "0", "n", "nao", "não", "nein", "non", "nope"}
+_YES = {"yes", "true", "1", "y", "sim", "ja", "já", "sí", "oui", "yep"}
 
 _PROMPT = (
     "A voice assistant heard the user say the words below (speech recognition, any "
@@ -46,10 +51,89 @@ _PROMPT = (
 )
 
 
+def _json_from_text(text: str) -> Optional[dict]:
+    """The JSON the model sent, wherever in the answer it is.
+
+    THE ANSWER IS NOT ALWAYS WHERE IT LOOKS
+        A model asked for JSON usually sends it in the first part — but not
+        always: it may put a sentence in front of it, and a proxy or a local
+        engine may wrap it in a markdown fence. Both used to be read as "the
+        check could not answer", which means the check fails OPEN and the
+        action runs — so a model that had said "no" in a shape the code did
+        not understand was overruled by the code.
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    if raw.startswith("```"):
+        body = raw.strip("`").strip()
+        if body.lower().startswith("json"):
+            body = body[4:].strip()
+        raw = body
+    start = raw.find("{")
+    end = raw.rfind("}")
+    if start >= 0 and end > start:
+        raw = raw[start:end + 1]
+    try:
+        out = json.loads(raw)
+    except ValueError:
+        return None
+    return out if isinstance(out, dict) else None
+
+
+def _read_answer(payload: Any) -> Optional[dict]:
+    """The judgement, from whatever shape the answer arrived in."""
+    try:
+        candidates = payload["candidates"]
+    except (KeyError, TypeError, IndexError):
+        return None
+    if not isinstance(candidates, list):
+        return None
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            continue
+        parts = ((candidate.get("content") or {}).get("parts") or [])
+        for part in parts:
+            text = (part or {}).get("text") if isinstance(part, dict) else None
+            if not isinstance(text, str):
+                continue
+            found = _json_from_text(text)
+            if found is not None:
+                return found
+    return None
+
+
+def _is_asked(value: Any) -> bool:
+    """Did the model say the user asked for it?
+
+    THE STRING "false" IS A NO
+        `bool("false")` is True — so a model that answered with the answer as
+        a string had its refusal INVERTED, and the action ran. The schema asks
+        for a boolean, but a schema is a request, not a guarantee.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        word = value.strip().lower()
+        if word in _NO:
+            return False
+        if word in _YES:
+            return True
+    return True          # a shape we do not know: fail open, as everywhere else
+
+
 def asked(said: str, tool: str, args: Optional[dict] = None, *, api_key: str,
           description: str = "", model: str = "", timeout: float = 4.0) -> tuple[bool, str]:
     """(did the user ask for it, why). Never raises; (True, ...) when unsure
-    of the CHECK itself, so a failure never blocks a real request."""
+    of the CHECK itself, so a failure never blocks a real request.
+
+    `timeout` is the budget for the WHOLE check, not for one request. The
+    check is a gate on the way to an action: a gate that holds the
+    conversation for half a minute is worse than no gate, and the model
+    behind it is supposed to answer in about half a second.
+    """
     said = (said or "").strip()
     if not said or not api_key:
         return True, "nothing to check against"
@@ -66,20 +150,32 @@ def asked(said: str, tool: str, args: Optional[dict] = None, *, api_key: str,
                 "asked": {"type": "BOOLEAN"}, "why": {"type": "STRING"}},
                 "required": ["asked", "why"]}},
     }
-    import time
     err = None
+    deadline = time.monotonic() + max(0.5, timeout)
     for m in ((model,) if model else MODELS):
         url = ("https://generativelanguage.googleapis.com/v1beta/models/"
                f"{m}:generateContent?key={api_key}")
         for attempt in range(2):              # one retry on the same model: a busy moment
+            left = deadline - time.monotonic()
+            if left <= 0.2:
+                # THE BUDGET IS GONE
+                #     A judgement that arrives after the budget does not
+                #     arrive at all: the action goes ahead (the check fails
+                #     open) and the conversation keeps moving. A gate that
+                #     waits is a gate that makes the assistant slower than it
+                #     was before the gate. The remaining budget is computed
+                #     again for every attempt, so the retry cannot spend what
+                #     the first attempt already used.
+                break
             try:
                 req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"),
                                              headers={"Content-Type": "application/json"})
-                with urllib.request.urlopen(req, timeout=timeout) as r:
+                with urllib.request.urlopen(req, timeout=left) as r:
                     data = json.load(r)
-                text = data["candidates"][0]["content"]["parts"][0]["text"]
-                out = json.loads(text)
-                return bool(out.get("asked", True)), str(out.get("why", ""))[:120]
+                answer = _read_answer(data)
+                if answer is None:
+                    raise ValueError("the answer was not the JSON that was asked for")
+                return _is_asked(answer.get("asked", True)), str(answer.get("why", ""))[:120]
             except Exception as e:
                 err = e
                 code = getattr(e, "code", 0)

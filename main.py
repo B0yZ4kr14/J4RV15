@@ -3810,6 +3810,29 @@ class JarvisLive:
     # Tools that only read what is already the user's: no consequence to check.
     _INTENT_FREE = {"recall_memory", "recall_conversation"}
 
+    def _tool_brief(self, name: str) -> str:
+        """What the tool does, in a line — for the intent check.
+
+        THE PROMPT ASKS FOR IT AND NOBODY PASSED IT
+            `core/intent.py` puts "what it does" into the prompt it shows the
+            model, and the caller never sent it: the judgement was made on
+            the tool's NAME and its arguments alone. "file_processor" with
+            {"action": "run"} is not obviously "run this file"; the
+            description is what makes it obvious.
+        """
+        briefs = self.__dict__.setdefault("_tool_briefs", {})
+        if not briefs:
+            try:
+                for decl in (self._action_registry.get_tool_declarations()
+                             + self._plugin_registry.get_tool_declarations()):
+                    nm = str(decl.get("name") or "")
+                    if nm:
+                        briefs[nm] = str(decl.get("brief")
+                                         or decl.get("description") or "")
+            except Exception:
+                return ""
+        return briefs.get(name, "")
+
     async def _intent_gate(self, fc):
         """None to run the tool, or the reply that stands in for it: a tool with
         consequences (the guarded tools; looking at the screen or the camera)
@@ -3833,7 +3856,8 @@ class JarvisLive:
         try:
             from core import intent
             ok, why = await asyncio.to_thread(
-                intent.asked, said, name, dict(fc.args or {}), api_key=_get_api_key())
+                intent.asked, said, name, dict(fc.args or {}),
+                api_key=_get_api_key(), description=self._tool_brief(name))
         except Exception:
             return None
         if ok:
@@ -3901,6 +3925,13 @@ class JarvisLive:
                     # has no desktop WAKE button — so it wakes JARVIS if asleep.
                     if self._wake_enabled and not self._awake:
                         self.wake(reason="remote command")
+                    # A COMMAND TYPED ON THE PHONE IS A REQUEST, and it is
+                    # judged as one. Without this the intent gate compares
+                    # it with whatever was said in the room, and a remark
+                    # heard a minute ago can refuse the command the person
+                    # actually typed.
+                    self._last_said = text
+                    self._last_typed = time.monotonic()
                     await self.session.send_client_content(
                         turns={"role": "user", "parts": [{"text": text}]},
                         turn_complete=True,
