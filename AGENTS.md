@@ -106,6 +106,48 @@ passed a syntax check and did nothing when used.
 - Long work the user asks for in the background — research, drafting — is the
   task engine's job (`core/tasks/`, agents in `agents/*.md`), not a plugin's.
 
+## Where the files live (`core/paths.py`)
+
+**ONE MODULE DECIDES, AND EVERYBODY ASKS IT.** The program runs in two shapes,
+and the files are in two places:
+
+| | source run / user-local install | system package (Debian, Arch) |
+|---|---|---|
+| code | the project folder | `/usr/lib/j4rv15` (read-only) |
+| settings | `<code>/config/` | `$XDG_CONFIG_HOME/j4rv15/` |
+| data | the project folder | `$XDG_DATA_HOME/j4rv15/` |
+| state | the project folder | `$XDG_STATE_HOME/j4rv15/` |
+
+`core/paths.py` is where that decision is made, and the names it exports
+(`config_dir()`, `data_dir()`, `state_dir()`, `api_keys_file()`) are the
+answer. The system package leaves a `.system-install` marker in the code
+folder, and the marker is what moves the files.
+
+**A SECOND DEFINITION OF THE SAME PATH IS ONE DEFINITION TOO MANY.** This was
+measured, not assumed. Three modules read `config/api_keys.json`:
+
+| reader | how it found the file | in a system install |
+|---|---|---|
+| `memory/config_manager.py` | `core.paths.api_keys_file()` | ✓ `~/.config/j4rv15/` |
+| `core/gemini.py` | `hardcoded: <code>/config/` | ✗ **no key at all** |
+| `main.py` | `hardcoded: <code>/config/` | ✗ **raised on every read** |
+
+The two hardcoded ones were right for a source run and wrong for the package,
+whose own migration (`core/paths.py:migrate_system_data()`) **moves** the
+settings out of the code folder. The measured result in a system install: the
+model ladder found no key and called providers with nothing while the app
+looked configured; the Live session could not open at all; and the intent
+gate — whose `except Exception` fails open — **never ran**, so every guarded
+action went through unchecked.
+
+Both now ask `core/paths.py`. The rule for new code: **never build a path to
+the settings by hand.** `from core.paths import api_keys_file`. The same
+applies to the brake (`core/stopfile.py` computes its own, because a brake
+that moved with the installation would only brake one copy of the program).
+
+`core/_remote_tests.py` measures this, in a subprocess, with the system
+install pretended.
+
 ## Running and stopping the app
 
 - The installed copy is driven by **one command**, `j4rv15`, written into
@@ -684,8 +726,52 @@ command as a user turn; without marking it, the intent gate compared it with
 whatever was said in the room, and a remark heard a minute ago could refuse
 the command the person actually typed.
 
+**AND IT IS NOT A VOICE.** The verdict on the last voice heard
+(`self._turn_voice`) belongs to that voice, and the phone's command has to
+clear it — the same thing the typed path (`_on_text_command`) and the routine
+path (`_routine_prompt`) do, for the same reason. Measured: the relay marked
+the command as a request but left the voice verdict alone, and then
+
+* a guest who had spoken ten minutes earlier **silently swallowed** the
+  owner's own command from the phone — `save_memory` returned "ok, silent",
+  so the person was told it worked and nothing was saved;
+* an "unsure" verdict parked a guarded phone command on a **screen the
+  person was not at**, waiting for a CONFIRM they could not see;
+* the phone's request was not learned as a habit.
+
+`_turn_voice = None` in the relay, with the reason written down next to it.
+
 `core/_intent_tests.py` measures all of it, with the transport replaced: the
 answer in every shape, a string that says no, the budget, and the fail-open.
+`core/_remote_tests.py` measures the phone's half.
+
+## The secrets on this machine (`core/secretstore.py`, `core/oskey.py`)
+
+`config/api_keys.json` is a plain JSON file, so anything that copies it — a
+backup, a sync folder, a support zip — carries the values in it. The values
+that open something are **protected**: DPAPI on Windows, AES-256-GCM
+elsewhere, with a key the operating system keeps (the Secret Service, or a
+private key file, 0600 in a 0700 folder).
+
+**A SECRET THAT CANNOT BE PROTECTED IS NOT STORED IN THE CLEAR.** This used to
+be the other way round: `protect()` returned the value as it was when there
+was no key, so a keyring that stayed locked turned a protected secret into a
+readable one — silently, and on the next write. That is the whole reason the
+module exists. `protect()` now **raises** `secretstore.Unavailable`, and the
+caller decides.
+
+**THE CALLER HAS TO HEAR ABOUT IT.** The only user is the face profile
+(`plugins/_face_lock_core.py`), which is biometric data: it refuses to save
+and says that the keyring is locked, and the face is not written down
+readable.
+
+**A LOCK THAT CANNOT OPEN ITS OWN PROFILE IS NOT ARMED.** `has_profile()`
+used to mean "a file is on disk", so a profile this system could not open
+counted as a profile. Now it means "a profile that opens **here**", and
+`profile_file_present()` is the other question. The Face Lock says which one
+it is: "the lock is armed" and "the lock is not armed" must never look alike.
+
+`core/_remote_tests.py` measures all three.
 
 ## The routines, and the window that crosses midnight
 (`core/routines/rules.py`)
@@ -1138,6 +1224,8 @@ names it brings in are not knowable from the file alone.
     may not leave, and the code it may not run
   - `python core/_brakes_tests.py` — the brakes on the libraries, and the brake
     holding when its own module is broken
+  - `python core/_remote_tests.py` — the surfaces no audit had looked at: the
+    phone's command, the secrets, and the settings file in a system install
   - `python core/_aec_tests.py` — acoustic echo cancellation
   - `python core/_audio_devices_tests.py` — which devices exist, which of them
     the app may open, and the route the sound takes through the sound server
@@ -1227,10 +1315,11 @@ names it brings in are not knowable from the file alone.
 - The baseline measured on 2026-12-04, after the brakes arrived, after
   the environment was rebuilt from scratch, after the CLI-Anything
   harness came with its own suite and its flow, and after the audit of the
-  brakes, of the routines and of the code:
-  **1726 checks, 1726 passing** —
+  brakes, of the routines, of the code and of the surfaces that no audit
+  had looked at — the phone dashboard, the secrets and the settings file:
+  **1751 checks, 1751 passing** —
   54 (mark60) + 51 (mark59) + 4 (names) + 25 (confirm) + 21 (intent)
-  + 56 (routines) + 33 (tasks) + 43 (brakes)
+  + 56 (routines) + 33 (tasks) + 43 (brakes) + 25 (remote)
   + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
