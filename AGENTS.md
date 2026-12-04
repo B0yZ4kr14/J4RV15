@@ -42,6 +42,10 @@ passed a syntax check and did nothing when used.
   registry, conversation loop
 - `ui.py` — `JarvisUI`: the one `QApplication` owner and the thread-safe
   `player` API the tools call
+- `VERSION` — the version the packages ship (1.5). One file, because the
+  launcher's `--version`, the `PKGBUILD`'s `pkgver` and the Debian
+  `changelog` all have to say the same thing;
+  `packaging/_packaging_tests.py` checks that they do.
 - `gui/` — the window, Qt main thread only: `window.py` (MainWindow — columns,
   drawers, content panel), `widgets.py`, `overlays.py`, `hud.py`, `reactor.py`,
   `providers_panel.py`, `theme.py`, `style.py`, `metrics.py`, `lock_screen.py`,
@@ -178,6 +182,25 @@ install pretended.
   (via `XDG_STATE_HOME`) and a line in `j4rv15.log`. That is where to look
   when the app "did not close".
 - The launcher takes a `flock`, so two starts cannot race.
+- **THE SYSTEM PACKAGE'S COMMAND IS A DIFFERENT CONTRACT, AND THAT IS
+  DELIBERATE.** The command in `~/.local/bin` is the *controller* —
+  `tools/j4rv15.py`, with `--start`, `--stop`, `--restart`, `--status` and
+  `--freio` — because it acts on an install laid out as
+  `<prefix>/app` + `<prefix>/venv`. The command the Debian and Arch
+  packages install in `/usr/bin` is the *launcher*
+  (`packaging/common/j4rv15-launcher`): it starts the app, and it answers
+  `--version`, `--check` and `--help`. The man page
+  (`packaging/common/j4rv15.1`) is the launcher's, and it lists exactly
+  those three.
+
+  **A MAN PAGE IS A PROMISE, AND THE LAUNCHER HAS TO KEEP IT.** Measured
+  2026-12-04, the first time the package was installed: the launcher
+  passed **every** argument to `main.py`, which takes none. So `j4rv15
+  --check` started the whole assistant instead of reporting anything —
+  and the man page described a command that did not exist. The options
+  are handled in the launcher, before anything else, so they never reach
+  the application; `packaging/_packaging_tests.py` reads the options out
+  of the man page and checks that the launcher has each one.
 
 ## Threading: the rule that breaks most generated code
 
@@ -218,12 +241,24 @@ already has a screen for it.
 `core/qt/` is the one place that knows which Qt binding is running. Import
 through it — `from core.qt.QtWidgets import QApplication`,
 `from core.qt.QtCore import QTimer` — and the same code runs on either
-binding. The packaged build uses PySide6 (Nuitka warns that Qt threading is
-unsupported with its PyQt6 plugin, and this app fires Qt signals from worker
-threads everywhere; PySide6 is also LGPL, which a closed binary may ship).
-PyQt6 is still accepted — it is the binding the app itself imports, and
-`core/qt` falls back to it when PySide6 is missing. `QT_API=pyside6` or
-`QT_API=pyqt6` forces one.
+binding.
+
+**THE APP RUNS ON PyQt6, AND THIS SECTION ONCE SAID OTHERWISE.** The two
+distribution packages install it (`python3-pyqt6`, `python-pyqt6`), the
+loader prefers it (`core/qt`: PyQt6 first, because `ui.py` and `gui/` import
+it directly), and every install on this machine reports `binding = PyQt6`.
+The old text here said *"The packaged build uses PySide6"*, citing two real
+reasons — Nuitka warns that Qt threading is unsupported with its PyQt6
+plugin, and this app fires Qt signals from worker threads everywhere; and
+PySide6 is LGPL, which a closed binary may ship. Both reasons are about a
+**closed binary built with Nuitka**, which this project does not ship: what
+it ships is a folder of Python modules, a `.deb` and an Arch package.
+
+The PySide6 case is still real and `core/qt` still accepts it: an install
+that has it and not PyQt6 keeps working, `QT_API=pyside6` forces it, and the
+loader aliases `PyQt6` onto it so a plugin written for the older binding
+does not load a second copy of Qt. What was false is the claim about the
+packages.
 
 Two Qt copies in one process crash on the first widget they share, so while
 PySide6 is the binding the loader aliases `PyQt6` onto it, including
@@ -283,6 +318,28 @@ camera. On a live desktop, run it inside a bubblewrap with no network, no
 private `HOME` — the plugins then report what is missing, which is the
 truthful answer, and the desktop is untouched. The measured result of that
 run: 40 plugins, 0 errors, 0 Qt warnings, and none of them returning `None`.
+
+## The actions (`actions/`)
+
+An action is one file in `actions/` with a `TOOL` dict: `name`,
+`description`, `parameters`, `handler`. The loader picks them up by the
+folder — a new file is a new tool, with nothing to register.
+
+**A TOOL DESCRIPTION THAT NAMES ANOTHER TOOL MUST POINT AT A TOOL THAT
+EXISTS.** Measured 2026-12-04: the description of `computer_settings` ended
+with *"Volume, mute, brightness and dark mode can be reversed with the
+`undo` tool"* — and there was no `undo` tool. The model was pointed at
+nothing, and the readme promised a section's worth of behaviour that could
+not happen. `actions/undo.py` exists now; `actions/_undo_tests.py` checks
+that the tool a description names is in the registry.
+
+**AN ACTION THAT CHANGES SOMETHING OWES THE USER A WAY BACK.**
+`core/undo.py` is the stack: the action captures the "before" state and
+pushes a closure that puts it back. `push_undo()` is the whole contract
+from the action's side, and it is what the `undo` tool pops. An action
+that moves a file, writes one or changes a setting and does not push one
+is an action the user cannot take back — and the readme promises that
+every such action can be.
 
 ## Asking a model for something
 
@@ -464,7 +521,7 @@ cut at a word boundary, and say that you did. `memory/conversations.py` and
   `_content_sig` / `_show_content` is the pattern to copy.
 - Colours come from the `C` palette in `gui/theme.py`; stylesheets use only its
   hex values, so the live re-theme can repaint them. Fonts come from
-  `gui/style.py` — `hud_font(size)`, `mono_font(size)`, `px_font(px)` — never a
+  `gui/style.py` — `hud_font(size)`, `px_font(px)` — never a
   hard-coded family.
 
 ## Driving the computer (`core/screenact.py`, `core/screeninput.py`)
@@ -1110,6 +1167,67 @@ that is wrong on the day it is used.
   hard-links the interpreter under, and the same one the unit's
   `ExecStart` names.
 
+## The two system packages (`packaging/`)
+
+**A PACKAGE THAT WAS NEVER BUILT IS A DRAWING, NOT A PACKAGE.** The `.deb`
+and the Arch package had never been built — only read. The first build
+(2026-12-04) found six faults, each of them invisible to reading and
+obvious to building:
+
+1. **The `.deb` shipped without the program.** `dh prep` calls
+   `dh auto clean`, and `dh binary` calls `dh prep` **again** — after
+   `dh build` has run. Everything the build step had copied into the
+   staging tree was wiped again before the package was assembled. The
+   first `.deb` was 85 KB and carried no `/usr/lib/j4rv15` at all. The
+   program is copied by `dh_auto_install`, which is the step that runs
+   after the *last* clean.
+2. **The Arch package looked for its launcher in the wrong place.**
+   `packaging/common/` is a **sibling** of `packaging/arch/`, not a
+   child: the path is `$startdir/../common`, and the build died on its
+   first install line.
+3. **The dependency lists named the OTHER distribution's packages.**
+   `alsa-lib`, `libxkbcommon`, `xcb-util-*` are the Arch names; Debian
+   ships `libasound2`, `libxkbcommon0`, `libxkbcommon-x11-0` and — all
+   of them in one package — `libxcb-util1`. And Arch does not have
+   `xcb-util-xinerama` or `xcb-util-icccm` either: there they are inside
+   `xcb-util`. `apt` answered *"not installable"* for every one, and the
+   package could not be installed at all.
+4. **Debian has no `python3-sounddevice`.** The app takes `sounddevice`
+   from pip and the C library it loads from `libportaudio2`. A
+   distribution is not obliged to ship a Python package, and this one
+   does not.
+5. **A COMMENT INSIDE A FIELD OF THE `control` IS NOT A COMMENT.** In
+   deb822 an indented line continues the field above it, and
+   `dpkg-gencontrol` read the comment as one more dependency. A comment
+   is only a comment at column 0.
+6. **THE MAN PAGE DESCRIBED A COMMAND THAT DID NOT EXIST.** It lists
+   `--version`, `--check` and `--help`; the launcher passed every
+   argument to `main.py`, which takes none — so `j4rv15 --check` started
+   the whole assistant. See "Running and stopping the app" above.
+
+The same class of fault bit the libraries that go into the venv: the
+names there are **PyPI** names, not distribution names
+(`pdfplumber`, not `python-pdfplumber`), and a version specifier
+written without quotes is a **shell redirection** —
+`google-genai>=2.8.0,<3` makes the shell read the file `=2.8.0`.
+
+**THE TWO LISTS ARE NOT THE SAME LIST, AND THAT IS CORRECT.** The pip list
+is what the *distribution* does not ship, and Debian ships less of what
+the app imports than Arch does (measured with `apt-cache` inside
+`debian:bookworm` and with `pacman -Ss`): Debian's list is a superset of
+Arch's. The two packages do not have to be identical; they have to each
+carry what their own distribution is missing.
+
+`packaging/_packaging_tests.py` holds the properties that catch these.
+The end-to-end build (`J4RV15_DEB_BUILD=1`) needs debhelper and a
+network, so it is opt-in; the static checks always run. On a machine
+that is not Debian, `dpkg-buildpackage` does not exist — the `.deb` is
+built inside `debian:bookworm`, and the Arch one with `makepkg`.
+
+**A PACKAGE IS NOT PUBLISHED TO THE OFFICIAL REPOSITORIES.** The licence
+is CC-BY-NC-4.0, which the Debian main archive and the Arch community
+repositories both refuse. That is written in the `PKGBUILD` itself.
+
 ## The identity of this fork (J4RV15)
 
 This repository is a fork of Mark LX (FatihMakes/Mark-LVII). The upstream
@@ -1289,6 +1407,10 @@ names it brings in are not knowable from the file alone.
   - `python core/_remote_tests.py` — the surfaces no audit had looked at: the
     phone's command, the secrets, and the settings file in a system install
   - `python core/_aec_tests.py` — acoustic echo cancellation
+  - `python core/_persona_tests.py` — the wishes: the cut at a word boundary, the
+    limit that is reported, and the one that refuses
+  - `python core/_greeting_tests.py` — the opening line, and the language it
+    speaks in
   - `python core/_audio_devices_tests.py` — which devices exist, which of them
     the app may open, and the route the sound takes through the sound server
   - `python -m core._clap_tests` — clap detection
@@ -1313,11 +1435,17 @@ names it brings in are not knowable from the file alone.
   - `python actions/_computer_control_tests.py` — driving the computer
   - `python actions/_open_app_tests.py` — opening an application, and noting
     the process it started
+  - `python actions/_undo_tests.py` — the undo stack, and the tool that pops it
   - `python actions/_file_processor_tests.py` — running a script on the
     interpreter this app runs on
   - `python actions/_audio_output_tests.py` — where the voice goes, and how
     the sound is brought back
   - `python tools/_j4rv15_tests.py` — the `j4rv15` command
+  - `python tools/_make_release_tests.py` — what may leave the machine, and the
+    paths that must not
+  - `python packaging/_packaging_tests.py` — the two system packages: the
+    program reaches the `.deb`, the paths exist, and the names are the ones
+    the distribution ships
   - `python tools/_validate_wayland_tests.py` — which window the Wayland
     validator is allowed to call the app's
   - `python tools/_validate_accessibility_tests.py` — what the accessibility
