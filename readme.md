@@ -866,6 +866,8 @@ That last number is why a provider rung carries **its own deadline** (45 s) inst
 
 **What does not move: pictures.** A request that *is* a picture still goes to Gemini, because the models behind the gateway did not answer one: measured, `auto/best-chat` timed out on an image and `auto/best-vision` answered `503`. The screen-reading path therefore still spends Gemini tokens, and says so rather than pretending otherwise.
 
+**Measured on the running assistant, not on paper.** The session summary the app writes when it closes — a side call, not the conversation — went through the gateway: the gateway's own log records `POST /v1/chat/completions | auto/best-chat` at the second the app was closing, and the summary it returned is in the user's language. Pointed at a dead port instead, the same call prints `[Gemini] prov:openai_compat@omniroute: Connection refused` and falls back to Gemini — so the rung really is tried first, and the fallback really works.
+
 The key lives in the settings file, written by the config manager like every other credential; the gateway's own key file (`~/.local/share/omniroute/keys/agents-mcp`) is where it is read from once.
 
 #### 🌍 A voice in about fifty languages, on your own machine
