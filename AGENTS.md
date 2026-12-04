@@ -426,6 +426,15 @@ Rung 2 beats rung 3 because a choice the user made and can see beats a guess
 the app made about them; rung 3 beats rung 4 because how somebody speaks is
 more about them than how their menus are written.
 
+**RUNG 4 HAS A WRITER NOW.** `ui_language` was read by `core/i18n.py` and by
+nothing else — there was no `save_ui_language()`, so the last rung of the
+ladder was decided by a value nobody could change. It is written by
+`memory/config_manager.py:save_ui_language()` and chosen in the settings
+panel. **The menus are still in English**: `ui_language` is the language the
+assistant's own sentences fall back to and the one the plugins answer in, and
+a plugin's own catalogue (`locales/<tag>.json`) is what a language needs to
+have sentences of its own.
+
 The rule in `core/prompt.txt` is a `{language_rule}` placeholder, and the
 rendered text states the order **in full**, in both shapes:
 
@@ -615,6 +624,35 @@ cut at a word boundary, and say that you did. `memory/conversations.py` and
   setting needs three things: a writer, something that calls it (a screen
   or a tool), and a reader that honours it. One of the three is not a
   setting — it is a line in a readme.
+- **TEN SETTINGS WERE READ AND NEVER WRITTEN. THEY HAVE A PANEL NOW.**
+  `ui_scale`, `thinking_enabled`, `turn_tuning`, `proactive_audio`,
+  `media_resolution`, `tasks_max_parallel`, `video_where`,
+  `operator_contact`, `dashboard_https` and `ui_language` were read by the
+  code and could not be written by anything: five of them had a writer
+  nobody called, the other five had no writer at all. They are in one panel
+  now — `gui/overlays.py:SettingsOverlay`, opened from
+  **⚙ → 🎛 ASSISTANT SETTINGS** — and the panel does **not** write the file:
+  it hands its values to the window, which asks `memory/config_manager.py`
+  to write them (`MainWindow._apply_settings`). **A PANEL MUST NEVER BECOME
+  A SECOND WRITER.** The five readers ask the manager for their setting too
+  (`get_tasks_max_parallel()`, `get_video_where()`,
+  `get_operator_contact()`, `get_dashboard_https()`, `get_ui_language()`),
+  and `core/_settings_screen_tests.py` proves that none of them opens the
+  settings file itself.
+- **A SETTING THE SESSION WAS BUILT WITH NEEDS THE SESSION REBUILT.**
+  `media_resolution`, `proactive_audio`, `thinking_enabled` and
+  `turn_tuning` are baked into the Live connection, so a change to them
+  counts only after a reconnect (`ui.on_settings_changed` →
+  `main.py:_on_settings_changed()` → `request_reconnect(keep_context=True)`,
+  because nothing about the voice or the device changed). Two settings
+  cannot count at all — Qt takes the interface's scale at start-up, and the
+  dashboard's certificate is made when the dashboard starts — and the panel
+  says so instead of looking as if it had.
+- **AN INSIDE-THE-CODE INSTRUCTION THAT SAYS "EDIT THE FILE BY HAND" IS THE
+  WORST PLACE FOR IT.** Three of them existed: the comment above the
+  thinking switch in `main.py`, the docstring of `get_turn_tuning()`, and the
+  dashboard's own message on the screen at start-up. All three now point at
+  the writer, and `core/_settings_screen_tests.py` keeps them gone.
 - **AN UNKNOWN VALUE COLLAPSES TO THE DEFAULT; IT IS NEVER STORED.**
   `save_voice()`, `save_media_resolution()`, `save_hud_style()` and
   `save_barge_in_mode()` all do this: a value the reader does not know is a
