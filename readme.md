@@ -335,7 +335,10 @@ python tools/validate_accessibility.py    # acts on a control BY NAME — 20 ok,
   install: the model ladder found no key at all, the conversation could not
   start, and the *"did you actually ask?"* gate never ran, so every guarded
   action went through unchecked. One module decides where the files live now,
-  and everybody asks it.
+  and everybody asks it — including the **seventeen** actions and plugins that
+  had their own memory of the layout, and the one that was also *writing* the
+  file behind the config manager's back. A suite keeps that count at zero, in
+  the plugins and in the origin they are installed from.
 - **"I typed it" is checked, not assumed.** After typing, the field is read back and
   the answer says whether the text arrived. A password field is never read back, and
   on Wayland the read-back cannot work at all — so it says so, instead of reporting
