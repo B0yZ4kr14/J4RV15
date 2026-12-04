@@ -584,6 +584,29 @@ cut at a word boundary, and say that you did. `memory/conversations.py` and
 - **ONE WRITER.** `config/api_keys.json` is written by
   `memory/config_manager.py` and by nothing else — never by a plugin, never
   by a module with the path built by hand, never by writing the file.
+- **THE EXTENSION SURFACE ASKS; IT NEVER BUILDS.** An action or a plugin
+  reads the settings through `memory/config_manager.py` — `get_gemini_key()`,
+  `get_setting(key, default)`, `load_api_keys()`, `get_plugin_setting(ns,
+  key)` — and it never writes the path `config/api_keys.json` itself. It used
+  to: **seventeen modules** built `"<the code's folder> / config /
+  api_keys.json"` themselves, and one of them (`actions/screen_processor.py`)
+  was also a second **writer** of the file, with `write_text` and no lock.
+  Measured in a subprocess with the system install pretended: the readers
+  answered `KeyError: 'gemini_api_key'` — a file that exists, with nothing in
+  it — because in a system package the settings live in
+  `$XDG_CONFIG_HOME/j4rv15` and the code folder belongs to root.
+  `core/_settings_tests.py` is the rule made executable: the literal may
+  appear in a comment or a docstring, never in code, in `actions/`, in
+  `plugins/` **and in the origin they are installed from**
+  (`Plugins_Extras/`) — a fix made only in `plugins/` is deleted by the next
+  install.
+- **THE RESOLVER IS TWO MODULES, NOT ONE.** `core/paths.py` decides **where**
+  the files live (`api_keys_file()`, `data_dir()`, `config_dir()`,
+  `state_dir()`); `memory/config_manager.py` is the only one that reads and
+  writes **what is in them**. A third definition is one definition too many:
+  the first version of this rule had three, and the audit measured the cost.
+  A plugin that needs the data folder asks `core.paths.data_dir()` — the
+  pattern `plugins/planet_watch.py` already used.
 - **A SETTING NOBODY CAN WRITE IS NOT A SETTING.** `barge_in.mode` was in
   the readme — "auto", "on", "off" — and `main.py:_barge_allowed()` read
   it, and **there was no way to write it**: `save_barge_in()` existed and
