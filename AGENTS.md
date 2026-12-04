@@ -732,6 +732,38 @@ git patch and the guide for applying it to the next upstream release, so a
 new upstream version is renamed the same way instead of by hand. See
 `patches/README.md`.
 
+## The CLI-Anything toolchain (on the host)
+
+The host carries a full CLI-Anything installation: the upstream repository at
+`~/.local/share/CLI-Anything`, the CLI-Hub package manager (`cli-hub`), and the
+generator skills wired into Hermes Agent, OpenCode, Codex and MiniMax Code.
+`~/.local/share/cli-anything-host/` holds the host-side installer
+(`install-host.sh`) and the checker (`verify-host.sh`); both are idempotent, and
+the checker prints one proof per item instead of a verdict.
+
+| What | Where |
+|---|---|
+| upstream repository (the methodology's source of truth) | `~/.local/share/CLI-Anything/` |
+| the hub (`cli-hub`, an isolated `uv` tool) | `~/.local/bin/cli-hub` |
+| harnesses installed by `cli-hub install` | `~/.local/share/uv/tools/cli-anything-hub/bin/` |
+| Hermes skill | `~/.hermes/skills/cli-anything-hermes/` |
+| Codex skill (self-contained) | `~/.codex/skills/cli-anything/` |
+| OpenCode commands | `~/.config/opencode/commands/cli-anything*.md` + `HARNESS.md` |
+| MiniMax Code skill | `~/.minimax/skills/cli-anything/` |
+
+**IT IS HOST TOOLING, NOT A DEPENDENCY OF THIS PROJECT.** Nothing here goes
+into `requirements.txt`: the hub and the harnesses live in their own virtual
+environments, and the assistants invoke them as commands.
+
+**A harness built here is a Click CLI over the REAL assistant.** The
+methodology's own rule is to wrap the real backend instead of reimplementing
+it, and for this project the backend is the app itself — the assistant's tools
+(`actions/*.py`), the window (`gui/`), the desktop (`core/screenact.py`,
+`core/wayland.py`). So a harness for J4RV15 is a CLI that starts or talks to
+the running assistant, not a re-implementation of it, and it inherits the
+brakes in `core/guard.py`: a harness that moves the mouse goes through
+`core/screenact.py`, so the emergency stop still applies to it.
+
 ## Code style
 
 - Plain Python, standard library first; third-party packages come from
