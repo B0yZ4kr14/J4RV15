@@ -189,6 +189,9 @@ def apply(city: str, state: str, country: str, airport: str,
             continue
         items, replaced = persona.set_aspect(aspect, how)
         ok(f"{aspect}" + (f" (substituindo: {replaced['how'][:40]}…)" if replaced else ""))
+        note = persona.cut_notice(aspect, how)
+        if note:
+            warn(f"{aspect}: {note}")
     if dry:
         ok(f"{len(PERSONA)} aspectos definidos")
 

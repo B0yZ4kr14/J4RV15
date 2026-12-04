@@ -25,6 +25,19 @@ WHERE IT GOES
     Stored in the config (api_keys.json, key "persona") with the other plain
     settings, one "aspect: how" per wish; set, changed and cleared by voice
     (actions/persona.py).
+
+HOW BIG A WISH MAY BE
+    A wish is a sentence, and often a sentence with a LIST in it — the list is
+    where the exceptions live ("... but the technical terms stay in English:
+    download, setup, browser ..."). So the limit on one wish is 900
+    characters, and the limit on the whole block is 4000: the block goes into
+    the instruction, which is rebuilt on every conversation.
+
+    A wish that does not fit is cut at a WORD boundary and the cut is
+    REPORTED — to the log, and to the user through the persona tool. It used
+    to be cut in the middle of a word, silently, which ate the end of the
+    sentence: the rule that survives is the one that was cut, and the rule
+    that gets eaten is the one at the end, which is where the exceptions are.
 """
 from __future__ import annotations
 
@@ -33,16 +46,41 @@ import re
 KEY = "persona"
 MAX_ASPECTS = 12
 MAX_ASPECT = 40
-MAX_HOW = 240
+MAX_HOW = 900
+MAX_TOTAL = 4000
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f]+")
 
 
-def _clean(text, limit: int) -> str:
-    # One line of the user's own words. A newline or a leading "[" would let a
-    # wish open a section of its own inside the instruction it is written into.
+def _one_line(text) -> str:
+    """One line of the user's own words. A newline or a leading "[" would let a
+    wish open a section of its own inside the instruction it is written into."""
     s = " ".join(_CTRL.sub(" ", str(text or "")).split())
-    return s.lstrip("[#-•* ").strip()[:limit].strip()
+    return s.lstrip("[#-•* ").strip()
+
+
+def _fit(text, limit: int) -> tuple[str, bool]:
+    """The text, and whether it did not fit whole.
+
+    A wish is often a sentence with a LIST in it, and the list is where the
+    exceptions live: "... but the technical terms stay in English: download,
+    setup, browser, login, password ...". The old limit of 240 characters cut
+    that sentence in the middle of a word and said nothing, so the rule became
+    "keep the technical terms conti" — which reads like a rule and says
+    nothing at all (measured 2026-12-03: the configurator's own default was
+    470 characters, so it truncated its own text and lost exactly the part
+    that named the terms).
+
+    So a cut is made at a WORD boundary, and the caller is told about it.
+    """
+    s = _one_line(text)
+    if len(s) <= limit:
+        return s, False
+    head = s[:limit]
+    cut = head.rfind(" ")
+    if cut > 0:
+        head = head[:cut]
+    return head.strip(), True
 
 
 def _key(aspect) -> str:
@@ -50,11 +88,20 @@ def _key(aspect) -> str:
 
 
 def _valid(items) -> list[dict]:
+    """The list as it is kept: one line per wish, no duplicates, at most
+    MAX_ASPECTS.
+
+    The HOW is NOT shortened here. A cut is made once, where the wish comes
+    in, and it is reported there; cutting again on every load would mean the
+    file on disk and the text the model reads are two different things, and
+    the second one wins silently.
+    """
     out, seen = [], set()
     for it in items if isinstance(items, list) else []:
         if not isinstance(it, dict):
             continue
-        aspect, how = _clean(it.get("aspect"), MAX_ASPECT), _clean(it.get("how"), MAX_HOW)
+        aspect, _ = _fit(it.get("aspect"), MAX_ASPECT)
+        how = _one_line(it.get("how"))
         k = _key(aspect)
         if aspect and how and k not in seen:
             seen.add(k)
@@ -72,16 +119,47 @@ def load() -> list[dict]:
 
 def save(items: list[dict]) -> list[dict]:
     from memory.config_manager import update_config
-    items = _valid(items)
+    raw = items if isinstance(items, list) else []
+    if len(raw) > MAX_ASPECTS:
+        raise ValueError(f"the persona holds at most {MAX_ASPECTS} wishes; "
+                         f"this list has {len(raw)}")
+    items = _valid(raw)
+    total = sum(len(i["how"]) for i in items)
+    if total > MAX_TOTAL:
+        # The block goes into the instruction, which is rebuilt on every
+        # conversation: a persona that grew without bound would push the rest
+        # of the instruction out. Refused, not trimmed — a wish quietly
+        # shortened is a wish the user believes is whole.
+        raise ValueError(f"the persona would be {total} characters and the limit is "
+                         f"{MAX_TOTAL}; shorten a wish or remove one first")
     update_config(**{KEY: items})
     return items
 
 
+def cut_notice(aspect: str, how: str) -> str | None:
+    """The sentence for the user when a wish did not fit whole — None when it did.
+
+    The cut is reported, not swallowed: only the user can decide to write the
+    wish shorter, and only they can tell what was lost.
+    """
+    _, cut = _fit(how, MAX_HOW)
+    if not cut:
+        return None
+    return (f"the wish '{aspect}' is longer than {MAX_HOW} characters and was cut at "
+            f"a word boundary — the part that did not fit is lost")
+
+
 def set_aspect(aspect: str, how: str) -> tuple[list[dict], dict | None]:
     """Add or replace one wish. Returns (the new list, the one it replaced)."""
-    aspect, how = _clean(aspect, MAX_ASPECT), _clean(how, MAX_HOW)
+    aspect, _ = _fit(aspect, MAX_ASPECT)
+    how, cut = _fit(how, MAX_HOW)
     if not aspect or not how:
         raise ValueError("an aspect and how it should be are both needed")
+    if cut:
+        # Said out loud, because a silent cut is how "keep the technical terms
+        # in English" became "keep the technical terms conti" (2026-12-03).
+        print(f"[Persona] the wish '{aspect}' is longer than {MAX_HOW} characters and "
+              f"was cut at a word boundary; what did not fit is lost")
     items = load()
     k = _key(aspect)
     old = next((it for it in items if _key(it["aspect"]) == k), None)
@@ -128,13 +206,18 @@ def catch_missed(words: str, reply: str = "") -> list[str]:
     read such promises as chat (5/9). So the user's own words are read once
     more, by a small model, after a turn that did not call the tool; whatever
     it finds is saved here. Returns what changed, as lines for the log count."""
-    words = " ".join(str(words or "").split())[:400]
-    if not words or words.startswith("["):
+    raw = " ".join(str(words or "").split())
+    if not raw or raw.startswith("["):
         return []
+    # The user's own words, cut at a word boundary: the judge is looking for
+    # the wish in them, and half a word is not a word.
+    words, cut = _fit(raw, 400)
+    if cut:
+        print(f"[Persona] the words read by the check were cut at 400 characters")
     from core import gemini
     current = lines()
     answer = gemini.as_json(_CATCH_ASK.format(
-        words=repr(words), reply=repr(" ".join(str(reply or "").split())[:400]),
+        words=repr(words), reply=repr(_fit(" ".join(str(reply or "").split()), 400)[0]),
         current="\n".join(f"- {r}" for r in current) or "none"), default=None)
     if not isinstance(answer, dict):
         print("[Persona] check got no answer from the model")
@@ -151,8 +234,11 @@ def catch_missed(words: str, reply: str = "") -> list[str]:
             try:
                 set_aspect(it["aspect"], it["how"])
                 changed.append(str(it["aspect"]))
-            except ValueError:
-                pass
+            except ValueError as e:
+                # Not swallowed: the judge found a wish and the app refused it
+                # (the persona is full, or the wish does not fit). Said in the
+                # log, because the user is the one who can act on it.
+                print(f"[Persona] the wish '{it.get('aspect')}' was not kept: {e}")
     # Only what really changed: the judge also answered the wishes already
     # kept, and every later turn "saved 3 changes" that were none (2026-11-08).
     return changed if lines() != current else []
@@ -173,7 +259,7 @@ def parse_lines(text: str) -> list[dict]:
         aspect, sep, how = line.partition(":")
         if not sep or not how.strip():
             aspect, how = " ".join(line.split()[:3]), line
-        out.append({"aspect": aspect, "how": how})
+        out.append({"aspect": aspect, "how": _fit(how, MAX_HOW)[0]})
     return _valid(out)
 
 
@@ -184,6 +270,23 @@ def prompt_block(items: list[dict] | None = None, can_set: bool = True) -> str:
     in prompt.txt (real model, 2026-11-07: 0/3 English requests). A worker or
     the cloud body only follows the wishes."""
     rows = lines(items)
+    # The block goes into the instruction, which is rebuilt on every
+    # conversation. A persona that grew without bound would push the rest of
+    # the instruction out, so the block is bounded too. The wishes that do not
+    # fit are said in the log — not in the instruction, where the model would
+    # be told about wishes it cannot see, and not silently.
+    kept, left, used = [], [], 0
+    for r in rows:
+        if used + len(r) + 2 <= MAX_TOTAL:
+            kept.append(r)
+            used += len(r) + 2
+        else:
+            left.append(r)
+    if left:
+        print(f"[Persona] {len(left)} wish(es) do not fit the {MAX_TOTAL}-character block "
+              f"and are not in the instruction: "
+              + "; ".join(r.split(":")[0] for r in left))
+    rows = kept
     keep = ("When the user says how you should be from now on - what to call them, tone, "
             "humour, how long you answer, any way of speaking - call the persona tool in that "
             "same turn. Agreeing in words keeps nothing: the next conversation starts without "

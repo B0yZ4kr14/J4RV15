@@ -26,6 +26,7 @@ def persona_action(parameters: dict, player=None) -> str:
     aspect = str(p.get("aspect") or "").strip()
     how = str(p.get("how") or "").strip()
     before = persona.load()
+    cut = None
 
     def _undo_to(old):
         def run():
@@ -43,6 +44,10 @@ def persona_action(parameters: dict, player=None) -> str:
             if not aspect or not how:
                 return outcome.ask("persona", "how exactly the user wants you to be")
             items, old = persona.set_aspect(aspect, how)
+            # A wish that did not fit whole is said out loud, in the user's own
+            # language: only they can decide to write it shorter, and only
+            # they can tell what was lost.
+            cut = persona.cut_notice(aspect, how)
         elif action == "remove":
             if not aspect:
                 return outcome.ask("persona", "which part of your character to put back")
@@ -77,6 +82,7 @@ def persona_action(parameters: dict, player=None) -> str:
     # here gave a second one every time ("Got it, Fatty. Alright, Fatty.",
     # live 2026-11-07); with nothing said yet, the model still answers.
     return outcome.done("persona", wishes=_now_line(items),
+                        cut=cut,
                         no_longer=("; ".join(dropped) + " - stop doing these now, even if your "
                                    "earlier answers in this conversation did") if dropped else None)
 
