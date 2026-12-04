@@ -93,25 +93,32 @@ def history() -> list[str]:
         return [e.label for e in reversed(_stack)]
 
 
-def undo_last() -> str:
-    """Reverse the most recent reversible operation.
+def undo_now() -> dict:
+    """Reverse the most recent reversible operation, as facts.
+
+    {"ok": bool, "label": str, "detail": str, "error": str}
+
+    Facts, not a sentence: the caller is the model, which writes what the
+    user hears, in the user's language. A finished English sentence here
+    would invite it to be repeated verbatim (core/outcome.py says why).
 
     The entry is popped *before* running so a failing undo cannot be retried
     forever against a world that has already moved on (the file the user is
-    trying to restore may have been deleted by something else since)."""
+    trying to restore may have been deleted by something else since).
+    """
     with _lock:
         entry = _stack.pop() if _stack else None
 
     if entry is None:
-        return ("There is nothing to undo. I only track things I changed myself — "
-                "files I moved or wrote, and settings I adjusted.")
+        return {"ok": False, "label": "", "detail": "",
+                "error": "there is nothing to undo"}
 
     try:
         detail = entry.undo() or ""
     except Exception as e:
-        return f"Could not undo '{entry.label}': {e}"
+        return {"ok": False, "label": entry.label, "detail": "", "error": str(e)}
 
-    return f"Undone: {entry.label}." + (f" {detail}" if detail else "")
+    return {"ok": True, "label": entry.label, "detail": detail, "error": ""}
 
 
 def clear() -> None:
