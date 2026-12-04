@@ -826,7 +826,9 @@ belongs to whoever put it there. Measured on the live desktop: the file
 appeared at 00:24:51 and was gone at 00:24:52, seen by an observer process
 that belongs to neither the flow nor the assistant, with the person's six
 windows untouched — and the observer saw it appear once, because the dry run
-of the brake changes nothing.
+of the brake changes nothing. Run with somebody else's brake engaged, the
+flow reports the brake refusing the calls and leaves that brake exactly as it
+found it.
 
 **AN ACTION THE HARNESS CANNOT IMPORT IS RUN WHERE THE APP RUNS IT.** The
 harness's own venv carries `click` and `pytest` and nothing else, so an
@@ -946,14 +948,14 @@ marked line, because the app prints while it works.
 - The baseline measured on 2026-12-04, after the brakes arrived, after
   the environment was rebuilt from scratch, and after the CLI-Anything
   harness came with its own suite and its flow:
-  **1529 checks, 1529 passing** —
+  **1530 checks, 1530 passing** —
   54 (mark60) + 51 (mark59) + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
   + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 43 (guard)
   + 29 (computer_control) + 17 (open_app) + 9 (file_processor) + 13 (audio_output)
   + 46 (j4rv15) + 9 (validate_wayland) + 14 (validate_accessibility)
-  + 125 (providers) + 55 (audio_devices) + 175 (the harness, pytest).
+  + 125 (providers) + 55 (audio_devices) + 176 (the harness, pytest).
   The `j4rv15` suite grew from 31 to 46 — the emergency stop and its command
   came with the brakes. The `file_processor` and `validate_wayland` suites came
   with the two bugs the December audit found, and the `open_app` suite grew
@@ -970,7 +972,7 @@ marked line, because the app prints while it works.
   not change the person's work. The atspi suite counts
   31 or 36 depending on what is on the screen: its live part asks the
   accessibility bridge about the window in front, and a window with more
-  controls publishes more of them. The harness's 175 are pytest, in the
+  controls publishes more of them. The harness's 176 are pytest, in the
   harness's own venv — see the testing instructions above for why they
   cannot live in the project's. Thirty of them are the flow's: the segments,
   the brake the flow engages and gives back, and the boundary that keeps the

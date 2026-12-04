@@ -19,7 +19,7 @@ own files would prove nothing about the assistant.
 | `test_full_e2e.py` | end-to-end — the installed command, the real assistant | 65 |
 | `test_flow.py` | both — the segmented pass through the real assistant | 34 |
 
-Total planned: **175**.
+Total planned: **176**.
 
 ---
 
@@ -109,7 +109,7 @@ with `_resolve_cli()`, so they exercise the command an agent would type.
 | the audit | the audit log is read from the real file |
 | the session | an action is recorded, the history grows, and the undo/redo rules are honoured |
 | the preview | a bundle is published with a real manifest, and `preview latest` finds it |
-| `call` | `--dry-run` changes nothing; a guarded tool refuses without `--yes` |
+| `call` | `--dry-run` changes nothing; a guarded tool refuses without `--yes`; the discovery's noise stays off the stderr |
 | the REPL | the REPL is the default when no command is given, and it answers a command read from stdin |
 | the flow | one pass runs the five segments, each of them holds, and the brake it engaged is given back |
 | the flow's brake | the brake file appears, refuses a second action, and is gone again afterwards |
@@ -179,7 +179,7 @@ cli_anything/j4rv15/tests/test_full_e2e.py::TestRepl::test_the_repl_answers_a_co
 cli_anything/j4rv15/tests/test_flow.py::TestTheAssistantsOwnInterpreter::test_the_bridge_says_so_when_there_is_no_interpreter PASSED [ 99%]
 cli_anything/j4rv15/tests/test_flow.py::TestTheAssistantsOwnInterpreter::test_the_bridge_answers_from_the_apps_interpreter PASSED [100%]
 
-======================== 175 passed in 85.65s (0:01:25) ========================
+======================== 176 passed in 87.52s (0:01:27) ========================
 ```
 
 The full run:
@@ -189,7 +189,7 @@ The full run:
 platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0 -- /home/b0yz4kr14/Projects/J4RV15/agent-harness/.venv/bin/python
 cachedir: .pytest_cache
 rootdir: /home/b0yz4kr14/Projects/J4RV15/agent-harness
-collecting ... collected 175 items
+collecting ... collected 176 items
 
 cli_anything/j4rv15/tests/test_core.py::TestSafeValue::test_constant PASSED [  0%]
 cli_anything/j4rv15/tests/test_core.py::TestSafeValue::test_string PASSED [  1%]
@@ -334,18 +334,18 @@ cli_anything/j4rv15/tests/test_full_e2e.py::TestRepl::test_the_repl_answers_a_co
 cli_anything/j4rv15/tests/test_flow.py::TestTheAssistantsOwnInterpreter::test_the_bridge_says_so_when_there_is_no_interpreter PASSED [ 99%]
 cli_anything/j4rv15/tests/test_flow.py::TestTheAssistantsOwnInterpreter::test_the_bridge_answers_from_the_apps_interpreter PASSED [100%]
 
-======================== 175 passed in 85.65s (0:01:25) ========================
+======================== 176 passed in 87.52s (0:01:27) ========================
 ```
 
 ### Summary
 
 | | |
 |---|---|
-| tests | **175 passed, 0 failed** |
+| tests | **176 passed, 0 failed** |
 | unit (`test_core.py`) | 76 |
 | end-to-end (`test_full_e2e.py`) | 65 |
 | the flow (`test_flow.py`) | 34 |
-| time | 85.7 s |
+| time | 87.5 s |
 | the command under test | the installed `cli-anything-j4rv15` (`CLI_ANYTHING_FORCE_INSTALLED=1`) |
 
 The plan above was written before the test code and named 38 unit tests and
