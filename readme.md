@@ -304,6 +304,16 @@ python tools/validate_accessibility.py    # acts on a control BY NAME — 20 ok,
   cannot be *protected* is **not saved in the clear**: it refuses, and says the
   keyring is locked. A biometric written down readable, silently, is worse than
   no face at all.
+- **A greeting in the language you chose.** The opening line the assistant
+  greets with had a default — *"Welcome home, sir."* — and that default is an
+  English sentence this project made up, spoken **word for word**, with the
+  briefing continuing *"in the same language as that line"*. Measured with
+  Brazilian Portuguese chosen and the whole conversation in Portuguese, **every**
+  start began with two English sentences before the news switched over. The
+  language ladder now decides this layer too: a line **you** wrote is always
+  spoken, word for word, and the project's own default is spoken only when
+  English is what the assistant speaks. Otherwise the greeting is the model's
+  own, in your language.
 - **One settings file, one place to look for it.** The Debian and Arch packages
   install the code where the user cannot write, and the settings move to
   `~/.config/j4rv15/`. Three modules were reading that file and two of them
