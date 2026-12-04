@@ -198,10 +198,10 @@ def flow_run(ctx: click.Context, segments: tuple[str, ...], reason: str,
              cmd_json: bool) -> None:
     """Run the flow against the real assistant."""
     _resolve_json(ctx, cmd_json)
+    # The flow records each segment in the harness's own history, so there is
+    # nothing to record here.
     report = flow.run_flow(app_root=_app_root(ctx), segments=list(segments),
                            reason=reason)
-    session.record("flow run", {"segments": list(segments)},
-                   outcome="ok" if report["ok"] else "failed")
 
     def human(data: dict[str, Any]) -> None:
         skin = ReplSkin("j4rv15", version=HARNESS_VERSION)

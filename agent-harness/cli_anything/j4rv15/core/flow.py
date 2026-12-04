@@ -200,6 +200,11 @@ def _segment_chamada_guidata(ctx: _Context) -> tuple[str, str, dict[str, Any]]:
     of accepted values. A tool that changed its own schema would make this
     segment fail with the difference, instead of the flow quietly sending
     something the tool no longer accepts.
+
+    And the same segment proves the two brakes the harness carries itself: a
+    dry run changes nothing, and a guarded tool refuses without the explicit
+    confirmation. Both are checked through the real command, because that is
+    where those brakes live.
     """
     item = catalog.find_tool(ctx.app_root, "emergency_stop")
     if item is None:
@@ -211,7 +216,7 @@ def _segment_chamada_guidata(ctx: _Context) -> tuple[str, str, dict[str, Any]]:
             f"emergency_stop no longer accepts 'status' (it accepts: {accepted})")
     parameters = {"action": "status"}
     answer = ctx.backend.run_tool(item, parameters)
-    evidence = {
+    evidence: dict[str, Any] = {
         "tool": item["name"],
         "file": item["file"],
         "declared_parameters": item["parameter_names"],
@@ -219,10 +224,70 @@ def _segment_chamada_guidata(ctx: _Context) -> tuple[str, str, dict[str, Any]]:
         "given": parameters,
         "answer": answer,
     }
+    status = "ok"
     detail = f"{item['name']} answered in the assistant's own vocabulary"
     if not str(answer).startswith("status="):
         return "failed", f"{item['name']} did not answer in the expected form", evidence
-    return "ok", detail, evidence
+
+    # A dry run of the brake itself: it says what it would do, and the brake
+    # file is not there afterwards. That is the whole claim of `--dry-run`,
+    # checked against the one action whose effect is a file on disk.
+    before = ctx.backend.brake_status()
+    dry = _call(ctx, item["name"], [("action", "stop")], ["--dry-run"])
+    after = ctx.backend.brake_status()
+    evidence["dry_run"] = dry
+    evidence["brake_after_dry_run"] = {"stopped": bool(after.get("stopped"))}
+    dry_error = str(dry.get("stderr", ""))
+    # While the brake is on, the CLI refuses everything — including the dry
+    # run. That refusal is the brake working, not the dry run failing.
+    brake_refused = "emergency stop is engaged" in dry_error
+    if dry.get("exit_code") != 0:
+        if brake_refused:
+            evidence["dry_run_refused_by_brake"] = True
+        else:
+            status = "failed"
+            detail = "the dry run did not answer: " + dry_error[:120]
+    elif before.get("stopped") != after.get("stopped"):
+        # The dry run engaged the brake. That is a bug in the brake, and the
+        # flow puts the brake back the way it found it before saying so.
+        ctx.backend.release_brake()
+        status = "failed"
+        detail = "the dry run engaged the brake — it was supposed to change nothing"
+
+    # A guarded tool refuses without the explicit confirmation, and refuses
+    # before it does anything.
+    guarded = _first_guarded(ctx)
+    if guarded is not None:
+        refusal = _call(ctx, guarded["name"], [], [])
+        evidence["guarded_refusal"] = refusal
+        refusal_error = str(refusal.get("stderr", ""))
+        if refusal.get("exit_code") == 0:
+            status = "failed"
+            detail = f"the guarded tool '{guarded['name']}' ran without a confirmation"
+        elif "emergency stop is engaged" in refusal_error:
+            # The brake said no before the guarded rule was even reached.
+            evidence["guarded_refusal"] = {"refused_by_brake": True,
+                                           "stderr": refusal_error[:400]}
+        elif "--yes" not in refusal_error:
+            status = "failed"
+            detail = ("the refusal did not ask for the confirmation: "
+                      + refusal_error[:120])
+        else:
+            evidence["guarded_tool"] = guarded["name"]
+    return status, detail, evidence
+
+
+def _first_guarded(ctx: _Context) -> dict[str, Any] | None:
+    """The first guarded tool in the catalogue.
+
+    Taken from the catalogue rather than named, so the check does not depend
+    on one particular plugin existing — the point is the rule, not the tool.
+    """
+    data = catalog.load_catalog(ctx.app_root)
+    for entry in data["actions"] + data["plugins"]:
+        if entry["guarded"]:
+            return entry
+    return None
 
 
 def _segment_freio(ctx: _Context) -> tuple[str, str, dict[str, Any]]:
@@ -358,6 +423,17 @@ def _segment_repl(ctx: _Context) -> tuple[str, str, dict[str, Any]]:
     if finished.returncode != 0:
         return "failed", f"the session ended with code {finished.returncode}", evidence
     if answered != len(expected):
+        # The brake refuses every tool while it is on, so the session cannot
+        # answer the one that calls one. That is the brake working, not the
+        # session failing.
+        if "emergency stop is engaged" in finished.stderr:
+            missing = [item["command"] for item in answers
+                       if item["answer"] is None]
+            evidence["refused_by_brake"] = missing
+            return ("ok",
+                    f"the brake refused {len(missing)} of the questions, and the "
+                    f"rest answered",
+                    evidence)
         return ("failed",
                 f"only {answered} of {len(expected)} answers came back", evidence)
     return "ok", f"{answered} answers came back from the session", evidence
@@ -392,27 +468,40 @@ def _default_command() -> list[str]:
     return [sys.executable, "-m", "cli_anything.j4rv15"]
 
 
-def _call_while_engaged(ctx: _Context) -> dict[str, Any]:
-    """Ask the harness to run a tool while the brake is on.
+def _call(ctx: _Context, tool: str, sets: list[tuple[str, Any]],
+          extra: list[str]) -> dict[str, Any]:
+    """Ask the harness to run a tool, through the real command.
 
-    Through the real command, in a real subprocess: the refusal has to be the
-    one an agent would meet, not one this module wrote for itself.
+    The brakes of the harness — the dry run, the guarded confirmation, the
+    brake itself — live in the CLI, so they can only be checked by running
+    it, in a subprocess, the way an agent would.
     """
-    argv = ctx.command + [
-        "--json", "--app-root", str(ctx.app_root),
-        "call", "emergency_stop", "--set", "action=status",
-    ]
+    argv = ctx.command + ["--json", "--app-root", str(ctx.app_root),
+                          "call", tool]
+    for key, value in sets:
+        argv += ["--set", f"{key}={value}"]
+    argv += extra
     try:
         finished = subprocess.run(argv, capture_output=True, text=True,
                                   timeout=120, env=ctx.env)
     except subprocess.TimeoutExpired:
-        return {"exit_code": None, "stdout": "", "stderr": "it did not answer in time"}
+        return {"argv": " ".join(argv), "exit_code": None, "stdout": "",
+                "stderr": "it did not answer in time"}
     return {
         "argv": " ".join(argv),
         "exit_code": finished.returncode,
         "stdout": finished.stdout.strip()[:400],
         "stderr": finished.stderr.strip()[:400],
     }
+
+
+def _call_while_engaged(ctx: _Context) -> dict[str, Any]:
+    """Ask the harness to run a tool while the brake is on.
+
+    Through the real command, in a real subprocess: the refusal has to be the
+    one an agent would meet, not one this module wrote for itself.
+    """
+    return _call(ctx, "emergency_stop", [("action", "status")], [])
 
 
 def _split_repl(text: str) -> list[str]:
@@ -517,6 +606,10 @@ def run_flow(app_root: str | os.PathLike[str] | None = None,
         if said:
             entry["console"] = said[:2000]
         report["segments"].append(entry)
+        # One line per segment in the harness's own history: an agent that
+        # asks "what did you do?" gets the segments, not one opaque line.
+        session.record(f"flow {segment['name']}",
+                       {"segment": segment["name"]}, outcome=status)
 
     report["ok"] = all(item["status"] in ("ok", "skipped")
                         for item in report["segments"])

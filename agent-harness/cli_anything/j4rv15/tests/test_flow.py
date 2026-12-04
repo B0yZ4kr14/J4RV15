@@ -186,6 +186,21 @@ class TestTheFlowAgainstTheRealAssistant:
         assert evidence["accepted_actions"] == ["stop", "resume", "status"]
         assert evidence["answer"].startswith("status=done action=emergency_stop")
 
+    def test_the_dry_run_changed_nothing(self, report):
+        """The dry run of the brake itself: it says it would, and it did not."""
+        data, _ = report
+        evidence = data["segments"][2]["evidence"]
+        dry = evidence["dry_run"]
+        assert dry["exit_code"] == 0
+        assert '"would_run": true' in dry["stdout"]
+        assert evidence["brake_after_dry_run"]["stopped"] is False
+
+    def test_a_guarded_tool_refuses_without_the_confirmation(self, report):
+        data, _ = report
+        refusal = data["segments"][2]["evidence"]["guarded_refusal"]
+        assert refusal["exit_code"] != 0
+        assert "--yes" in refusal["stderr"]
+
     def test_the_brake_was_engaged_and_taken_off_again(self, report):
         data, state = report
         evidence = data["segments"][3]["evidence"]
@@ -249,6 +264,29 @@ class TestTheFlowDoesNotTouchThisDesktop:
         second = json.loads(_run_in(tmp_path, ["--json", "flow", "run"]).stdout)
         assert first["ok"] and second["ok"]
         assert second["segments"][3]["evidence"]["was_free"] is True
+
+    def test_the_segments_are_in_the_session_history(self, tmp_path):
+        """An agent that asks "what did you do?" gets the segments."""
+        _run_in(tmp_path, ["--json", "flow", "run"])
+        history = json.loads(_run_in(tmp_path, ["--json", "session", "history"]).stdout)
+        commands = [entry["command"] for entry in history["history"]]
+        for name in flow.segment_names():
+            assert f"flow {name}" in commands
+
+    def test_a_brake_that_somebody_else_engaged_is_left_alone(self, tmp_path):
+        """The brake the flow did not put on, the flow does not take off."""
+        state = tmp_path / "j4rv15"
+        state.mkdir(parents=True)
+        stop = state / "STOP"
+        stop.write_text(json.dumps({"reason": "outro"}), encoding="utf-8")
+
+        data = json.loads(_run_in(tmp_path, ["--json", "flow", "run"]).stdout)
+        freio = next(item for item in data["segments"] if item["segment"] == "freio")
+        assert freio["status"] == "skipped"
+        assert stop.exists(), "the flow took off a brake it did not put on"
+        # And the rest of the flow still ran: the brake refusing everything
+        # is the brake working, not the flow failing.
+        assert data["ok"] is True
 
 
 class TestTheFlowCommands:
