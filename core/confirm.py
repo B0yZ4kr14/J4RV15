@@ -59,6 +59,9 @@ class _Pending:
     # (plugins/screen_agent) is released at once.
     report:    Optional[Callable[[str], None]] = None
     on_cancel: Optional[Callable[[], None]] = None
+    # The timer that takes this question off the screen when it expires. Kept
+    # here so that whoever replaces or answers it can stop it.
+    timer:     Optional[threading.Timer] = None
 
 
 _pending: Optional[_Pending] = None
@@ -69,18 +72,55 @@ _lock = threading.Lock()
 _show_cb: Optional[Callable[[str, str], None]] = None
 _hide_cb: Optional[Callable[[], None]] = None
 _log_cb:  Optional[Callable[[str], None]] = None
+# (text) -> None: say the outcome out loud. main.py binds this to the voice,
+# so a confirmation that resolves is spoken even when the caller passed no
+# `report` of its own. Without it the assistant asks the user to confirm and
+# then never says what happened.
+_announce_cb: Optional[Callable[[str], None]] = None
 
 
-def bind(show, hide, log=None) -> None:
+def bind(show, hide, log=None, announce=None) -> None:
     """Wire this module to the HUD. Called once from main.py at startup."""
-    global _show_cb, _hide_cb, _log_cb
+    global _show_cb, _hide_cb, _log_cb, _announce_cb
     _show_cb, _hide_cb, _log_cb = show, hide, log
+    _announce_cb = announce
 
 
 def _log(msg: str) -> None:
     if _log_cb:
         try:
             _log_cb(msg)
+        except Exception:
+            pass
+
+
+def _announce(text: str) -> None:
+    """Say the outcome, for the model to repeat to the user.
+
+    Only where the caller said nothing: a caller that passes `report` (or
+    `on_cancel`) knows the wording it wants, and this would talk over it.
+    """
+    if not _announce_cb:
+        return
+    try:
+        _announce_cb(text)
+    except Exception as e:
+        print(f"[Confirm] announcement failed: {type(e).__name__}: {e}")
+
+
+def _hide() -> None:
+    if _hide_cb:
+        try:
+            _hide_cb()
+        except Exception:
+            pass
+
+
+def _stop_timer(p: Optional[_Pending]) -> None:
+    """Stop the expiry timer of a question that is no longer waiting."""
+    if p is not None and p.timer is not None:
+        try:
+            p.timer.cancel()
         except Exception:
             pass
 
@@ -92,6 +132,33 @@ def _call(fn, *args) -> None:
         fn(*args)
     except Exception as e:
         print(f"[Confirm] callback failed: {type(e).__name__}: {e}")
+
+
+def _cancelled_text(p: _Pending) -> str:
+    return (f"[SYSTEM] The confirmation for '{p.title}' was not given, so "
+            f"nothing was done. Tell the user briefly.")
+
+
+def _expire(key: str) -> None:
+    """The question was never answered: take it off the screen and say so.
+
+    THE BANNER USED TO STAY
+        The timeout used to be passive: `pending_title()` simply stopped
+        answering, and the CONFIRM button stayed on the HUD for the rest of
+        the day — a live button for a question nobody could answer any more.
+        The timer is what makes the timeout real: the question goes off the
+        screen when it expires, and the person who was asked is told.
+    """
+    global _pending
+    with _lock:
+        p = _pending
+        if p is None or p.key != key:
+            return
+        _pending = None
+    _hide()
+    _log(f"SYS: Confirmation expired — {p.title}")
+    _call(p.on_cancel)
+    _announce(_cancelled_text(p))
 
 
 def request(key: str, title: str, detail: str, run: Callable[[], str],
@@ -119,16 +186,40 @@ def request(key: str, title: str, detail: str, run: Callable[[], str],
                 f"not available, so I have not done it.")
 
     with _lock:
-        _pending = _Pending(key=key, title=title, detail=detail,
-                            run=run, at=time.monotonic(),
-                            report=report, on_cancel=on_cancel)
+        previous = _pending
+        pending = _Pending(key=key, title=title, detail=detail,
+                           run=run, at=time.monotonic(),
+                           report=report, on_cancel=on_cancel)
+        pending.timer = threading.Timer(TIMEOUT_SECONDS, _expire, args=(key,))
+        pending.timer.daemon = True
+        pending.timer.start()
+        _pending = pending
+
+    if previous is not None:
+        # ONE QUESTION AT A TIME, AND THE REPLACED ONE IS TOLD
+        #     The interface shows one banner: `gui/window.py:
+        #     _show_confirm_banner` hides the old one before showing the new.
+        #     So a second question replaces the first — and the first used to
+        #     be replaced SILENTLY: its asker was never told, so a plugin
+        #     waiting for the answer waited for ever, and the action it had
+        #     asked for simply never happened.
+        #
+        #     The asker is now told it was cancelled, and the newest question
+        #     is the one on screen — which is the one the person can see.
+        _stop_timer(previous)
+        _log(f"SYS: Confirmation replaced — {previous.title}")
+        _call(previous.on_cancel)
+        _announce(_cancelled_text(previous))
 
     try:
         _show_cb(title, detail)
     except Exception as e:
         with _lock:
-            _pending = None
+            if _pending is pending:
+                _pending = None
+        _stop_timer(pending)
         _call(on_cancel)
+        _announce(_cancelled_text(pending))
         return f"Could not ask for confirmation: {e}. Nothing was done."
 
     _log(f"SYS: Awaiting confirmation — {title}")
@@ -150,11 +241,8 @@ def resolve(accepted: bool) -> None:
     with _lock:
         p, _pending = _pending, None
 
-    if _hide_cb:
-        try:
-            _hide_cb()
-        except Exception:
-            pass
+    _stop_timer(p)
+    _hide()
 
     if p is None:
         return
@@ -162,11 +250,13 @@ def resolve(accepted: bool) -> None:
     if time.monotonic() - p.at > TIMEOUT_SECONDS:
         _log(f"SYS: Confirmation expired — {p.title}")
         _call(p.on_cancel)
+        _announce(_cancelled_text(p))
         return
 
     if not accepted:
         _log(f"SYS: Cancelled — {p.title}")
         _call(p.on_cancel)
+        _announce(_cancelled_text(p))
         return
 
     def _worker():
@@ -177,6 +267,16 @@ def resolve(accepted: bool) -> None:
             result = f"It failed: {e}"
             _log(f"ERR: {p.title} failed — {e}")
         _call(p.report, str(result))
+        if p.report is None:
+            # THE PROMISED OUTCOME, SPOKEN
+            #     The assistant told the user "I have put a confirmation on
+            #     screen" and stopped there. When the user pressed CONFIRM the
+            #     action ran and NOTHING came back: no caller of
+            #     `request()` passes a `report`, so the model never learned
+            #     what happened, and the conversation was left hanging on a
+            #     promise. Here the module speaks for itself.
+            _announce(f"[SYSTEM] '{p.title}' was confirmed on screen and carried "
+                      f"out. Result: {str(result)[:400]}. Tell the user briefly.")
 
     threading.Thread(target=_worker, daemon=True,
                      name=f"confirm-{p.key}").start()
@@ -194,17 +294,24 @@ def pending_title() -> str:
 
 def withdraw(key: str) -> bool:
     """Take a waiting question of this `key` off the screen without running
-    it (its asker stopped). True when there was one."""
+    it (its asker stopped). True when there was one.
+
+    THE ASKER IS RELEASED
+        The asker stopped, so it is not waiting for an answer — but it may be
+        holding a promise, and a promise that is never settled is the same
+        silence this module had everywhere else. `on_cancel` is called, and
+        nothing is announced: nobody asked the user anything, so there is
+        nothing to tell them.
+    """
     global _pending
     with _lock:
         if _pending is None or _pending.key != key:
             return False
-        _pending = None
-    if _hide_cb:
-        try:
-            _hide_cb()
-        except Exception:
-            pass
+        p, _pending = _pending, None
+    _stop_timer(p)
+    _hide()
+    _log(f"SYS: Confirmation withdrawn — {p.title}")
+    _call(p.on_cancel)
     return True
 
 

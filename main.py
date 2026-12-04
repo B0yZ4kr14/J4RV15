@@ -4056,6 +4056,12 @@ class JarvisLive:
             show = self.ui.show_confirm,
             hide = self.ui.hide_confirm,
             log  = self.ui.write_log,
+            # The outcome of a confirmation is SPOKEN, not only written in the
+            # HUD log. The assistant asks the user to confirm and then stops
+            # talking; when the user presses CONFIRM the action runs and the
+            # model has to be told, or the conversation is left hanging on a
+            # promise nobody keeps.
+            announce = self._say_now,
         )
         set_trim_notifier(self.ui.write_log)
 

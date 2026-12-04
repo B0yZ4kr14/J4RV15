@@ -546,6 +546,12 @@ _VOICE_ID_DEFAULTS = {
         "recall_memory", "recall_conversation", "obsidian_vault", "connected_apps",
         "cloud_agent", "cloud_jobs", "home_computer", "face_lock",
         "routines", "shutdown_jarvis", "game_updater", "voice_id",
+        # The three that act on the computer without reading anyone's data.
+        # They were missing, and the audit of the confirmation gate found it:
+        # an unsure or unknown voice could open an application, move the
+        # user's windows around, and run a Python file - while every tool
+        # next to them in this list was guarded.
+        "open_app", "window_control", "file_processor",
     ],
     "model_file": "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
     "model_url": ("https://github.com/k2-fsa/sherpa-onnx/releases/download/"
@@ -563,6 +569,17 @@ def get_voice_id() -> dict:
         out["enroll_seconds"] = _VOICE_ID_DEFAULTS["enroll_seconds"]
     if not isinstance(out["guarded_tools"], list):
         out["guarded_tools"] = list(_VOICE_ID_DEFAULTS["guarded_tools"])
+    else:
+        # THE LIST IS A FLOOR, NOT A PREFERENCE
+        #     A tool that acts on the computer is guarded whether or not the
+        #     install that wrote this file knew about it. Replacing the list
+        #     would let an older config silently un-guard a tool that a later
+        #     version decided to guard — the same way a stale manifest
+        #     un-guarded a plugin once. A stored list can ADD to the floor;
+        #     it cannot take away from it.
+        stored = {str(x) for x in out["guarded_tools"]}
+        missing = [n for n in _VOICE_ID_DEFAULTS["guarded_tools"] if n not in stored]
+        out["guarded_tools"] = list(out["guarded_tools"]) + missing
     for k in ("enabled", "own_voice", "adapt"):
         out[k] = bool(out[k])
     return out
