@@ -445,6 +445,39 @@ stand. A test that acts on the screen must point `XDG_STATE_HOME` somewhere
 of its own — a log that says "the assistant activated Save" when only a test
 did is worse than no log.
 
+**THE BRAKE IS ALSO ON THE LIBRARY.** `core/screenact.py:available()` is
+where every action asks, and that is the wall for the actions — but pyautogui
+is a *library*, and a caller that reaches for the mouse directly never comes
+through there. Measured, with the brake engaged: `actions/computer_control.py`
+pressed a key through its pyautogui fallback (the path it takes when
+screenact cannot be loaded — a broken install, which is exactly when a brake
+matters most), and the WhatsApp and Netflix plugins drove the keyboard the
+same way.
+
+So the brake is also put **on the library**: `core/guard.py:brake_pyautogui()`
+wraps every function that *moves* something (`click`, `typewrite`, `press`,
+`hotkey`, `moveTo`, `dragTo`, `scroll`, the key down/up pair…), and they
+raise `guard.BrakeEngaged` while the brake is on. The functions that only
+*read* — `size()`, `position()`, `screenshot()` — are left alone: the brake
+stops the hands, not the eyes.
+
+**Where the wrap goes on.** `core/lazyimport.py` is the one door every
+pyautogui in this project comes through, so that is where the module is
+braked as it arrives — and the module object is shared by the whole process,
+so the second file to resolve it finds it already braked. A plugin that
+imports pyautogui by itself (the Netflix one does) has to say so
+explicitly: `from core.guard import brake_pyautogui`. **A new plugin that
+drives the desktop must go through `LazyModule`, or wrap the module itself** —
+a brake that lives in one call site is a brake that is missing from the next.
+
+**The parts that do not go through pyautogui.** Three kinds of change reach
+the desktop by another road, and each of them asks the brake itself:
+closing an application (`core/appidentity.py:request_close`), the window
+actions of the tools (`actions/window_control.py`, and the three window
+branches of `actions/computer_settings.py` that ask wmctrl or System Events
+instead of the keyboard), and focusing a window
+(`actions/computer_control.py:_focus_window`).
+
 **The key that reaches the brake without the assistant.** The command
 `j4rv15 --freio ligar|desligar|estado` (`tools/j4rv15.py`) is what a hotkey
 calls, and the file it creates is the same one `core/guard.py` reads — one
@@ -980,12 +1013,12 @@ names it brings in are not knowable from the file alone.
 - The baseline measured on 2026-12-04, after the brakes arrived, after
   the environment was rebuilt from scratch, and after the CLI-Anything
   harness came with its own suite and its flow:
-  **1534 checks, 1534 passing** —
+  **1548 checks, 1548 passing** —
   54 (mark60) + 51 (mark59) + 4 (names) + 22 (aec) + 26 (clap) + 29 (habits)
   + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
-  + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 43 (guard)
+  + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 57 (guard)
   + 29 (computer_control) + 17 (open_app) + 9 (file_processor) + 13 (audio_output)
   + 46 (j4rv15) + 9 (validate_wayland) + 14 (validate_accessibility)
   + 125 (providers) + 55 (audio_devices) + 176 (the harness, pytest).
@@ -993,6 +1026,11 @@ names it brings in are not knowable from the file alone.
   used that does not exist. It caught the three bugs the December refactoring
   fixed — the shadowed `foreground_pid()`, the `port` of the dashboard's
   firewall, and the `_close_the_menu` the accessibility validator called.
+  The `guard` suite grew from 43 to 57 with the brake that now sits on the
+  pyautogui library itself: the click that must not happen, the action layer
+  that must not touch the desktop, and the window actions that must not move
+  a window — each of them measured with a fake pyautogui, so the test never
+  reaches the person's screen.
   The `j4rv15` suite grew from 31 to 46 — the emergency stop and its command
   came with the brakes. The `file_processor` and `validate_wayland` suites came
   with the two bugs the December audit found, and the `open_app` suite grew
