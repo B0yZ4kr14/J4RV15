@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
+from core import guard
 from memory.config_manager import get_plugin_enabled, get_plugin_config
 
 _NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
@@ -133,6 +134,15 @@ class PluginRegistry:
         try:
             return _call_run(rec.run, parameters, player, session_memory) or "Done."
         except Exception as e:
+            # THE BRAKE IS NOT A CRASH
+            #     A plugin that reached for the mouse while the emergency
+            #     stop was on is not broken: it was told to stop. Saying
+            #     "crashed" would put a red failure in front of the user for
+            #     a thing the user did on purpose.
+            if isinstance(e, guard.BrakeEngaged):
+                self._logger(f"Plugin '{name}' did not act: the emergency stop is on.")
+                return (f"The emergency stop is engaged, so '{name}' did not "
+                        f"do anything. Release it and ask again.")
             self._logger(f"Plugin '{name}' crashed during run(): {e}")
             self._notify(f"Plugin '{name}' failed — see the console for details.")
             traceback.print_exc()

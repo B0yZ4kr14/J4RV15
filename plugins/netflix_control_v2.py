@@ -468,6 +468,13 @@ def _load_libs() -> None:
     from pywinauto.uia_element_info import UIAElementInfo  # noqa: WPS433
     import pyautogui as _pg
     import pyperclip as _pc
+    # The emergency brake goes on the library, not on the call sites: this
+    # plugin drives the mouse and the keyboard directly, and a brake that
+    # lives in one of twenty-eight call sites is a brake that is missing
+    # from the twenty-ninth. `core.guard` wraps every function that moves
+    # something, so a stop engaged by the user stops this too.
+    from core.guard import brake_pyautogui
+    brake_pyautogui(_pg)
     _pg.FAILSAFE = True      # fare sol ust kose = acil durdurma
     _pg.PAUSE = 0.05
     pyautogui, pyperclip, _UIAElementInfo = _pg, _pc, UIAElementInfo

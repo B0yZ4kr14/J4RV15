@@ -530,7 +530,35 @@ def _clear_field() -> str:
     pyautogui.press("delete")
     return "Field cleared"
 
+def _brake_says_no(what: str) -> str | None:
+    """The reason the action must not happen, or None when it may.
+
+    THE BRAKE, FOR THE THINGS PYAUTOGUI DOES NOT DO
+        The mouse and the keyboard are covered by the brake on the pyautogui
+        library itself (`core/guard.py:brake_pyautogui`), so every click and
+        every keystroke of this tool is already refused while the emergency
+        stop is on. What is left here is the rest of the desktop: raising a
+        window, closing an application.
+
+        Closing goes through `core/appidentity.request_close`, which asks the
+        brake itself. Raising a window is this function, and it is the one
+        mutation of this tool that was still reachable — and the same action
+        in `core/screenact.py` has always been a guarded one.
+    """
+    try:
+        from core import guard
+        if guard.stopped():
+            return (f"the emergency stop is engaged, so {what} did not happen "
+                    f"({guard.STOP_REASON})")
+    except Exception:
+        pass
+    return None
+
+
 def _focus_window(title: str) -> str:
+    _refused = _brake_says_no("the window was not brought to the front")
+    if _refused:
+        return _refused
     os_name = _get_os()
 
     if os_name == "windows":

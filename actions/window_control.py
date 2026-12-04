@@ -387,6 +387,22 @@ def window_control(parameters: dict, player=None, **_ignored) -> str:
     if action not in _ACTIONS:
         return outcome.failed("window_control", f"there is no action {action or '(empty)'!r}",
                               valid_actions=", ".join(_ACTIONS))
+    # THE BRAKE COMES FIRST
+    #     Every action here but one changes the user's windows: a window is
+    #     minimized, maximized, snapped, moved, focused or closed. The
+    #     emergency stop says the assistant's hands are off the desktop, and
+    #     the same actions in `core/screenact.py` have always been guarded
+    #     ones — this tool was the way around them. Listing the windows is
+    #     not a change, so that one is left alone.
+    if action != "list":
+        try:
+            from core import guard
+            if guard.stopped():
+                return outcome.failed(
+                    "window_control",
+                    f"the window was not changed - {guard.STOP_REASON}", app=app)
+        except Exception:
+            pass
     try:
         if action == "volume":
             return _app_volume(app, p.get("value"))

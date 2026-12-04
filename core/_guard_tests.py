@@ -15,6 +15,7 @@ inside it.
 """
 from __future__ import annotations
 
+import importlib.machinery
 import json
 import os
 import shutil
@@ -197,11 +198,157 @@ check("the terminals are found by their category", bool(terminals),
 check("and they say so in their categories",
       all("terminalemulator" in t.categories for t in terminals))
 
+# ── THE BRAKE IS ALSO ON THE LIBRARY ─────────────────────────────────────────
+# The actions in core/screenact.py all ask the brake before they touch
+# anything, and that is the wall for them. But pyautogui is a LIBRARY: a
+# caller that reaches for the mouse directly never comes through there, and
+# it was not asking. Measured, with the brake engaged,
+# actions/computer_control.py pressed a key through its pyautogui fallback
+# and the WhatsApp plugin typed into another person's window the same way.
+#
+# So the brake is put on the library itself. This is what that means, and it
+# is measured with a FAKE pyautogui: nothing here moves a real mouse.
+import types
+
+_moved = []
+
+
+def _recorder(name):
+    def call(*args, **kwargs):
+        _moved.append(name)
+        return None
+    return call
+
+
+fake = types.ModuleType("pyautogui")
+fake.__spec__ = importlib.machinery.ModuleSpec("pyautogui", None)
+fake.FAILSAFE = True
+fake.PAUSE = 0.0
+for _name in ("click", "typewrite", "write", "press", "hotkey", "moveTo",
+              "dragTo", "scroll", "keyDown", "keyUp"):
+    setattr(fake, _name, _recorder(_name))
+for _name in ("size", "position", "screenshot"):
+    setattr(fake, _name, _recorder(_name))
+fake.FailSafeException = type("FailSafeException", (Exception,), {})
+
+guard.brake_pyautogui(fake)
+check("the moving functions are wrapped",
+      getattr(getattr(fake, "click"), "__wrapped__", None) is not None)
+check("the reading ones are not",
+      getattr(getattr(fake, "size"), "__wrapped__", None) is None)
+check("wrapping twice changes nothing",
+      guard.brake_pyautogui(fake) is None
+      and getattr(getattr(fake, "click"), "__wrapped__", None) is not None)
+
+guard.engage("the test asked for it")
+try:
+    fake.click(1, 2)
+    check("a click while the brake is on is refused", False, "it went through")
+except guard.BrakeEngaged as exc:
+    check("a click while the brake is on is refused", True)
+    check("the refusal names the brake", "emergency stop" in str(exc).lower(), str(exc))
+check("and the desktop was not touched", not _moved, str(_moved))
+
+guard.release()
+fake.click(1, 2)
+check("the mouse moves again once the brake is released", _moved == ["click"], str(_moved))
+
+# THE PROJECT'S OWN DOOR
+#     Every file in this project that reaches for pyautogui comes through
+#     core/lazyimport.py, so that is where the brake goes on. The fake is put
+#     in sys.modules for the moment it takes to resolve it.
+from core.lazyimport import LazyModule  # noqa: E402
+
+_real_pyautogui = sys.modules.get("pyautogui")
+sys.modules["pyautogui"] = fake
+try:
+    _door = LazyModule("pyautogui")
+    _door.click           # touching an attribute resolves it
+    check("the project's own door brakes what it loads",
+          getattr(getattr(fake, "click"), "__wrapped__", None) is not None)
+finally:
+    if _real_pyautogui is not None:
+        sys.modules["pyautogui"] = _real_pyautogui
+    else:
+        sys.modules.pop("pyautogui", None)
+
+# THE ACTION LAYER
+#     The tool the model calls to drive the computer. Its pyautogui fallback
+#     is the path that got through the brake, so that is the path that is
+#     measured here: screenact is made unavailable on purpose, and the
+#     pyautogui is the fake above.
+#
+#     screenact STAYS unavailable for the whole of this block. It is the real
+#     thing — it drives the real desktop — and a test that reached it would
+#     press a key into whatever window the person is using. The brake is
+#     checked on the fake, and the fake is the only thing that can move.
+from actions import computer_control  # noqa: E402
+
+_real_act = computer_control._act
+computer_control._act = lambda: None
+sys.modules["pyautogui"] = fake
+try:
+    _moved.clear()
+    guard.engage("the test asked for it")
+    _said = computer_control.computer_control({"action": "press", "key": "a"})
+    check("the action layer does not touch the desktop while the brake is on",
+          not _moved, str(_moved))
+    check("and it says the brake is the reason",
+          "emergency stop" in _said.lower(), _said)
+
+    guard.release()
+    _moved.clear()
+    computer_control.computer_control({"action": "press", "key": "a"})
+    check("and it works again once the brake is released", _moved == ["press"], str(_moved))
+finally:
+    guard.release()
+    computer_control._act = _real_act
+    if _real_pyautogui is not None:
+        sys.modules["pyautogui"] = _real_pyautogui
+
+# THE WINDOW ACTIONS
+#     The tools that move the user's windows: the one the model calls, and
+#     the three window branches of the settings tool that do NOT go through
+#     pyautogui (on Linux they ask wmctrl, on macOS System Events). Those
+#     reach the desktop without passing the library, so they ask the brake
+#     themselves.
+from actions import computer_settings, window_control  # noqa: E402
+
+sys.modules["pyautogui"] = fake
+_ran = []
+_real_run = subprocess.run
+
+
+def _spy(cmd, *args, **kwargs):
+    _ran.append(cmd)
+    return _real_run(cmd, *args, **kwargs)
+
+
+try:
+    guard.engage("the test asked for it")
+    _said = window_control.window_control({"action": "minimize", "app": "nothing"})
+    check("the window tool does not move a window while the brake is on",
+          "emergency stop" in _said.lower(), _said)
+
+    subprocess.run = _spy
+    try:
+        computer_settings.maximize_window()
+        computer_settings.snap_left()
+        computer_settings.snap_right()
+    finally:
+        subprocess.run = _real_run
+    check("and the settings tool does not either", not _ran, str(_ran))
+finally:
+    guard.release()
+    if _real_pyautogui is not None:
+        sys.modules["pyautogui"] = _real_pyautogui
+
 # ── THE FILE ITSELF SAYS WHAT IT DOES ────────────────────────────────────────
 source = Path(guard.__file__).read_text(encoding="utf-8")
 check("the module explains the stop", "STOP" in source)
 check("the module explains the lease", "flock" in source)
 check("the module explains the log", "audit.jsonl" in source)
+check("the module explains the brake on the library", "brake_pyautogui" in source)
 
 shutil.rmtree(_TMP, ignore_errors=True)
 print(f"{PASS} passed, {FAIL} failed")

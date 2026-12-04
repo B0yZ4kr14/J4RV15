@@ -511,7 +511,30 @@ def minimize_window():
     if _OS == "Darwin": pyautogui.hotkey("command", "m")
     else:               pyautogui.hotkey("win", "down")
 
+def _brake_says_no(what: str) -> bool:
+    """True when the emergency stop forbids the change.
+
+    THE WINDOW BRANCHES, NOT THE KEYS
+        Almost every action here goes through pyautogui, and the brake is on
+        the library itself (`core/guard.py:brake_pyautogui`), so the keyboard
+        and the mouse are already refused. The three window actions below are
+        the ones that do NOT go through pyautogui on every platform: on Linux
+        they ask wmctrl, and on macOS they ask System Events. Those reach the
+        desktop without passing the library, so they ask the brake here.
+    """
+    try:
+        from core import guard
+        if guard.stopped():
+            print(f"[Settings] refused: {what} ({guard.STOP_REASON})")
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def maximize_window():
+    if _brake_says_no("the window was not maximized"):
+        return
     if _OS == "Darwin":
         subprocess.run(["osascript", "-e",
             'tell application "System Events" to keystroke "f" '
@@ -527,6 +550,8 @@ def maximize_window():
             pyautogui.hotkey("super", "up")
 
 def snap_left():
+    if _brake_says_no("the window was not snapped"):
+        return
     if _OS == "Windows":
         pyautogui.hotkey("win", "left")
     elif _OS == "Darwin":
@@ -544,6 +569,8 @@ def snap_left():
             pass
 
 def snap_right():
+    if _brake_says_no("the window was not snapped"):
+        return
     if _OS == "Windows":
         pyautogui.hotkey("win", "right")
     elif _OS == "Darwin":

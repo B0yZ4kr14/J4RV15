@@ -74,6 +74,7 @@ from __future__ import annotations
 
 import errno
 import fcntl
+import functools
 import json
 import os
 import re
@@ -105,6 +106,86 @@ STOP_REASON = ("the emergency stop is engaged - the assistant's hands are off "
 
 LEASE_REASON = ("another agent is driving this desktop right now (the desktop "
                 "lease is held) - wait for it to let go")
+
+
+class BrakeEngaged(RuntimeError):
+    """Something tried to move the desktop while the brake was on.
+
+    It is raised, not returned, because the libraries that move the desktop
+    have no way of saying "I did not": pyautogui's functions answer `None`
+    whether they moved the pointer or not, and a caller that cannot tell the
+    two apart goes on believing it clicked something it never clicked.
+
+    The message is the reason, in words the user can act on.
+    """
+
+
+# The pyautogui functions that MOVE something. The ones that only read - the
+# size of the screen, where the pointer is, what the screen looks like - are
+# not in this list: the brake says "hands off the desktop", and looking is not
+# touching. The AGENTS.md says the same: while the brake is on the assistant
+# may still LOOK and still talk.
+_MOVING_FUNCTIONS = (
+    "click", "doubleClick", "tripleClick", "rightClick", "middleClick",
+    "mouseDown", "mouseUp", "drag", "dragTo", "dragRel", "moveTo", "moveRel",
+    "scroll", "hscroll", "vscroll", "typewrite", "write", "press",
+    "keyDown", "keyUp", "hotkey",
+)
+
+
+def brake_pyautogui(module: Any) -> None:
+    """Put the brake on a pyautogui module, once.
+
+    WHY HERE, AND NOT IN EVERY CALLER
+        The actions in `core/screenact.py` all ask the brake before they
+        touch anything, and that is the wall for them. But pyautogui is a
+        library: a plugin that reaches for the mouse directly never comes
+        through `screenact`, and it was not asking. Measured: with the brake
+        engaged, `actions/computer_control.py` pressed a key through its
+        pyautogui fallback, and the WhatsApp and Netflix plugins typed into
+        other people's windows the same way.
+
+        So the brake is put where the movement actually happens - in the
+        library itself. One wrapping covers every caller, today and the one
+        written tomorrow, and a plugin cannot forget the check because there
+        is no check to forget.
+
+    THE WRAPPING IS IDEMPOTENT
+        `core/lazyimport.py` resolves the same module object again and again,
+        and the module object is shared by every file in the process. The
+        wrap is therefore marked on the module itself, so the second call is
+        a no-op and the functions are not wrapped twice (a double wrap would
+        make the refusal twice as slow and the trace twice as long).
+
+    THE READS ARE LEFT ALONE
+        `size()`, `position()` and `screenshot()` are not wrapped: the brake
+        stops the hands, not the eyes.
+    """
+    if module is None or getattr(module, "_j4rv15_braked", False):
+        return
+    try:
+        for name in _MOVING_FUNCTIONS:
+            func = getattr(module, name, None)
+            if func is None or not callable(func):
+                continue
+            setattr(module, name, _braked(func))
+        module._j4rv15_braked = True
+    except Exception:
+        # A module that cannot be wrapped is a module that cannot be
+        # braked, and that is worth saying out loud rather than failing
+        # quietly at the first click.
+        print("[guard] pyautogui could not be put under the emergency brake")
+
+
+def _braked(func):
+    """A function that refuses while the brake is on."""
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        if stopped():
+            raise BrakeEngaged(STOP_REASON)
+        return func(*args, **kwargs)
+
+    return wrapper
 
 
 # ─────────────────────────────────────────────────────────────────────────────

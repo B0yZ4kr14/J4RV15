@@ -126,6 +126,20 @@ class LazyModule:
         if module is None:
             module = importlib.import_module(object.__getattribute__(self, "_name"))
             object.__setattr__(self, "_module", module)
+            if object.__getattribute__(self, "_name") == "pyautogui":
+                # THE BRAKE GOES ON HERE, AND THIS IS THE ONLY DOOR
+                #     pyautogui is the library that moves the desktop, and
+                #     every file in this project that reaches for it comes
+                #     through this proxy. Putting the emergency brake on the
+                #     module as it arrives means a caller that reaches for
+                #     the mouse cannot miss it - including a plugin that
+                #     never heard of the guard.
+                #
+                #     The wrapping is on the module object, which is shared
+                #     by the whole process, so the second file to resolve
+                #     pyautogui finds it already braked.
+                from core import guard
+                guard.brake_pyautogui(module)
         configure = object.__getattribute__(self, "_configure")
         if configure is not None:
             configure(module)
