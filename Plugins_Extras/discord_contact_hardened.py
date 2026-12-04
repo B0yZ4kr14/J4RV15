@@ -307,6 +307,28 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
     
     if action == "message" and not message_text:
         return "What would you like the message to say?"
+
+    # THE CONFIRMATION, AND WHERE IT COMES FROM
+    #
+    #     This plugin says it needs a confirmation before it touches Discord,
+    #     and it never asked for one: `confirm_action` was read and thrown
+    #     away. So a message went out to a person with nothing asked of
+    #     anybody.
+    #
+    #     The shape is the one `whatsapp_call` uses for the same decision: the
+    #     plugin does NOT act, it asks, and the model calls again with the
+    #     confirmation once the person has answered.
+    #
+    #     And the honest limit of it: this flag is the MODEL's word, not the
+    #     person's. The gate a model cannot forge is the one the interface
+    #     issues — `core/confirm.py` — and that is what the `guarded` flag
+    #     puts in front of a voice that is not recognised for sure.
+    if not confirm_action:
+        from core import outcome
+
+        question = (f"should I send this message to {receiver}?"
+                    if action == "message" else f"should I call {receiver}?")
+        return outcome.ask("discord_contact", question)
     
     if not _PYAUTOGUI:
         return "the input layer is not available. Try: pip install pyperclip pywinauto"
