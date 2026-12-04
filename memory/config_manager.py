@@ -440,6 +440,11 @@ def get_clap_launcher() -> dict:
     out["notify_heard"] = bool(out["notify_heard"])
     out["greet"] = bool(out["greet"])
     line = str(out.get("welcome") or "").strip()
+    # Whether the line is the one the USER wrote or the one this project
+    # made up. The difference matters: the project's is an English sentence,
+    # and it must not be spoken to somebody who chose another language —
+    # core/language.py:greeting_line() asks the ladder before it is said.
+    out["welcome_default"] = not line
     if not line:
         name = str(load_api_keys().get("user_name", "") or "").strip()
         line = f"Welcome home, {name or 'sir'}."

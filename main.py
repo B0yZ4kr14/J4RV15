@@ -371,6 +371,21 @@ def _render_prompt(template: str, values: dict) -> str:
     return out
 
 
+def _greeting_line() -> str:
+    """The fixed opening line, or "" when the greeting must be the model's own.
+
+    The line is the clap launcher's, and its default is an English sentence
+    this project made up. core/language.py asks the ladder whether that line
+    may be spoken at all — the greeting is a layer like every other, and it
+    was the one that never asked.
+    """
+    try:
+        from core import language as _language
+        return _language.greeting_line()
+    except Exception:
+        return ""
+
+
 def _language_rule() -> str:
     """The [LANGUAGE] paragraph, decided by the language the user chose.
 
@@ -3206,9 +3221,22 @@ class JarvisLive:
         A local pipeline speaks the line through its own voice, so it is exactly
         the configured words. Gemini Live has no way to speak text it did not
         write, so it is told to say the line and nothing else — the same channel
-        the briefing uses."""
-        from memory.config_manager import get_clap_launcher
-        line = get_clap_launcher()["welcome"]
+        the briefing uses.
+
+        When there is no line to say — the one this project made up is in
+        English and the assistant speaks another language — the greeting is
+        left to the briefing, which asks the language ladder."""
+        line = _greeting_line()
+        if not line:
+            # The line this project made up is in English and the assistant
+            # speaks another language: there is no fixed sentence to say, so
+            # the briefing greets instead, in the language the ladder decides.
+            if then is not None:
+                try:
+                    then()
+                except Exception as e:
+                    print(f"[JARVIS] opening after the greeting: {e!r}")
+            return
         self._greeted_with = line
         try:
             spoken = getattr(self.ui, "welcome_voice", None)
@@ -4690,8 +4718,7 @@ def main():
     if welcome:
         try:
             from core import welcome_voice as _wv
-            from memory.config_manager import get_clap_launcher as _gcl
-            early_greeting = _wv.cached(_gcl()["welcome"])
+            early_greeting = _wv.cached(_greeting_line())
         except Exception as e:
             print(f"[JARVIS] greeting cache not read: {e!r}")
     ui = JarvisUI("face.png", defer=standby)
@@ -4738,8 +4765,7 @@ def main():
             # long before the clap.
             try:
                 from core import welcome_voice
-                from memory.config_manager import get_clap_launcher
-                ui.set_welcome_voice(welcome_voice.prepare(get_clap_launcher()["welcome"]))
+                ui.set_welcome_voice(welcome_voice.prepare(_greeting_line()))
                 welcome_voice.warm_device()
             except Exception as e:
                 print(f"[JARVIS] greeting voice not prepared: {e!r}")

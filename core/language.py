@@ -487,6 +487,54 @@ def resolved_name(explicit: str = "", remembered: str = "") -> str:
     return decided(explicit, remembered)[1]
 
 
+def greeting_line() -> str:
+    """The fixed opening line, or "" when the greeting must be the model's own.
+
+    WHY THIS IS HERE
+        The clap launcher's welcome line has a default, and the default is an
+        ENGLISH sentence this project made up: "Welcome home, sir." It is
+        spoken word for word — the model is told to say exactly that and
+        nothing else — and the briefing then continues "in the same language
+        as that line", so the time check after it is English too.
+
+        Measured on 2026-12-04, with Brazilian Portuguese chosen and the whole
+        conversation in Portuguese, every start of the assistant began:
+
+            "Welcome home, sir."
+            "It is 10:53, sir, and I am fetching the news, after noting our
+             fragmented chatter yesterday."
+
+        Two English sentences, before the news switched to Portuguese. The
+        ladder in this module decides every other layer — the reply, the
+        briefing's language clause, the voice, the news — and the greeting
+        was the one layer that never asked it.
+
+    THE RULE
+        A line the USER wrote is always spoken, word for word: it is their
+        words, in their language, and a project that second-guesses it is the
+        thing this project is against. The DEFAULT is spoken only when
+        English is what the assistant speaks; otherwise the greeting is the
+        model's own, in the language the ladder decides — and the briefing
+        already asks for it, so nothing is lost but the fixed sentence.
+    """
+    try:
+        from memory.config_manager import get_clap_launcher
+        clap = get_clap_launcher()
+    except Exception:
+        return ""
+    if not clap.get("greet"):
+        return ""
+    line = str(clap.get("welcome") or "").strip()
+    if not line:
+        return ""
+    if not clap.get("welcome_default"):
+        return line                       # the user's own words
+    code = (decided()[0] or "").lower()
+    if not code:
+        return line                       # nothing decides: the project's own
+    return line if code.startswith("en") else ""
+
+
 def code_of(text: str) -> str:
     """A language code ("pt") from a tag ("pt-BR"), a name ("Portuguese") or a code."""
     try:
