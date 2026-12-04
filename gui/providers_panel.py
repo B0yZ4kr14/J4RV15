@@ -315,8 +315,6 @@ class ProvidersOverlay(_HudOverlay):
         later. Failure is silent: not reaching the endpoint yet is the normal
         state while somebody is still typing an address, and TEST is where a
         real answer about reachability belongs."""
-        import threading
-
         if not pid or pid in self._fetching:
             return
         try:
@@ -1121,9 +1119,7 @@ class ProvidersOverlay(_HudOverlay):
     def _install(self, pid: str) -> None:
         """Fetch a provider's optional dependency, off the Qt thread — pip takes
         tens of seconds and a frozen window looks like a crashed one."""
-        import subprocess
         import sys as _sys
-        import threading
 
         decl = self._registry.get_declaration(pid) or {}
         pkg = decl.get("install")

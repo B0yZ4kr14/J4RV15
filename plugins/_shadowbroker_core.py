@@ -285,7 +285,6 @@ class ShadowbrokerEngine:
         target = target.strip()
         is_ip = bool(re.match(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$", target))
         ip_addr = target
-        hostname = target
         if not is_ip:
             try:
                 ip_addr = socket.gethostbyname(target)

@@ -387,7 +387,12 @@ def check_chain(rep: Report) -> bool:
     # pressing it leaves a new empty document in the person's editor.
     submenus = _submenus_of(view.elements, menu)
     if not submenus:
-        _close_the_menu(baseline)
+        # The menu stays open, and that is the design: it belongs to the
+        # instance this validator opened, and that window is closed with it
+        # at the end (see `close_app_after_the_test`). A "close the menu"
+        # step would be a keypress on a window that is about to disappear
+        # anyway — and, on the person's own editor, a keypress nobody asked
+        # for.
         rep.add("an entry inside it that changes nothing", False,
                 "this menu has no submenu — nothing was pressed, because "
                 "pressing an item could change the person's work")

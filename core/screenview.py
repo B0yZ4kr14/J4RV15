@@ -1525,7 +1525,6 @@ def _scan_linux(window: Any, deadline: float) -> list[Element]:
                               or "the accessibility bridge did not answer"))
 
     records = payload.get("elements") or []
-    app = str(payload.get("app") or "")
     title = str(payload.get("title") or "")
     pid = int(payload.get("pid") or 0)
     origin_x, origin_y = _atspi_origin(pid, title)
@@ -2217,7 +2216,17 @@ def _x11_active_pid() -> int:
 
 
 def foreground_pid() -> int:
-    """The process whose window has the keyboard. 0 when nobody will say."""
+    """The process whose window has the keyboard. 0 when nobody will say.
+
+    ONE definition, for every system. There was a second one further down,
+    Windows-only, and it was the one Python kept: the last definition of a
+    name wins, silently. So on Linux this function answered 0 — always — and
+    the guard that stops the assistant from typing into its OWN window never
+    fired. The cross-platform one asks X11 for the active window first and
+    then the platform's own answer, which on Windows is `_foreground()`.
+
+    `core/_names_tests.py` is what keeps it that way.
+    """
     try:
         if _OS == "linux":
             pid = _x11_active_pid()
@@ -3143,20 +3152,6 @@ def pid_at(x: int, y: int) -> int:
         pid = wintypes.DWORD()
         if root:
             user32.GetWindowThreadProcessId(root, ctypes.byref(pid))
-        return int(pid.value)
-    except Exception:
-        return 0
-
-
-def foreground_pid() -> int:
-    if _OS != "windows":
-        return 0
-    try:
-        import ctypes
-        from ctypes import wintypes
-        user32 = ctypes.WinDLL("user32")
-        pid = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), ctypes.byref(pid))
         return int(pid.value)
     except Exception:
         return 0

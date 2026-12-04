@@ -749,7 +749,7 @@ def desktop_control(
         elif action == "stats":
             return get_desktop_stats()
 
-        return _unknown(action or params.get("task", ""))
+        return _unknown(action or task)
 
     except Exception as e:
         print(f"[Desktop] Error: {e}")

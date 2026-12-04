@@ -347,7 +347,7 @@ def check_input(rep: Report) -> None:
             screenact.click(screenact.Point(field[0] + dx, field[1] + dy,
                                             origin="vision"))
             time.sleep(0.2)
-            typed = screenact.type_text("J4RV15-CU-TYPED")
+            screenact.type_text("J4RV15-CU-TYPED")
             time.sleep(0.5)
             seen = str(state["typed"] or "")
             if "J4RV15-CU-TYPED" in seen:
