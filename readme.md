@@ -329,6 +329,31 @@ python tools/validate_accessibility.py    # acts on a control BY NAME — 20 ok,
 - **A plugin cannot run a tool on its own account.** That path skips the "did you
   ask for that?" gate and the voice gate, so it has a closed list of the one tool
   it may run; anything else is refused with a sentence the plugin can report.
+- **"Undo" is a tool, not a promise.** The readme has promised a section's worth
+  of undo for a long time, and there was **no `undo` tool in the registry**:
+  `computer_settings` even told the model that the volume and the brightness
+  *"can be reversed with the `undo` tool"* — a tool that did not exist. The stack
+  behind it was there all along (the file actions and the settings push onto it,
+  five of them) and **nothing ever popped it**. Say **"undo"** — in any language
+  — and the assistant now takes back the file it moved, wrote, copied or
+  deleted, the folder it created, the desktop it organized, and the setting it
+  changed.
+- **The Debian and Arch packages were built for the first time.** They had only
+  ever been read, and reading them hid six faults. The first `.deb` shipped
+  **without the program**: the build step's output is wiped by the clean that
+  runs after it, so the package carried nothing but a launcher. The Arch
+  package looked for its launcher one folder too deep. The dependency lists
+  named the **other** distribution's packages — `alsa-lib`, `libxkbcommon`,
+  `xcb-util-*` — so `apt` refused every one of them and the package could not
+  be installed at all. Debian has no `python3-sounddevice` either, so the
+  microphone's library comes from pip. A comment inside a field of the
+  `control` is not a comment: `dpkg-gencontrol` read it as a dependency. And
+  the man page described a command that did not exist — `j4rv15 --check`
+  started the whole assistant instead of reporting anything. Both packages
+  build and install now, and `packaging/_packaging_tests.py` holds the
+  properties that catch this. (They are not published to the official
+  repositories: the licence is CC-BY-NC-4.0, which Debian main and the Arch
+  community repositories refuse.)
 - **An empty reply is asked again, once.** A model that answers a sentence with
   nothing is told so and answers it.
 - **Forty plugins, and a decision record for each one.** `plugins/` is not empty:
