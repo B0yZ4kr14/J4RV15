@@ -3227,18 +3227,13 @@ class JarvisLive:
         English and the assistant speaks another language — the greeting is
         left to the briefing, which asks the language ladder."""
         line = _greeting_line()
-        if not line:
-            # The line this project made up is in English and the assistant
-            # speaks another language: there is no fixed sentence to say, so
-            # the briefing greets instead, in the language the ladder decides.
-            if then is not None:
-                try:
-                    then()
-                except Exception as e:
-                    print(f"[JARVIS] opening after the greeting: {e!r}")
-            return
         self._greeted_with = line
         try:
+            if not line:
+                # The line this project made up is in English and the assistant
+                # speaks another language: there is no fixed sentence to say, so
+                # the briefing greets instead, in the language the ladder decides.
+                return
             spoken = getattr(self.ui, "welcome_voice", None)
             if spoken is not None and spoken.is_set():
                 # Already said, over the opening animation (main(): the launcher
