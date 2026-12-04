@@ -1638,10 +1638,13 @@ class JarvisLive:
         keys = [str(k) for k in (keys or [])]
         if not keys:
             return
-        if any(k in self._LIVE_SETTINGS for k in keys):
+        live = [k for k in keys if k in self._LIVE_SETTINGS]
+        if live:
             self.request_reconnect(keep_context=True, reason="settings")
         try:
-            self.ui.write_log(f"INFO: Settings saved — {', '.join(keys)}.")
+            if live:
+                self.ui.write_log(
+                    "INFO: The conversation is rebuilt with the new settings.")
             if "ui_scale" in keys:
                 self.ui.write_log(
                     "INFO: The interface scale is applied after the next restart.")

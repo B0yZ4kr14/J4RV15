@@ -362,6 +362,25 @@ try:
           hasattr(M.JarvisLive, "_on_settings_changed"),
           "main.py has no _on_settings_changed()")
 
+    # The window says what it SAVED; the session says what it APPLIED. Two
+    # lines saying the same thing is noise, and the log is what the user
+    # reads to find out what happened. Measured on the live app: the panel
+    # wrote "Settings saved — thinking_enabled." twice.
+    if win is not None and hasattr(M.JarvisLive, "_on_settings_changed"):
+        j2 = M.JarvisLive.__new__(M.JarvisLive)
+        j2.ui = FakeUI()
+        j2.request_reconnect = (lambda keep_context=True, reason="": None)
+        win.on_settings_changed = j2._on_settings_changed
+        CM.save_thinking_enabled(False)
+        win._apply_settings({"thinking_enabled": True})
+        check("the session does not repeat what the window already said",
+              not any("Settings saved" in line for line in j2.ui.lines),
+              str(j2.ui.lines))
+        check("it says what it did instead",
+              any("rebuilt" in line.lower() for line in j2.ui.lines),
+              str(j2.ui.lines))
+        CM.save_thinking_enabled(False)
+
     if hasattr(M.JarvisLive, "_on_settings_changed"):
         j = M.JarvisLive.__new__(M.JarvisLive)
         j.ui = FakeUI()

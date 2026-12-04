@@ -3487,12 +3487,12 @@ class MainWindow(QMainWindow):
         if not changed:
             self._log.append_log("INFO: Settings unchanged.")
             return
+        self._log.append_log(f"INFO: Settings saved — {', '.join(changed)}.")
         if self.on_settings_changed:
             try:
                 self.on_settings_changed(changed)
             except Exception as e:
                 self._log.append_log(f"ERR: Settings not applied — {e}")
-        self._log.append_log(f"INFO: Settings saved — {', '.join(changed)}.")
 
     def _preview_ui_color(self, hex_color: str):
         """Live preview — paints the whole interface the new colour (does NOT write to config)."""
