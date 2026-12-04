@@ -362,7 +362,7 @@ index 8014406..14f7fe3 100644
  
  **Data:** 1 de dezembro de 2026
  **Máquina:** Omarchy / Hyprland 0.56.2 / wlroots, XDG_SESSION_TYPE=wayland
- **Projecto:** `/home/b0yz4kr14/Projects/JARVIS/Mark60` (workspace) e
+ **Projecto:** `~/Projects/JARVIS/Mark60` (workspace) e
 -`~/.local/share/JARVIS-MarkLX/` (instalação viva)
 +`~/.local/share/J4RV15/` (instalação viva)
  **Alvo:** "Corrija, aprimore e REFATORE a instalação do JARVIS — MARK LX no host local."
@@ -530,7 +530,7 @@ index 8014406..14f7fe3 100644
  o mesmo nome que a janela leva no compositor.
  **Sem** entrada em `~/.config/autostart/`: o arranque automático está
  desligado.
-@@ -516,10 +523,10 @@ cd /home/b0yz4kr14/Projects/JARVIS/Mark60
+@@ -516,10 +523,10 @@ cd ~/Projects/JARVIS/Mark60
  .venv/bin/python tools/validate_wayland.py
  
  # a instalação

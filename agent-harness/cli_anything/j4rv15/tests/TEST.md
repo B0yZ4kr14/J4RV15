@@ -186,9 +186,9 @@ The full run:
 
 ```
 ============================= test session starts ==============================
-platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0 -- /home/b0yz4kr14/Projects/J4RV15/agent-harness/.venv/bin/python
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0 -- ~/Projects/J4RV15/agent-harness/.venv/bin/python
 cachedir: .pytest_cache
-rootdir: /home/b0yz4kr14/Projects/J4RV15/agent-harness
+rootdir: ~/Projects/J4RV15/agent-harness
 collecting ... collected 176 items
 
 cli_anything/j4rv15/tests/test_core.py::TestSafeValue::test_constant PASSED [  0%]
