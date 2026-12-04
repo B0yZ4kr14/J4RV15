@@ -371,6 +371,46 @@ The choice is made in `config/api_keys.json` through
 `memory/config_manager.py:save_speaking_language()`, never by writing the file
 by hand.
 
+## The character's wishes (`core/persona.py`)
+
+The persona is a short list of wishes, each one an ASPECT and a HOW. The HOW
+is a sentence, and often a sentence **with a list in it**, because that is
+where the exceptions live:
+
+    "... o vocabulário do Brasil: 'celular' (não 'telemóvel') ... — mas os
+     termos técnicos continuam em inglês: Download, setup, browser, login,
+     password, link, file, streaming, deploy, bug, script, build, server,
+     screenshot, plugin, prompt, token; não os traduza, diga-os em inglês
+     dentro da frase em português"
+
+**A LIMIT THAT CUTS TEXT CUTS AT A WORD BOUNDARY, AND SAYS SO.**
+`MAX_HOW` was 240 characters and `_clean()` cut with `[:limit]` — in the
+middle of a word, silently. Measured on the live persona (2026-12-03): the
+configurator's own default vocabulary instruction is 470 characters, so the
+configurator truncated its own text and lost exactly the part that named the
+terms. What was left read "... mas os termos técnicos conti", which reads
+like a rule and says nothing at all.
+
+The rule that gets eaten is the one at the end, and the end is where the
+exceptions are. So now:
+
+- one wish may be `MAX_HOW` (900) characters — a sentence with a list in it
+  fits;
+- the whole block may be `MAX_TOTAL` (4000) characters, because the block
+  goes into the instruction, which is rebuilt on every conversation;
+- a wish that does not fit is cut at a **word boundary** (`_fit()`), and the
+  cut is **reported** — in the log, and to the user through the persona tool
+  (`cut_notice()` → the `cut` fact of the outcome);
+- a persona that no longer fits the total is **refused**, not trimmed: a wish
+  quietly shortened is a wish the user believes is whole;
+- what is stored is what is read back. `_valid()` does **not** shorten the HOW
+  on load — a cut is made once, where the wish comes in, and it was reported
+  there.
+
+The same rule applies everywhere else the project cuts text the user wrote:
+cut at a word boundary, and say that you did. `memory/conversations.py` and
+`core/tasks/` already mark their cuts; the persona was the one that did not.
+
 ## Reading a binary (`core/reverse.py`)
 
 - The REA CLI and Ghidra are **external tools**, not Python packages. `core/reverse.py`
