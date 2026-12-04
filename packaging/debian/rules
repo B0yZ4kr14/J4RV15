@@ -22,27 +22,73 @@ SHAREDIR := debian/$(PKG)/usr/share/$(PKG)
 BINDIR   := debian/$(PKG)/usr/bin
 
 # The libraries this distribution does not ship.
+#
+# QUOTED, and that is not decoration. A version specifier written bare is a
+# shell redirection: "google-genai>=2.8.0,<3" makes the shell read the file
+# "=2.8.0" and the file "3". Measured 2026-12-04: the build died with
+# "/bin/sh: 1: cannot open 3: No such file". The Arch PKGBUILD quotes the
+# same list, and there it works.
+#
+# And they are the PyPI names, NOT the distribution names: "python-pptx" is
+# a PyPI name, but "python-pdfplumber", "python-sgp4" and "python-tinytuya"
+# are not — pip answered "Could not find a version that satisfies the
+# requirement" for all three (measured 2026-12-04, the same build). The
+# names that work are the ones in requirements.txt.
+#
+# THE LIST IS LONGER THAN THE ARCH ONE, and that is the point: Debian ships
+# LESS of what the app imports. Measured 2026-12-04 with apt-cache inside
+# debian:bookworm — there is no "python3-sounddevice", no "python3-mss",
+# no "python3-nvidia-ml-py" and no "python3-playwright", so those four come
+# from pip here and from the distribution there. The two packages do not
+# have to be identical; they have to each carry what their own distribution
+# is missing.
 PIP_REQUIREMENTS := \
-    google-genai>=2.8.0,<3 \
-    onnxruntime>=1.17,<2 \
-    py3langid>=0.4,<1 \
-    python-pptx>=1.0,<2 \
-    python-pdfplumber>=0.11,<1 \
-    python-sgp4>=2.23,<3 \
-    python-tinytuya>=4.0,<5 \
-    ddgs>=9,<10 \
-    youtube-transcript-api>=1.0,<2
+    'google-genai>=2.8.0,<3' \
+    'onnxruntime>=1.17,<2' \
+    'py3langid>=0.4,<1' \
+    'python-pptx>=1.0,<2' \
+    'pdfplumber>=0.11,<1' \
+    'sgp4>=2.23,<3' \
+    'tinytuya>=1.21,<2' \
+    'ddgs>=9,<10' \
+    'youtube-transcript-api>=1.0,<2' \
+    'sounddevice>=0.4,<1' \
+    'pyautogui>=0.9,<1' \
+    'pygetwindow>=0.0.9,<1' \
+    'mss>=9,<11' \
+    'nvidia-ml-py>=12,<13' \
+    'playwright>=1.40,<2'
 
 %:
 	dh $@
 
+# The program is a directory of Python modules, not a Python distribution
+# with entry points: there is nothing to configure, and nothing to build
+# either. debhelper 13 removed the distutils path that dh_auto_configure
+# used to take ("This feature was removed in compat 12"), so the step has
+# to be answered here — measured 2026-12-04: the package did not build at
+# all until this was there.
+override_dh_auto_configure:
+
 override_dh_auto_build:
-	# The code itself needs no build step.
+	# The code needs no build step: it is plain Python.
+	true
+
+override_dh_auto_install:
+	# THE PROGRAM IS COPIED HERE, AND NOT IN dh_auto_build.
+	#
+	# "dh prep" calls "dh auto clean", and "dh binary" calls "dh prep" a
+	# SECOND time - after "dh build" has already run. Everything the build
+	# step left in the staging tree is therefore wiped again before the
+	# .deb is assembled. Measured 2026-12-04: the first .deb was 85 KB and
+	# carried no /usr/lib/j4rv15 at all - the program was simply not in
+	# it. The install step is the one that runs after the LAST clean, so
+	# this is where the program has to be put.
 	install -d $(APPDIR)
 	for d in core gui plugins Plugins_Extras actions providers memory dashboard agents locales; do \
 	    if [ -d "$$d" ]; then cp -a "$$d" $(APPDIR)/; fi; \
 	done
-	for f in main.py ui.py setup.py requirements.txt; do \
+	for f in main.py ui.py setup.py requirements.txt VERSION; do \
 	    if [ -f "$$f" ]; then cp -a "$$f" $(APPDIR)/; fi; \
 	done
 	# The tests do not belong in a system package.
@@ -56,14 +102,15 @@ override_dh_auto_build:
 	for d in models locales agents; do \
 	    if [ -d "$$d" ]; then cp -a "$$d" $(SHAREDIR)/; fi; \
 	done
-	# The venv.
+	# The venv. Built HERE, at package build time, and not at install
+	# time: a package that reaches the network when it is installed is a
+	# package that fails to install on a machine without a network.
 	python3 -m venv --system-site-packages $(APPDIR)/venv
 	$(APPDIR)/venv/bin/pip install --no-cache-dir --disable-pip-version-check \
 	    $(PIP_REQUIREMENTS)
 	# Strip the bytecode caches the venv build left behind.
 	find $(APPDIR)/venv -name '__pycache__' -type d -prune -exec rm -rf {} + || true
-
-override_dh_auto_install:
+	# ── the launcher and the rest of the desktop ────────────────────────
 	install -Dm755 packaging/common/j4rv15-launcher $(BINDIR)/$(PKG)
 	install -Dm644 packaging/common/j4rv15.desktop \
 	    debian/$(PKG)/usr/share/applications/$(PKG).desktop

@@ -41,6 +41,8 @@ depends=(
     'python-google-auth-oauthlib'
     'python-send2trash'
     'python-lxml'
+    'python-opencv'
+    'python-pyperclip'
     # the desktop it draws on
     'alsa-lib'
     'libxkbcommon-x11'
@@ -49,8 +51,9 @@ depends=(
     'xcb-util-keysyms'
     'xcb-util-renderutil'
     'xcb-util-image'
-    'xcb-util-xinerama'
-    'xcb-util-icccm'
+    # Debian ships every xcb-util in one package; Arch splits it, and the
+    # wm, icccm and xinerama parts all live in "xcb-util" itself.
+    'xcb-util'
     'xcb-util-keysyms'
     'libxkbcommon'
     'wayland'
@@ -86,13 +89,19 @@ options=('!strip' '!debug')
 # package builds; everything else comes from the distribution, so the Qt,
 # numpy and audio libraries are the ones the system was built against.
 #
+# These are the PyPI names, NOT the distribution names: "python-pptx" is one,
+# but "python-pdfplumber", "python-sgp4" and "python-tinytuya" are not, and
+# pip answered "Could not find a version that satisfies the requirement" for
+# all three (measured 2026-12-04, while building the Debian package of the
+# same list). The names that work are the ones in requirements.txt.
+#
 # google-genai     the Gemini SDK
 # onnxruntime       reads the 29 MB voiceprint model
 # py3langid        the language of a typed message
 # python-pptx      the PowerPoint plugins write
-# python-pdfplumber  reads the PDFs the document tools open
-# python-sgp4      the orbital elements the satellite plugin uses
-# python-tinytuya   the smart-home plugin
+# pdfplumber       reads the PDFs the document tools open
+# sgp4             the orbital elements the satellite plugin uses
+# tinytuya         the smart-home plugin
 # ddgs             the web search the assistant falls back on
 # youtube-transcript-api  the transcripts of the YouTube plugin
 pip_requirements=(
@@ -100,11 +109,16 @@ pip_requirements=(
     'onnxruntime>=1.17,<2'
     'py3langid>=0.4,<1'
     'python-pptx>=1.0,<2'
-    'python-pdfplumber>=0.11,<1'
-    'python-sgp4>=2.23,<3'
-    'python-tinytuya>=4.0,<5'
+    'pdfplumber>=0.11,<1'
+    'sgp4>=2.23,<3'
+    'tinytuya>=1.21,<2'
     'ddgs>=9,<10'
     'youtube-transcript-api>=1.0,<2'
+    # Neither distribution ships these two. They are small, and without
+    # them the screen agent cannot move the pointer on X11 and the
+    # takeover plugins cannot read the window geometry.
+    'pyautogui>=0.9,<1'
+    'pygetwindow>=0.0.9,<1'
 )
 
 # The source is the project tree this file lives in — two levels up.
@@ -112,6 +126,13 @@ pip_requirements=(
 #   source=("https://github.com/anarcoxd/j4rv15/v${pkgver}.tar.gz")
 #   sha256sums=('...')
 _srcdir="$(cd "$startdir/../.." && pwd)"
+
+# The desktop files, the launcher, the man page, the icons and the units are
+# in packaging/common/, which is a SIBLING of this directory — one level up,
+# not inside it. Measured 2026-12-04: the first build died on the very
+# first install line, because it looked for the launcher in
+# packaging/arch/common/, which does not exist.
+_common="$(cd "$startdir/../common" && pwd)"
 
 package() {
     local appdir="$pkgdir/usr/lib/j4rv15"
@@ -124,7 +145,7 @@ package() {
     for d in core gui plugins Plugins_Extras actions providers memory dashboard agents locales; do
         [ -d "$_srcdir/$d" ] && cp -a "$_srcdir/$d" "$appdir/"
     done
-    for f in main.py ui.py setup.py requirements.txt; do
+    for f in main.py ui.py setup.py requirements.txt VERSION; do
         [ -f "$_srcdir/$f" ] && cp -a "$_srcdir/$f" "$appdir/"
     done
     # The tests do not belong in a system package.
@@ -151,30 +172,30 @@ package() {
         "${pip_requirements[@]}"
 
     # ── the launcher ───────────────────────────────────────────────────────
-    install -Dm755 "$startdir/common/j4rv15-launcher" \
+    install -Dm755 "$_common/j4rv15-launcher" \
         "$pkgdir/usr/bin/j4rv15"
 
     # ── the desktop entry, the icon, the man page, the metadata ───────────
-    install -Dm644 "$startdir/common/j4rv15.desktop" \
+    install -Dm644 "$_common/j4rv15.desktop" \
         "$pkgdir/usr/share/applications/j4rv15.desktop"
-    install -Dm644 "$startdir/common/j4rv15-autostart.desktop" \
+    install -Dm644 "$_common/j4rv15-autostart.desktop" \
         "$pkgdir/etc/xdg/autostart/j4rv15-autostart.desktop"
-    install -Dm644 "$startdir/common/j4rv15.1" \
+    install -Dm644 "$_common/j4rv15.1" \
         "$pkgdir/usr/share/man/man1/j4rv15.1"
-    install -Dm644 "$startdir/common/j4rv15.metainfo.xml" \
+    install -Dm644 "$_common/j4rv15.metainfo.xml" \
         "$pkgdir/usr/share/metainfo/j4rv15.metainfo.xml"
-    for icon in "$startdir"/common/icons/hicolor/*/apps/j4rv15.png; do
+    for icon in "$_common"/icons/hicolor/*/apps/j4rv15.png; do
         size=$(basename "$(dirname "$(dirname "$icon")")")
         install -Dm644 "$icon" \
             "$pkgdir/usr/share/icons/hicolor/$size/apps/j4rv15.png"
     done
 
     # ── the units and the udev rule ───────────────────────────────────────
-    install -Dm644 "$startdir/common/j4rv15.service" \
+    install -Dm644 "$_common/j4rv15.service" \
         "$pkgdir/usr/lib/systemd/user/j4rv15.service"
-    install -Dm644 "$startdir/common/ydotoold.service" \
+    install -Dm644 "$_common/ydotoold.service" \
         "$pkgdir/usr/lib/systemd/user/ydotoold.service"
-    install -Dm644 "$startdir/common/99-j4rv15.rules" \
+    install -Dm644 "$_common/99-j4rv15.rules" \
         "$pkgdir/usr/lib/udev/rules.d/99-j4rv15.rules"
 }
 

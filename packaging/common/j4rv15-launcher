@@ -25,6 +25,68 @@ RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 LOG_DIR="$STATE_DIR"
 LOCK="$RUNTIME_DIR/j4rv15.lock"
 
+# ── the options the man page promises ──────────────────────────────────────
+# MEASURED 2026-12-04, the first time the package was installed: the man
+# page documents --version, --check and --help, and the launcher passed
+# EVERY argument to main.py — which takes none. So "j4rv15 --check" started
+# the whole assistant instead of reporting anything, and the man page was
+# a description of a command that did not exist.
+#
+# The options are handled HERE, before anything else, so they never reach
+# the application.
+usage() {
+    cat <<'EOF'
+j4rv15 — voice assistant that hears, sees, speaks and drives the computer
+
+    j4rv15              start the assistant
+    j4rv15 --check      report what is installed and what works, and exit
+    j4rv15 --version    print the version and exit
+    j4rv15 --help       print this and exit
+
+The files live in the XDG directories: the settings in
+$XDG_CONFIG_HOME/j4rv15, the memory in $XDG_DATA_HOME/j4rv15 and the log
+in $XDG_STATE_HOME/j4rv15.
+EOF
+}
+
+version() {
+    local v=""
+    [[ -r "$APP_DIR/VERSION" ]] && v="$(tr -d '[:space:]' < "$APP_DIR/VERSION")"
+    echo "J4RV15 ${v:-unknown}"
+}
+
+# What is installed, and what works. Nothing here starts the assistant.
+check() {
+    local problems=0
+    printf 'app      %s\n' "$APP_DIR"
+    if [[ -d "$APP_DIR" ]]; then
+        printf '         the program is there\n'
+    else
+        printf '         MISSING: the program is not there\n'
+        problems=$((problems + 1))
+    fi
+    printf 'python   %s\n' "${PYTHON:-none}"
+    printf 'settings %s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/j4rv15"
+    if [[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/j4rv15/api_keys.json" ]]; then
+        printf '         the key file is there (its contents are not printed)\n'
+    else
+        printf '         no key file yet: the setup screen asks for it\n'
+    fi
+    printf 'memory   %s\n' "$DATA_DIR"
+    printf 'log      %s\n' "$STATE_DIR/j4rv15.log"
+    # The screen tools. Their absence is not a fault of the package: on
+    # X11 the assistant uses the X11 tools instead.
+    local tool
+    for tool in grim wtype hyprctl ydotool; do
+        if command -v "$tool" >/dev/null 2>&1; then
+            printf 'tool     %s: here\n' "$tool"
+        else
+            printf 'tool     %s: not here\n' "$tool"
+        fi
+    done
+    return "$problems"
+}
+
 # ── the interpreter ────────────────────────────────────────────────────────
 # The venv the package built is preferred: it holds the few libraries the
 # distro does not ship. It is created with --system-site-packages, so the
@@ -38,6 +100,21 @@ else
     echo "j4rv15: no Python interpreter found (looked for $VENV_PYTHON and python3)" >&2
     exit 1
 fi
+
+case "${1:-}" in
+    --version|-V)
+        version
+        exit 0
+        ;;
+    --check)
+        check
+        exit $?
+        ;;
+    -h|--help)
+        usage
+        exit 0
+        ;;
+esac
 
 # ── the platform ───────────────────────────────────────────────────────────
 if [[ -z "${QT_QPA_PLATFORM:-}" ]]; then

@@ -20,7 +20,6 @@ Depends:
  python3 (>= 3.11),
  python3-pyqt6,
  python3-numpy,
- python3-sounddevice,
  python3-httpx,
  python3-requests,
  python3-certifi,
@@ -42,16 +41,13 @@ Depends:
  python3-send2trash,
  python3-lxml,
  python3-av,
- alsa-lib,
- libxkbcommon-x11,
- xcb-util-cursor,
- xcb-util-wm,
- xcb-util-keysyms,
- xcb-util-renderutil,
- xcb-util-image,
- xcb-util-xinerama,
- xcb-util-icccm,
- libxkbcommon,
+ python3-opencv,
+ python3-pyperclip,
+ libasound2,
+ libportaudio2,
+ libxkbcommon0,
+ libxkbcommon-x11-0,
+ libxcb-util1,
  wayland-protocols,
  util-linux,
  bash,
@@ -60,14 +56,21 @@ Recommends:
  grim,
  wtype,
  ydotool,
- hyprland,
  wl-clipboard,
  pulseaudio-utils,
  brightnessctl,
  playerctl,
  yt-dlp,
  ffmpeg,
+# Hyprland is not in Debian bookworm (measured 2026-12-04): a package that
+# Recommends something the archive does not have warns on every install.
+# Suggests says "would be nice" and stays quiet.
+#
+# A COMMENT HERE IS ONLY A COMMENT AT COLUMN 0. Inside a field, an indented
+# line is a continuation of the field, and dpkg-gencontrol reads it as one
+# more dependency: the build died with "can't parse dependency # ...".
 Suggests:
+ hyprland,
  python3-playwright,
  ttf-dejavu,
 Description:
