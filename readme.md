@@ -210,6 +210,17 @@ the habit record stay in `memory/` and are kept out of any upload.
   A model that could lift the brake by itself would lift it in exactly the
   conversation where lifting it is wrong. (Or `j4rv15 --freio desligar` — or
   delete the file: that is what the brake being a file is for.)
+- **The brake fails closed.** "Is the brake on?" is asked by a module that
+  depends on nothing but the standard library, and a caller that cannot ask it
+  **refuses the action** instead of carrying on. Measured, with the stop file
+  present and the module that used to answer made unimportable: the old code
+  answered "the brake is not engaged" and moved the mouse anyway.
+- **The brake is on the libraries, not on the callers.** `pyautogui` and
+  Playwright — the synchronous API and the asynchronous one — are wrapped where
+  the movement happens, so a plugin that reaches for the mouse or for the
+  browser directly cannot get around it. Measured, with the brake engaged: a
+  browser action still clicked and typed in a visible Chromium, and the
+  WhatsApp plugin still sent a message.
 - **One keyboard at a time.** Two agents driving the same desktop make every
   statement about the screen meaningless, so each action takes an exclusive
   lease (`flock`) on the desktop. The second one waits and then says why it
@@ -275,6 +286,15 @@ python tools/validate_accessibility.py    # acts on a control BY NAME — 20 ok,
   over an answer stopped it — and then swallowed the next answer, unheard and
   unlogged. Fixed.
 - **Muting the microphone also stops voice interruption.**
+- **The microphone can be muted from the conversation** — *"mute the microphone"*,
+  *"unmute it"*, *"set the mic to 60%"* — and the answer says whether it landed.
+- **"I typed it" is checked, not assumed.** After typing, the field is read back and
+  the answer says whether the text arrived. A password field is never read back, and
+  on Wayland the read-back cannot work at all — so it says so, instead of reporting
+  a failure that did not happen.
+- **A plugin cannot run a tool on its own account.** That path skips the "did you
+  ask for that?" gate and the voice gate, so it has a closed list of the one tool
+  it may run; anything else is refused with a sentence the plugin can report.
 - **An empty reply is asked again, once.** A model that answers a sentence with
   nothing is told so and answers it.
 - **Forty plugins, and a decision record for each one.** `plugins/` is not empty:
@@ -661,6 +681,10 @@ Past that it is skipped and the log says so.
 **Quiet hours** hold back what nobody asked for at that moment — the check-in, the
 news watch. A reminder you set for 06:30 inside a 23:00–07:00 window still rings:
 that time was chosen on purpose.
+
+**A window that crosses midnight is a window.** A routine that runs "between 22:00
+and 01:30" fires at 01:30 — the two ends of the window are on different days, and
+reading them as one day made the routine never fire at all.
 
 The **ROUTINES** list sits behind the TASKS panel's header button: what is set up,
 when it next happens, a switch to turn each one off.
