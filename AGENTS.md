@@ -54,7 +54,11 @@ passed a syntax check and did nothing when used.
   runs under the system python), `app_process.py` (which instances are
   running, and how to stop one), `appidentity.py` (what an application is
   called here, and what must never be closed), `guard.py` (the emergency stop,
-  the desktop lease and the audit log), `tasks/` (background task
+  the desktop lease and the audit log), `stopfile.py` (the question the brake
+  is: where the STOP file is, and whether it is there — nothing but the
+  standard library, so the brake cannot be swallowed by a broken import),
+  `user_dirs.py` (the user's own folders, as this system keeps them),
+  `tasks/` (background task
   engine), `routines/`, `qt/` (the Qt binding layer)
 - `actions/` — bundled tools that drive the computer; each self-describes with
   a `TOOL` dict
@@ -400,6 +404,23 @@ by hand.
   nothing was closed"* — because the application was a child of the
   assistant. The note has to be made on **every** launch path (the plain
   binary, the terminal, macOS, Windows), not only on some of them.
+- **"I TYPED IT" IS THE KEYBOARD'S WORD, NOT THE FIELD'S.**
+  `core/screenact.py:type_text()` reads the field back afterwards
+  (`field_text()` → `text_landed()`) and says whether the text arrived.
+  Measured harm of not doing that: in a beta log the agent typed into a
+  search box, the text never arrived, and it went on as if it had. The
+  reading was written, the comparison was written, and neither was ever
+  called.
+  Two limits, both on purpose: a field that **hides** what is typed in it
+  (a password) is NOT read back — reading it would put the password in the
+  user's clipboard — so the answer there is "could not check"; and on
+  **Wayland** the read-back cannot work at all (the copy goes through X11),
+  so it says so rather than reporting a failure that did not happen.
+- **THERE IS ONE WAY TO TYPE TEXT, AND IT IS `core/screenact.py:type_text`.**
+  `actions/computer_settings.py` had a second one, which put the text on the
+  clipboard and pressed Ctrl+V. A Ctrl+V sent from an X11 program does not
+  reach a native Wayland window, so on a Wayland session that action typed
+  **nothing** and reported that it had. It now delegates.
 
 ## The brakes around the hands (`core/guard.py`)
 
@@ -470,13 +491,61 @@ explicitly: `from core.guard import brake_pyautogui`. **A new plugin that
 drives the desktop must go through `LazyModule`, or wrap the module itself** —
 a brake that lives in one call site is a brake that is missing from the next.
 
-**The parts that do not go through pyautogui.** Three kinds of change reach
+**The parts that do not go through pyautogui.** Four kinds of change reach
 the desktop by another road, and each of them asks the brake itself:
 closing an application (`core/appidentity.py:request_close`), the window
 actions of the tools (`actions/window_control.py`, and the three window
 branches of `actions/computer_settings.py` that ask wmctrl or System Events
-instead of the keyboard), and focusing a window
-(`actions/computer_control.py:_focus_window`).
+instead of the keyboard), focusing a window
+(`core/appidentity.py:focus()` — asked THERE, in the function that does it,
+and not in the callers, because `actions/open_app.py` reaches the same
+mutation by another door), and **Playwright**.
+
+**PLAYWRIGHT IS THE SECOND LIBRARY, AND THE BRAKE IS ON IT TOO.**
+`core/guard.py:brake_playwright(module)` wraps the classes that move
+something — `Mouse`, `Keyboard`, `Locator`, `Page` — in both
+`playwright.sync_api` and `playwright.async_api`, and the async methods are
+wrapped with an async wrapper so they stay awaitable. Measured: with the
+brake engaged, `actions/browser_control.py` still clicked and typed in a
+**visible** Chromium, and `plugins/_whatsapp_core.py` still sent a WhatsApp
+message — both through Playwright, which neither `screenact` nor the
+pyautogui wrap covers. The wrap is on the library, not on the call sites:
+every page, every locator, present and future.
+
+**THE QUESTION IS ASKED WHERE IT CANNOT BE SWALLOWED.**
+`core/stopfile.py` holds the path of the STOP file and the question
+`stopped()`, and it depends on **nothing but the standard library**. Every
+action asks it through there, not through `core/guard.py`.
+
+This is not tidiness. The question used to be asked like this, in five
+places:
+
+```python
+try:
+    from core import guard
+    if guard.stopped():
+        return False, guard.STOP_REASON
+except Exception:
+    pass                                # ← the brake disappeared
+```
+
+So when `core.guard` could not be imported — **a broken install, which is
+exactly when the brake matters most** — the action carried on as if the
+brake did not exist and said nothing. Measured, with the STOP file present
+and `core.guard` made unimportable: `core/screenact.py:available()`
+answered `(True, '')`. The emergency stop was **not** applied.
+
+Now the question lives in `core/stopfile.py`, which cannot be broken that
+way, and a caller that cannot import it **refuses the action** instead of
+performing it. `core/guard.py` reads the path from there, so there is ONE
+definition of it and not two. `core/_brakes_tests.py` measures this, in a
+subprocess, with the import machinery broken on purpose.
+
+**A BRAKE THAT IS MISSING IS A BRAKE THAT IS NOT THERE.** The same rule
+applies to the library wraps: `core/lazyimport.py` and
+`actions/browser_control.py` import `brake_pyautogui` / `brake_playwright`
+WITHOUT swallowing the error, so a broken install fails loudly instead of
+typing into somebody's window.
 
 **The key that reaches the brake without the assistant.** The command
 `j4rv15 --freio ligar|desligar|estado` (`tools/j4rv15.py`) is what a hotkey
@@ -529,6 +598,22 @@ recognised for sure has the action confirmed on screen first
 private data or acts on the computer declares `"guarded": True`, which puts it
 in the same list. The action tools are in
 `memory/config_manager.py:_VOICE_ID_DEFAULTS["guarded_tools"]`.
+
+**THE OLD GATE WAS A PARAMETER, AND IT WAS STILL THERE.**
+`plugins/whatsapp_call.py` decided *which contact* to ring with a parameter
+the **model** wrote: `confirm=true` meant "the user agreed", and nothing
+checked that a human ever did. That is exactly the anti-pattern this gate
+was built to replace, and it was in the one place where a wrong tap rings a
+**real person**. The question now goes on screen (`confirm.request`) and the
+model is told the question is pending; the `confirm` parameter is gone from
+the tool's vocabulary.
+
+**A PLUGIN MAY NOT RUN A TOOL ON ITS OWN ACCOUNT.** `main.py` exposes
+`player.run_tool` to the plugins, and that path does not go through the
+intent gate or the voice gate. It has its own closed list —
+`main.py:_PLUGIN_RUNNABLE` — because a path around both gates is a path
+around the question. Today the list is `("reminder",)`, which is what
+`plugins/cloud_agent.py` asks for.
 
 **THE LIST IS A FLOOR, NOT A PREFERENCE.** A stored list can add to it; it
 cannot take away from it. An install whose config was written by an older
@@ -601,6 +686,37 @@ the command the person actually typed.
 
 `core/_intent_tests.py` measures all of it, with the transport replaced: the
 answer in every shape, a string that says no, the budget, and the fail-open.
+
+## The routines, and the window that crosses midnight
+(`core/routines/rules.py`)
+
+A rule is data and every answer is "the first moment strictly after this
+one", so a scheduler that was not running at 08:00 still knows at 08:20 that
+an 08:00 routine is due. The kinds are `once`, `weekly`, `monthly` and
+`interval`.
+
+**A WINDOW THAT CROSSES MIDNIGHT IS A WINDOW THAT BELONGS TO THE DAY IT
+STARTS.** "Every night, from 10pm to 2am" is the rule a person actually
+writes, and the window runs from 22:00 on one day to 02:00 on the next. The
+code compared `start <= cand <= end` with both ends on the SAME day, so for
+that rule the comparison was never true and **the routine never fired** —
+measured: zero firings in a whole simulated week, where the same rule with a
+daytime window fired 420 times.
+
+The fix has two halves, and the second is the one that is easy to forget:
+
+- the end of the window is on the **next** day when the window crosses
+  midnight;
+- the search starts at **yesterday**, because at 01:30 the window that opened
+  at 22:00 is still open, and a search that only looked at today would say
+  "tomorrow at 22:00" and skip the 02:00 firing.
+
+The day the window belongs to is the day it **starts**, so the list of days
+applies to that day.
+
+`core/_routines_tests.py` measures it, and the file also covers the rest of
+the rules: the one-off, the weekly, the monthly on the 31st (which lands on
+the last day of a short month), and what the model's own tool call becomes.
 
 ## The Hyprland playbook, and what this project does with it
 
@@ -1016,6 +1132,12 @@ names it brings in are not knowable from the file alone.
     does not, and who hears the outcome
   - `python core/_intent_tests.py` — the "did they actually ask?" gate: the
     answer in every shape, the budget, and the fail-open
+  - `python core/_routines_tests.py` — when a rule fires, and the window that
+    crosses midnight
+  - `python core/_tasks_tests.py` — the background agent's wall: the paths it
+    may not leave, and the code it may not run
+  - `python core/_brakes_tests.py` — the brakes on the libraries, and the brake
+    holding when its own module is broken
   - `python core/_aec_tests.py` — acoustic echo cancellation
   - `python core/_audio_devices_tests.py` — which devices exist, which of them
     the app may open, and the route the sound takes through the sound server
@@ -1103,10 +1225,12 @@ names it brings in are not knowable from the file alone.
   without it creates a venv with no pip in it, and `setup.py` then dies on
   `No module named pip`.
 - The baseline measured on 2026-12-04, after the brakes arrived, after
-  the environment was rebuilt from scratch, and after the CLI-Anything
-  harness came with its own suite and its flow:
-  **1594 checks, 1594 passing** —
+  the environment was rebuilt from scratch, after the CLI-Anything
+  harness came with its own suite and its flow, and after the audit of the
+  brakes, of the routines and of the code:
+  **1726 checks, 1726 passing** —
   54 (mark60) + 51 (mark59) + 4 (names) + 25 (confirm) + 21 (intent)
+  + 56 (routines) + 33 (tasks) + 43 (brakes)
   + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
@@ -1114,6 +1238,19 @@ names it brings in are not knowable from the file alone.
   + 29 (computer_control) + 17 (open_app) + 9 (file_processor) + 13 (audio_output)
   + 46 (j4rv15) + 9 (validate_wayland) + 14 (validate_accessibility)
   + 125 (providers) + 55 (audio_devices) + 176 (the harness, pytest).
+  The `mark59` suite prints `ALL PASSED` instead of `N passed, M failed`, so
+  a runner that counts by that line counts **zero** for it: its 51 are added
+  by hand.
+  The `routines` suite is the fifty-six checks of when a rule fires: the
+  one-off, the weekly, the monthly on the 31st, and the window that crosses
+  midnight — the one that never fired at all.
+  The `tasks` suite is the thirty-three checks of the background agent's
+  wall: a path that leaves the task's folder is refused, `file_processor`
+  cannot run code, and a refusal is a refusal and not a crash.
+  The `brakes` suite is the forty-three checks of the brakes on the
+  libraries: the brake on Playwright, in both its APIs; the brake on
+  raising a window; the brake on opening an application; and the brake
+  holding when `core.guard` itself cannot be imported.
   The `names` suite is the four checks above: a name defined twice, and a name
   used that does not exist. It caught the three bugs the December refactoring
   fixed — the shadowed `foreground_pid()`, the `port` of the dashboard's
