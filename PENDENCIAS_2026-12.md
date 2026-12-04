@@ -46,69 +46,38 @@ PY
 
 ## 2. Prioridade 1 — o que já custa comportamento ao utilizador
 
-### 2.0 Dezassete módulos constroem o caminho das definições à mão
+### 2.0 Os dezassete módulos — FEITO NESTA RODADA
 
-**Este é o achado mais grave da auditoria, e é uma repetição de um defeito que
-o próprio `AGENTS.md` já documenta.**
+**Este era o achado mais grave da auditoria, e era uma repetição de um defeito
+que o próprio `AGENTS.md` já documentava.** A regra do projecto é uma frase:
+*"nunca construir um path para as definições à mão"*, e o `AGENTS.md` conta
+como foi medido o custo de a violar.
 
-A regra do projecto é uma frase: *"nunca construir um path para as definições
-à mão. `from core.paths import api_keys_file`"*. E o `AGENTS.md` conta como
-foi medido o custo de a violar: num pacote de sistema, `core/gemini.py` não
-encontrava a chave nenhuma e `main.py` levantava a excepção em cada leitura.
-
-**Dezassete módulos continuam a fazê-lo.** Todos com a mesma forma:
-
-```python
-BASE_DIR / "config" / "api_keys.json"       # ou  Path(__file__).resolve().parent.parent / "config" / ...
-```
-
-| Onde | Módulos |
-|---|---|
-| `actions/` | `computer_settings`, `desktop`, `dev_agent`, `file_processor`, `screen_processor`, `send_message`, `web_search`, `computer_control` |
-| `plugins/` | `aircraft_report`, `build_guide`, `calorie_counter`, `chat_takeover`, `discord_contact_hardened`, `gods_eye`, `planet_watch`, `upload_video`, `youtube_video` |
-
-**Medido**, num subprocesso com a instalação de sistema fingida
-(`core/_remote_tests.py` já tem o aparelho para isto):
+**Dezassete módulos construíam o caminho à mão** — oito em `actions/`, nove em
+`plugins/` — e um deles (`actions/screen_processor.py`) era também um **segundo
+escritor** do ficheiro, com `write_text` e sem o trinco. Medido, num
+subprocesso com a instalação de sistema fingida:
 
 ```
 actions.computer_settings  -> KeyError: 'gemini_api_key'
 actions.desktop             -> KeyError: 'gemini_api_key'
 actions.file_processor      -> KeyError: 'gemini_api_key'
-actions.web_search          -> KeyError: 'gemini_api_key'
-actions.dev_agent           -> KeyError: 'gemini_api_key'
-actions.computer_control    -> EMPTY
+plugins.build_guide         -> leu a configuração errada (a da árvore de código)
 ```
 
-O `KeyError` é a prova: o módulo **leu um ficheiro** — mas não o ficheiro
-onde o programa diz que as definições estão. Leu o `config/api_keys.json` da
-árvore de código, que num pacote de sistema **não existe** (a migração
-`core/paths.py:migrate_system_data()` move-o para `~/.config/j4rv15/`), e a
-leitura devolveu uma excepção ou nada.
+O `KeyError` é a prova: o módulo **leu um ficheiro** — mas não o ficheiro onde
+o programa diz que as definições estão.
 
-**Porque é que ninguém reparou:** na instalação deste utilizador
-(`~/.local/share/J4RV15/app`) o código e as definições estão **lado a lado**,
-e o caminho escrito à mão está certo. Só o **pacote de sistema** (Debian,
-Arch — `packaging/debian/rules` e `packaging/arch/PKGBUILD` escrevem o
-marcador `.system-install`) os separa. E é aí que a app fica muda: sem chave,
-sem token, com um `KeyError` a meio de uma acção.
+**Porquê ninguém reparou:** na instalação deste utilizador
+(`~/.local/share/J4RV15/app`) o código e as definições estão lado a lado, e o
+caminho escrito à mão está certo. Só o **pacote de sistema** (Debian, Arch —
+`packaging/debian/rules` e `packaging/arch/PKGBUILD` escrevem o marcador
+`.system-install`) os separa. E é aí que a app fica muda: sem chave, sem token,
+com um `KeyError` a meio de uma acção.
 
-**E há um segundo escritor.** `actions/screen_processor.py:52` — `_save_config_key()`
-— escreve o ficheiro com `write_text`, sem o trinco e sem a escrita atómica
-do `config_manager`. Num pacote de sistema essa escrita é um `PermissionError`
-(`/usr/lib/j4rv15` é do root), e a câmara nunca fica com o índice guardado.
-
-**Como resolver:** uma frase por módulo.
-
-```python
-from core.paths import api_keys_file      # o ficheiro, onde o programa decide
-from memory.config_manager import load_api_keys   # o conteúdo, já desbloqueado
-```
-
-E uma suite nova, `core/_settings_tests.py`, que faz exactamente o que este
-documento mediu: **`actions/` e `plugins/` não podem mencionar
-`api_keys.json`** — a superfície de extensão pergunta, nunca constrói. A mesma
-regra aplica-se à **origem** (`Plugins_Extras/`): uma correcção feita só em
-`plugins/` é apagada pela próxima instalação.
+**O que foi feito (ver §6):** os dezassete migrated-se, a **origem**
+(`Plugins_Extras/`) migrate-se com eles, e `core/_settings_tests.py` — a regra
+tornada executável — mantém a contagem a zero.
 
 ### 2.1 Dez definições que são lidas e nunca escritas
 
@@ -240,9 +209,9 @@ except Exception:
     pass
 ```
 
-**`get_plugin_setting` não existe.** Em `memory/config_manager.py` o que há é
-`get_plugin_config(namespace)`. A excepção é apanhada e engolida, e o código
-segue para o ramo seguinte — que é o que a própria docstring do plugin
+**`get_plugin_setting` não existia.** Em `memory/config_manager.py` o que há
+era `get_plugin_config(namespace)`. A excepção era apanhada e engolida, e o
+código seguia para o ramo seguinte — que é o que a própria docstring do plugin
 descreve como o defeito que *"já foi corrigido"*:
 
 > *"This used to look for `core.settings`, which does not exist, and then read
@@ -250,12 +219,17 @@ descreve como o defeito que *"já foi corrigido"*:
 > never ran and the file was read behind the manager's back."*
 
 O mesmo defeito, com outro nome. E o ramo seguinte **lê o ficheiro à mão**
-(`plugins/gods_eye.py:191`), o que o põe na lista do §2.0.
+(`plugins/gods_eye.py:191`), o que o punha na lista do §2.0.
 
-**Além disso:** nada escreve as preferências deste plugin. `default_mode` e
-as outras são lidas (`_setting("default_mode", "normal")`) e **nunca
+**Corrigido nesta ronda:** `get_plugin_setting(namespace, key)` existe agora em
+`memory/config_manager.py`, o plugin pergunta por ela, e o ramo que lia o
+ficheiro por conta própria desapareceu (o §2.0 trata do resto).
+
+**Ainda em aberto:** nada escreve as preferências deste plugin. `default_mode`
+e as outras são lidas (`_setting("default_mode", "normal")`) e **nunca
 escritas** — nem por `save_plugin_config("gods_eye", …)`, nem por
-`update_config`. São preferências de um plugin que não se podem mudar.
+`update_config`. São preferências de um plugin que não se podem mudar, e
+precisam de um escritor e de um ecrã — ou de uma acção que o modelo chame.
 
 ### 2.5 Um provider sem prazo próprio (corrigido nesta ronda)
 
@@ -403,24 +377,23 @@ Para não repetir trabalho, e para que ninguém tenha dúvida destes pontos:
 | **Comando de voz** para alternar `barge_in.mode` | `core/bargein.py` + `actions/set_barge_in.py` + `main.py` | 61 checks; 3 falhas contra o código antigo |
 | **OmniRoute** no catálogo, com duas entradas | `providers/llm_openai.py` | 142 checks em `providers/_tests.py` |
 | **O degrau do provider tem prazo próprio** | `core/gemini.py:PROVIDER_TIMEOUT_MS` | o teste falhava com `10000ms` e passa com `45000ms` |
+| **Os dezassete módulos com o caminho à mão** migraram-se para o resolvedor | `memory/config_manager.py` + `core/paths.py` | 21 checks em `core/_settings_tests.py`; 19 falhas contra o código antigo (`KeyError: 'gemini_api_key'`) |
+| **O segundo escritor do ficheiro** deixou de escrever | `actions/screen_processor.py` | a escrita passou por `update_config()` |
+| **O `ImportError` engolido** do `gods_eye` deixou de ser engolido | `memory/config_manager.get_plugin_setting()` | a função passou a existir |
 
 ---
 
 ## 7. A ordem que se recomenda
 
-1. **§2.0** — os dezassete módulos com o caminho à mão, e o segundo escritor
-   (`screen_processor`). É o item que mais código toca. A suite nova
-   (`core/_settings_tests.py`) é a primeira coisa a escrever: ela falla
-   hoje, e é isso que prova que apanha o caso.
-2. **§2.4** — o `ImportError` engolido em `plugins/gods_eye.py` e as
-   preferências do plugin que não se podem mudar.
-3. **§2.1** — os dez painéis que faltam. Começar por `media_resolution`
+1. **§2.1** — os dez painéis que faltam. Começar por `media_resolution`
    (custa tokens) e por `thinking_enabled` (é o que o §2.3 manda resolver).
-4. **§2.2** — o escritor de `ui_language` e a frase honesta no readme.
-5. **§2.3** — as três instruções que mandam editar o ficheiro à mão.
-6. **§3.1** — a suíte do `screenview`.
-7. **§3.3** — `outranks_us` usada no `screenact.py`, ou apagada.
-8. **§4.1 / §4.2** — limpeza: quatro escritores e três `.bak`.
+2. **§2.2** — o escritor de `ui_language` e a frase honesta no readme.
+3. **§2.3** — as três instruções que mandam editar o ficheiro à mão.
+4. **§2.4** — as preferências do `gods_eye`, que ainda não se podem mudar
+   (o `ImportError` engolido já foi corrigido).
+5. **§3.1** — a suíte do `screenview`.
+6. **§3.3** — `outranks_us` usada no `screenact.py`, ou apagada.
+7. **§4.1 / §4.2** — limpeza: quatro escritores e três `.bak`.
 
 Cada item desta lista cabe num commit. E cada um deles segue a regra do
 projecto: **o teste escreve-se antes da correcção, e corre-se contra o
