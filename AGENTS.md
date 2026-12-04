@@ -524,6 +524,30 @@ cut at a word boundary, and say that you did. `memory/conversations.py` and
   `gui/style.py` — `hud_font(size)`, `px_font(px)` — never a
   hard-coded family.
 
+## The settings, and who may write them (`memory/config_manager.py`)
+
+- **ONE WRITER.** `config/api_keys.json` is written by
+  `memory/config_manager.py` and by nothing else — never by a plugin, never
+  by a module with the path built by hand, never by writing the file.
+- **A SETTING NOBODY CAN WRITE IS NOT A SETTING.** `barge_in.mode` was in
+  the readme — "auto", "on", "off" — and `main.py:_barge_allowed()` read
+  it, and **there was no way to write it**: `save_barge_in()` existed and
+  nothing called it, and no screen offered the choice. So the value was
+  always "auto", and the two modes the readme promised could not happen. A
+  setting needs three things: a writer, something that calls it (a screen
+  or a tool), and a reader that honours it. One of the three is not a
+  setting — it is a line in a readme.
+- **AN UNKNOWN VALUE COLLAPSES TO THE DEFAULT; IT IS NEVER STORED.**
+  `save_voice()`, `save_media_resolution()`, `save_hud_style()` and
+  `save_barge_in_mode()` all do this: a value the reader does not know is a
+  setting that silently became the default.
+- **A CHOICE MADE ON SCREEN COUNTS AT ONCE.** `main.py` caches the barge-in
+  mode for five seconds, so the file is not opened on every block of audio —
+  and so a change the user has just made would wait for the cache to
+  expire. The screen tells the session
+  (`ui.on_barge_in_mode` → `main.py:_on_barge_in_mode()`) and the new mode
+  goes into the cache straight away.
+
 ## Driving the computer (`core/screenact.py`, `core/screeninput.py`)
 
 - On a **Wayland** session the computer is driven by the compositor's own
@@ -1463,6 +1487,8 @@ names it brings in are not knowable from the file alone.
     speaks in
   - `python core/_mask_tests.py` — the mask over the assistant's own windows:
     the picture a model reads is painted, the one the user asks for is not
+  - `python core/_barge_tests.py` — the interruption by voice: the writer, the
+    screen that offers it, and the mode meaning something
   - `python core/_audio_devices_tests.py` — which devices exist, which of them
     the app may open, and the route the sound takes through the sound server
   - `python -m core._clap_tests` — clap detection
