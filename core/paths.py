@@ -115,13 +115,6 @@ def state_dir() -> Path:
     return data_dir()
 
 
-def cache_dir() -> Path:
-    """The folder for things that can be thrown away at any time."""
-    if is_system_install():
-        return _xdg("XDG_CACHE_HOME", ".cache") / PRODUCT
-    return data_dir()
-
-
 def runtime_dir() -> Path:
     """The folder for things that belong to this run only (the lock)."""
     raw = os.environ.get("XDG_RUNTIME_DIR", "").strip()
@@ -149,10 +142,6 @@ def resource(*parts: str) -> Path:
 def data(*parts: str) -> Path:
     """A path under data_dir(). The parent folder is NOT created."""
     return data_dir().joinpath(*parts)
-
-
-def memory_dir() -> Path:
-    return data("memory")
 
 
 def api_keys_file() -> Path:
@@ -193,28 +182,3 @@ def migrate_system_data() -> list[str]:
     return moved
 
 
-def pip_install_argv(*packages: str) -> list[str] | None:
-    """argv that installs packages for this program, or None in a frozen build."""
-    if is_compiled():
-        return None
-    return [sys.executable, "-m", "pip", "install", *packages]
-
-
-def missing_hint(package: str) -> str:
-    """One sentence on how to get a missing package."""
-    if is_compiled():
-        return f"This version of the app does not include '{package}'."
-    return f"Install it with: pip install {package}"
-
-
-def user_python() -> str | None:
-    """A Python for running the user's own code: this one from source, else
-    whatever is on PATH (never the Microsoft Store placeholder)."""
-    if not is_compiled():
-        return sys.executable
-    import shutil
-    for name in ("python", "python3", "py"):
-        found = shutil.which(name)
-        if found and "WindowsApps" not in found:
-            return found
-    return None

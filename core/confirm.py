@@ -315,10 +315,3 @@ def withdraw(key: str) -> bool:
     return True
 
 
-def pending_since() -> Optional[float]:
-    """When (time.monotonic) the waiting question was put on screen, or None.
-    An answer that is not a press - a gesture - must have begun after it."""
-    with _lock:
-        if _pending is None or time.monotonic() - _pending.at > TIMEOUT_SECONDS:
-            return None
-        return _pending.at

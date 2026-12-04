@@ -39,11 +39,6 @@ def _notify() -> None:
             print(f"[Sensors] listener failed: {type(e).__name__}: {e}")
 
 
-def subscribe(fn: Callable[[], None]) -> None:
-    """`fn()` after every change, on whatever thread made it."""
-    _listeners.append(fn)
-
-
 def start(key: str, kind: str, stop: Optional[Callable[[], None]] = None) -> None:
     if kind not in KINDS or not key:
         return
@@ -67,15 +62,6 @@ def active() -> dict[str, list[str]]:
         for key, item in _active.items():
             out.setdefault(item["kind"], []).append(key)
     return out
-
-
-def stop_kind(kind: str) -> list[str]:
-    """Ask every feature of this kind to stop. Returns their keys."""
-    with _lock:
-        items = [(k, v) for k, v in _active.items() if v["kind"] == kind]
-    for key, item in items:
-        _ask_to_stop(key, item)
-    return [k for k, _ in items]
 
 
 def stop_all() -> list[str]:

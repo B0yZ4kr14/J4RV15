@@ -834,44 +834,6 @@ def right_click(target: Target, **kw) -> Act:
     return click(target, button="right", **kw)
 
 
-@_guarded("minimize_window", failure=False)
-def minimize_window_at(x: Optional[int] = None, y: Optional[int] = None) -> bool:
-    """Minimize the top-level window under a point (or the front window): what
-    a person does with a window in the way. Reversible - it stays open, on the
-    taskbar. Never the assistant's own window, an administrator's, or one
-    without a minimize button (a dialog). True when it was minimized.
-    Windows only; elsewhere False."""
-    if _OS != "windows":
-        return False
-    try:
-        import ctypes
-        from ctypes import wintypes
-        from core import screenview
-        user32 = ctypes.WinDLL("user32")
-        user32.WindowFromPoint.restype = wintypes.HWND
-        user32.WindowFromPoint.argtypes = (wintypes.POINT,)
-        user32.GetAncestor.restype = wintypes.HWND
-        user32.GetForegroundWindow.restype = wintypes.HWND
-        if x is None or y is None:
-            hwnd = user32.GetForegroundWindow()
-        else:
-            hwnd = user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(int(x), int(y))), 2)
-        if not hwnd or user32.IsIconic(hwnd):
-            return False
-        pid = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        if screenview.is_own_pid(int(pid.value)) or screenview.outranks_us(int(pid.value)):
-            return False
-        user32.GetWindowLongW.restype = ctypes.c_long
-        if not user32.GetWindowLongW(hwnd, -16) & 0x00020000:        # WS_MINIMIZEBOX
-            return False
-        user32.ShowWindow(hwnd, 6)                                    # SW_MINIMIZE
-        time.sleep(0.3)
-        return bool(user32.IsIconic(hwnd))
-    except Exception:
-        return False
-
-
 @_guarded("step_aside", failure=False)
 def step_aside() -> bool:
     """When the assistant's own window is in front (the user just spoke to
@@ -894,51 +856,6 @@ def step_aside() -> bool:
 
 
 SMALL_SHARE = 0.5     # a window under half the screen's width or height is "small"
-
-
-@_guarded("maximize_front", failure=False)
-def maximize_front_if_small() -> bool:
-    """Maximize the front window when it is small and can be maximized (it has
-    a maximize button) - what a person does before working in a window that
-    hides its own controls. Measured more than once: a file manager opened
-    small over a full-screen window, its ribbon collapsed, and the agent spent
-    up to ten steps there before maximizing it (2026-10-13/14). The
-    assistant's own windows and dialogs (no maximize button) are left alone.
-    True when it was maximized. Windows only; elsewhere False."""
-    if _OS != "windows":
-        return False
-    try:
-        import ctypes
-        from ctypes import wintypes
-        from core import screenview
-        user32 = ctypes.WinDLL("user32")
-        user32.GetForegroundWindow.restype = wintypes.HWND
-        hwnd = user32.GetForegroundWindow()
-        if not hwnd or user32.IsZoomed(hwnd) or user32.IsIconic(hwnd):
-            return False
-        pid = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        if screenview.is_own_pid(int(pid.value)) or screenview.outranks_us(int(pid.value)):
-            return False
-        user32.GetWindowLongW.restype = ctypes.c_long
-        style = user32.GetWindowLongW(hwnd, -16)                         # GWL_STYLE
-        if not (style & 0x00010000) or not (style & 0x00040000):        # MAXIMIZEBOX, THICKFRAME
-            return False
-        rect = wintypes.RECT()
-        user32.GetWindowRect(hwnd, ctypes.byref(rect))
-        width, height = rect.right - rect.left, rect.bottom - rect.top
-        mons = screenview.monitors()
-        screens = mons[1:] or mons
-        cx, cy = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
-        mon = next((m for m in screens if m["left"] <= cx < m["left"] + m["width"]
-                    and m["top"] <= cy < m["top"] + m["height"]), screens[0] if screens else None)
-        if not mon or (width >= SMALL_SHARE * mon["width"] and height >= SMALL_SHARE * mon["height"]):
-            return False
-        user32.ShowWindow(hwnd, 3)                                       # SW_MAXIMIZE
-        time.sleep(0.3)
-        return bool(user32.IsZoomed(hwnd))
-    except Exception:
-        return False
 
 
 @_guarded("set_value")

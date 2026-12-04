@@ -226,8 +226,3 @@ def key() -> bytes | None:
         return _key
 
 
-def forget_cached() -> None:
-    """Decide again on the next key() call (tests; a keyring unlocked later)."""
-    global _done, _key, source
-    with _lock:
-        _done, _key, source = False, None, ""

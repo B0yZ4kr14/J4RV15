@@ -248,21 +248,6 @@ def lines(items: list[dict] | None = None) -> list[str]:
     return [f"{it['aspect']}: {it['how']}" for it in (load() if items is None else items)]
 
 
-def parse_lines(text: str) -> list[dict]:
-    """The Customize panel's text box, one "aspect: how" per line. A line with
-    no colon is a wish of its own, named after its first words."""
-    out = []
-    for raw in str(text or "").splitlines():
-        line = raw.strip()
-        if not line:
-            continue
-        aspect, sep, how = line.partition(":")
-        if not sep or not how.strip():
-            aspect, how = " ".join(line.split()[:3]), line
-        out.append({"aspect": aspect, "how": _fit(how, MAX_HOW)[0]})
-    return _valid(out)
-
-
 def prompt_block(items: list[dict] | None = None, can_set: bool = True) -> str:
     """The [PERSONA] section for an instruction. `can_set` = the persona tool is
     held there (the conversation): then the section is there even when empty,

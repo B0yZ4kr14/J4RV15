@@ -377,14 +377,6 @@ def _child_state(child: subprocess.Popen) -> dict:
     return dict(getattr(child, "j4rv15_state", {}) or {})
 
 
-def _clicks(child: subprocess.Popen) -> int:
-    return int(_child_state(child).get("clicks") or 0)
-
-
-def _typed_text(child: subprocess.Popen) -> str:
-    return str(_child_state(child).get("typed") or "")
-
-
 # ---------------------------------------------------------------------------
 # 7. The applications
 # ---------------------------------------------------------------------------

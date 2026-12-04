@@ -38,5 +38,3 @@ def link(kind: str) -> str:
     return ""
 
 
-def terms_version() -> str:
-    return ""

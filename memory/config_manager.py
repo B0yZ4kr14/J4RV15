@@ -39,10 +39,6 @@ def ensure_config_dir() -> None:
         migrate_system_data()
 
 
-def config_exists() -> bool:
-    return CONFIG_FILE.exists()
-
-
 # ── Reading and writing the file ─────────────────────────────────────────────
 # Many threads use this file at once: the interface, the conversation loop,
 # plugins polling a server, background tasks. Every setter read the file,
@@ -144,10 +140,6 @@ def load_api_keys() -> dict:
 
 def get_gemini_key() -> str | None:
     return load_api_keys().get("gemini_api_key")
-
-def is_configured() -> bool:
-    key = get_gemini_key()
-    return bool(key and len(key) > 15)
 
 
 def get_assistant_name() -> str:
@@ -645,8 +637,6 @@ def save_habits(**values) -> None:
     _save_section("habits", _HABITS_DEFAULTS, values)
 
 
-
-
 @_locked
 def save_brief_enabled(enabled: bool) -> None:
     ensure_config_dir()
@@ -718,11 +708,6 @@ def get_plugin_config(namespace: str) -> dict:
     cfg = load_api_keys().get("plugin_config")
     val = cfg.get(namespace) if isinstance(cfg, dict) else None
     return dict(val) if isinstance(val, dict) else {}
-
-
-def get_plugin_setting(namespace: str, key: str, default=None):
-    """A single value from a namespace, or `default` if unset."""
-    return get_plugin_config(namespace).get(key, default)
 
 
 @_locked

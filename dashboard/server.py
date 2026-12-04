@@ -82,20 +82,6 @@ def _make_uploads_dir() -> Path:
 
 UPLOADS_DIR = _make_uploads_dir()
 
-def _get_gemini_key() -> str | None:
-    # The key is read through the config manager, which is the only reader
-    # of api_keys.json — and the only one that knows where the file lives
-    # in a system package.
-    try:
-        from memory.config_manager import get_gemini_key
-        return get_gemini_key()
-    except Exception:
-        try:
-            import json as _json
-            with open(_config_dir() / "api_keys.json", "r", encoding="utf-8") as f:
-                return _json.load(f).get("gemini_api_key")
-        except Exception:
-            return None
 
 _KEY_CHARS = [c for c in (string.ascii_uppercase + string.digits)
               if c not in ('O', 'I', 'L', '0', '1')]
@@ -565,8 +551,6 @@ def _ensure_network_access(*ports: int) -> None:
                     print(f"[Dashboard] Run manually:  sudo iptables -A INPUT -p tcp --dport {port} -j ACCEPT")
         except FileNotFoundError:
             pass  # no iptables means firewall is probably off — nothing to do
-
-
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────

@@ -1873,18 +1873,6 @@ def capabilities() -> dict:
     }
 
 
-def scale_factor() -> float:
-    """Physical pixels to logical ones, measured on this machine.
-
-    Everything in a View is already logical, so nothing needs this to CLICK.
-    It exists for the one job that runs the conversion backwards: drawing a
-    View's rectangles onto a screenshot, which is in physical pixels. Exposing
-    the measurement rather than letting the caller re-derive it keeps a single
-    answer to a question that has exactly one right answer per machine.
-    """
-    return _physical_to_logical()
-
-
 _NO_MONITOR = {"left": 0, "top": 0, "width": 0, "height": 0}
 
 
@@ -3032,45 +3020,6 @@ def look(*, budget_s: float = SCAN_BUDGET_S, allow_ocr: bool = True) -> View:
     return view
 
 
-def focused_editable() -> Optional[bool]:
-    """Is the keyboard focus in a place to write — a text field, a search or
-    address box, an editable combo box? True / False when the platform says,
-    None when it cannot tell. Never raises.
-
-    Asked of the accessibility API, in the role vocabulary of the platform
-    (UIA "Edit", AX "AXTextField"), never of a label, so it holds in every
-    language. A whole document surface is deliberately "cannot tell": select
-    all in it would select the document, not a field. The assistant's own
-    window is never an answer of True.
-    """
-    ensure_per_monitor_dpi()
-    try:
-        if _OS == "windows" and _HAS_PYWINAUTO:
-            from pywinauto.uia_defines import IUIA
-            from pywinauto.uia_element_info import UIAElementInfo
-            info = UIAElementInfo(IUIA().iuia.GetFocusedElement())
-            pid = int(getattr(info, "process_id", 0) or 0)
-            if pid and is_own_pid(pid):
-                return False
-            ctrl = str(getattr(info, "control_type", "") or "").replace(" ", "").lower()
-            if ctrl in ("edit", "combobox"):
-                return True
-            return None if ctrl in ("document", "pane", "custom", "") else False
-        if _OS == "mac" and _HAS_PYOBJC:
-            import ApplicationServices as AS
-            system = AS.AXUIElementCreateSystemWide()
-            err, node = AS.AXUIElementCopyAttributeValue(system, "AXFocusedUIElement", None)
-            if err or node is None:
-                return None
-            role = str(_ax_attr(AS, node, "AXRole") or "")
-            if role in ("AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"):
-                return True
-            return None if role in ("AXWebArea", "AXGroup", "") else False
-    except Exception:
-        return None
-    return None
-
-
 def focused_protected() -> Optional[bool]:
     """Is the focused field one that hides what is typed in it? True / False
     when the platform says, None when it cannot tell. Never raises.
@@ -3103,36 +3052,6 @@ def focused_protected() -> Optional[bool]:
     except Exception:
         return None
     return None
-
-
-def window_at(x: int, y: int) -> Optional[tuple[tuple[int, int, int, int], float]]:
-    """((left, top, width, height), scale) of the top-level window under a
-    point, in mouse units, with its display scale (1.0 = 96 dpi) - or None
-    when the platform will not say. Never raises. Windows only for now."""
-    ensure_per_monitor_dpi()
-    if _OS != "windows":
-        return None
-    try:
-        import ctypes
-        from ctypes import wintypes
-        user32 = ctypes.WinDLL("user32")
-        user32.WindowFromPoint.restype = wintypes.HWND
-        user32.WindowFromPoint.argtypes = (wintypes.POINT,)
-        user32.GetAncestor.restype = wintypes.HWND
-        hwnd = user32.WindowFromPoint(wintypes.POINT(int(x), int(y)))
-        root = user32.GetAncestor(hwnd, 2) if hwnd else None         # GA_ROOT
-        if not root:
-            return None
-        rect = wintypes.RECT()
-        if not user32.GetWindowRect(root, ctypes.byref(rect)):
-            return None
-        try:
-            dpi = int(user32.GetDpiForWindow(root)) or 96
-        except Exception:
-            dpi = 96
-        return ((rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top), dpi / 96.0)
-    except Exception:
-        return None
 
 
 _integrity_cache: dict[int, int] = {}
@@ -3191,143 +3110,6 @@ def outranks_us(pid: int) -> bool:
     if not ours:
         return False
     return not theirs or theirs > ours
-
-
-def pid_at(x: int, y: int) -> int:
-    """The process owning the top-level window under a point, 0 when unknown."""
-    if _OS != "windows":
-        return 0
-    try:
-        import ctypes
-        from ctypes import wintypes
-        user32 = ctypes.WinDLL("user32")
-        user32.WindowFromPoint.restype = wintypes.HWND
-        user32.WindowFromPoint.argtypes = (wintypes.POINT,)
-        user32.GetAncestor.restype = wintypes.HWND
-        hwnd = user32.WindowFromPoint(wintypes.POINT(int(x), int(y)))
-        root = user32.GetAncestor(hwnd, 2) if hwnd else None
-        pid = wintypes.DWORD()
-        if root:
-            user32.GetWindowThreadProcessId(root, ctypes.byref(pid))
-        return int(pid.value)
-    except Exception:
-        return 0
-
-
-def focused_field_value() -> Optional[str]:
-    """The text the focused field holds now, as the platform reports it, or
-    None. Read only to decide how to type into it - never logged."""
-    try:
-        if _OS == "windows" and _HAS_PYWINAUTO:
-            from pywinauto.uia_defines import IUIA
-            import comtypes.gen.UIAutomationClient as _UIA
-            raw = IUIA().iuia.GetFocusedElement()
-            if raw is None:
-                return None
-            pid = int(raw.CurrentProcessId or 0)
-            if pid and is_own_pid(pid):
-                return None
-            pattern = raw.GetCurrentPattern(_UIA.UIA_ValuePatternId)
-            if not pattern:
-                return None
-            return str(pattern.QueryInterface(_UIA.IUIAutomationValuePattern).CurrentValue or "")
-    except Exception:
-        return None
-    return None
-
-
-def focused_field_rect() -> Optional[tuple[int, int, int, int]]:
-    """(left, top, width, height) of the place to write that has the keyboard
-    focus now, in mouse units - or None when the focus is not in one, or the
-    platform will not say. Never raises.
-
-    For "type into X" when X already has the keyboard: a rename box opened
-    with F2 holds the old name SELECTED, and clicking into it first drops the
-    selection, so the new name was typed after the old one ("bbudget",
-    measured). A person types straight away; so does the agent when the
-    focused field is where it aims.
-    """
-    ensure_per_monitor_dpi()
-    try:
-        if _OS == "windows" and _HAS_PYWINAUTO:
-            from pywinauto.uia_defines import IUIA
-            raw = IUIA().iuia.GetFocusedElement()
-            from pywinauto.uia_element_info import UIAElementInfo
-            info = UIAElementInfo(raw)
-            pid = int(getattr(info, "process_id", 0) or 0)
-            ctrl = str(getattr(info, "control_type", "") or "").replace(" ", "").lower()
-            if (pid and is_own_pid(pid)) or ctrl not in ("edit", "combobox"):
-                return None
-            r = raw.CurrentBoundingRectangle
-            width, height = int(r.right - r.left), int(r.bottom - r.top)
-            return (int(r.left), int(r.top), width, height) if width > 0 and height > 0 else None
-        if _OS == "mac" and _HAS_PYOBJC:
-            import ApplicationServices as AS
-            system = AS.AXUIElementCreateSystemWide()
-            err, node = AS.AXUIElementCopyAttributeValue(system, "AXFocusedUIElement", None)
-            if err or node is None:
-                return None
-            if str(_ax_attr(AS, node, "AXRole") or "") not in (
-                    "AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"):
-                return None
-            position, size = _ax_attr(AS, node, "AXPosition"), _ax_attr(AS, node, "AXSize")
-            ok_p, point = AS.AXValueGetValue(position, AS.kAXValueCGPointType, None)
-            ok_s, extent = AS.AXValueGetValue(size, AS.kAXValueCGSizeType, None)
-            if ok_p and ok_s and extent.width > 0 and extent.height > 0:
-                return int(point.x), int(point.y), int(extent.width), int(extent.height)
-    except Exception:
-        return None
-    return None
-
-
-def wait_stable(*, timeout_s: float = 6.0, quiet_s: float = 0.35,
-                poll_s: float = 0.12, budget_s: float = SCAN_BUDGET_S,
-                stop: Optional[threading.Event] = None) -> View:
-    """Wait until the screen stops moving, then return what it settled on.
-
-    THIS REPLACES SLEEPING FOR A FIXED TIME, WHICH IS ALWAYS WRONG TWICE
-        A constant wait is too long on a dialog that appeared instantly and too
-        short on an application that is still starting. Both cost more than the
-        polling does: the first wastes a second of every step, and the second
-        acts on a screen that has since changed, which is the misclick this
-        whole design exists to prevent.
-
-    A screen is settled when the same digest is read for `quiet_s`. If it never
-    settles — a video is playing, a spinner is turning — the last reading is
-    returned anyway when `timeout_s` runs out, because refusing to act on a
-    page with an animation on it would refuse to act on most of the web.
-    """
-    deadline = time.monotonic() + max(0.2, timeout_s)
-    last = look(budget_s=budget_s)
-    stable_since = time.monotonic()
-
-    while time.monotonic() < deadline:
-        if stop is not None and stop.is_set():
-            return last
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            break
-        # NEVER POLL FASTER THAN THE SCAN ITSELF TAKES
-        #
-        # A fixed 120 ms gap is fine when a look costs 20 ms and ruinous when it
-        # costs 900: the gap between scans stays constant while the scans grow,
-        # so the machine ends up spending nearly all of its time reading the
-        # screen. Waiting at least as long as the last look took caps that at
-        # roughly half, which is the difference between a busy application and a
-        # stiff one — and it adapts by itself to a heavy window without anybody
-        # tuning a constant per application.
-        gap = max(poll_s, last.scan_ms / 1000.0)
-        time.sleep(min(gap, max(0.01, remaining)))
-
-        current = look(budget_s=budget_s)
-        if current.stable_digest and current.stable_digest == last.stable_digest:
-            if time.monotonic() - stable_since >= quiet_s:
-                return current
-        else:
-            stable_since = time.monotonic()
-        last = current
-
-    return last
 
 
 # ---------------------------------------------------------------------------

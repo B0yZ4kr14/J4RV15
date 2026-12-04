@@ -395,11 +395,6 @@ _depth = 0
 _depth_lock = threading.Lock()
 
 
-def _depth_now() -> int:
-    with _depth_lock:
-        return _depth
-
-
 def _take(timeout: float, action: str):
     """Take the lease. Returns a handle, or None when somebody else holds it."""
     global _depth

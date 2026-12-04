@@ -267,17 +267,6 @@ def _pin_matches(typed: str, saved: dict) -> bool:
     return hmac.compare_digest(got, str(saved.get("hash") or ""))
 
 
-def _saved_licence() -> str:
-    """Kept for the name: Jarvis has no licence key."""
-    return ""
-
-
-def fallback_name() -> str:
-    """What "unlock another way" takes here, in words a plugin can say
-    (Torvis has no such call and says "licence key")."""
-    return "unlock PIN"
-
-
 def fallback_available() -> bool:
     """A PIN is set, so "unlock another way" can be offered."""
     return has_pin()
@@ -340,13 +329,3 @@ def can_speak() -> bool:
         return False
 
 
-def _reset_for_tests() -> None:
-    global _ui, _can_speak
-    with _lock:
-        _holds.clear()
-        _screen.clear()
-        _on_release.clear()
-        _tries.update(wrong=0, until=0.0)
-    _ui = None
-    _can_speak = lambda: False
-    _ui_ready.clear()

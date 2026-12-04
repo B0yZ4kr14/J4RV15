@@ -191,12 +191,6 @@ def search_results(query: str, max_results: int = 6, region: str = "") -> list[d
     return _ddg_search(query, max_results=max_results)
 
 
-def news_results(query: str, max_results: int = 8, region: str = "", language: str = "") -> list[dict]:
-    """[{title, snippet, url, source}] of news articles (a web search when
-    there is no news for it)."""
-    return _ddg_news(query, max_results=max_results)
-
-
 def image_results(query: str, max_results: int = 12) -> list[dict]:
     """[{title, url, source, image}] — `image` is the picture's own address."""
     return _ddg_images(query, max_results=max_results)
@@ -235,44 +229,6 @@ def _format_news(query: str, results: list[dict]) -> str:
 
 
 # ── Briefing helper ────────────────────────────────────────────────────────────
-
-def _gemini_headlines(n: int = 5) -> tuple[list[str], str]:
-    """
-    Fetches current headlines via Gemini grounded search.
-    Optimised for speed: minimal prompt + strict token cap.
-    Returns (headline_list, raw_text_for_display).
-    """
-    import re
-    from core import gemini
-
-    response = gemini.call(
-        f"Current world news: {n} headlines. Numbered list, titles only.",
-        tier=gemini.SEARCH,
-        config={"tools": [{"google_search": {}}]},
-        timeout_ms=30_000,
-    )
-    if response is None:
-        return [], ""
-
-    raw = ""
-    for part in response.candidates[0].content.parts:
-        if hasattr(part, "text") and part.text:
-            raw += part.text
-
-    headlines = []
-    for line in raw.strip().split("\n"):
-        line = line.strip()
-        if not line:
-            continue
-        # Only accept lines that begin with a number — skips preamble/closing sentences
-        if not re.match(r'^[\d]+[.\)\-]', line):
-            continue
-        clean = re.sub(r'^[\d]+[.\)\-]\s*', '', line)
-        clean = re.sub(r'^\*+\s*',          '', clean).strip()
-        if clean and len(clean) > 10:
-            headlines.append(clean)
-
-    return headlines[:n], raw.strip()
 
 
 # ── Modes ──────────────────────────────────────────────────────────────────────

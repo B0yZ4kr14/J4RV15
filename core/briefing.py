@@ -39,17 +39,6 @@ def language(options: dict | None, remembered: str = "") -> tuple[str, str]:
 DEFAULT_TOPIC = "top world news today"
 
 
-def news_query(topic: str, country: str = "", language: str = "") -> str:
-    """What to search the news for. A topic the user chose is searched as they
-    said it. The default is an English phrase, and asked with a language and a
-    country it found no news at all (Turkish, 2026-10-25), while the plain
-    "news" brought that country's headlines in its language."""
-    topic = " ".join(str(topic or "").split())
-    if (not topic or topic == DEFAULT_TOPIC) and (country or language):
-        return "news"
-    return topic or DEFAULT_TOPIC
-
-
 def country() -> str:
     """Where the user lives (ISO code), or "" when the system does not say."""
     try:

@@ -304,18 +304,6 @@ def _fmt(d: date, r: dict, name: str) -> str:
     return f"{d} {r.get('t', '')}{where} — " + " / ".join(parts)
 
 
-def recent_lines(n: int = 8, name: str = "JARVIS") -> list[str]:
-    """The last `n` exchanges, newest last, from either body."""
-    flush(1.0)
-    out: list[str] = []
-    for d in reversed(days()[-3:]):
-        rows = _read_jsonl(DIR / f"{d}.jsonl")
-        out = [_fmt(d, r, name) for r in rows] + out
-        if len(out) >= n:
-            break
-    return out[-n:]
-
-
 def _clip(text: str, n: int) -> str:
     text = " ".join(str(text).split())
     return text if len(text) <= n else text[:n - 1] + "…"

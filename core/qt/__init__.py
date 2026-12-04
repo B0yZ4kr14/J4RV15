@@ -20,7 +20,6 @@ WHY PySide6 IS ACCEPTED ANYWAY
     folder of Python modules, a .deb and an Arch package — so PyQt6 is what
     they carry, and what every install on this machine runs.
 
-WHY PyQt6 IS STILL ACCEPTED
     An open-source install that updates its code but not its packages has
     PyQt6 and no PySide6. It keeps working: the fallback is automatic. Both
     bindings expose the same Qt 6 classes; the differences the app touches are
@@ -91,27 +90,6 @@ def image_buffer(img):
     if hasattr(ptr, "setsize"):
         ptr.setsize(img.sizeInBytes())
     return ptr
-
-
-def set_uniform(program, name: str, *values) -> None:
-    """QOpenGLShaderProgram.setUniformValue that means the same in both bindings.
-
-    Python has one number type where GLSL has two, so a bare `1.0` or `0` has
-    to be routed by hand. PyQt6 picks the float or int overload from the value's
-    type. PySide6 does not accept `(str, float)` at all, and takes `(str, 0)` —
-    silently — as the QColor overload, which sets a sampler to a colour. Going
-    through the uniform's location and PySide6's explicit `setUniformValue1f` /
-    `1i` makes a float a float and an int an int in either binding.
-    """
-    loc = program.uniformLocation(name)
-    if len(values) == 1 and type(values[0]) in (int, float):
-        value = values[0]
-        single = getattr(program, "setUniformValue1i" if type(value) is int
-                         else "setUniformValue1f", None)
-        if single is not None:
-            single(loc, value)
-            return
-    program.setUniformValue(loc, *values)
 
 
 # ── PyQt6 names for plugins written against it ────────────────────────────────
