@@ -257,6 +257,19 @@ class TestCall(TestCLISubprocess):
         assert data["would_run"] is True
         assert data["tool"] == "quiz"
 
+    def test_the_discovery_noise_stays_off_the_stderr(self):
+        """The app prints a traceback for every module it cannot import.
+
+        Three of the modules in `actions/` are helpers rather than tools, and
+        the harness's own environment does not carry the app's dependencies.
+        An agent reading stderr would be reading somebody else's noise.
+        """
+        result = self._run(["call", "emergency_stop", "--set", "action=status",
+                            "--json"])
+        assert result.returncode == 0
+        assert result.stderr == "", result.stderr
+        assert "status=done action=emergency_stop" in result.stdout
+
     def test_a_guarded_tool_asks_for_the_confirmation(self):
         result = self._run(["call", "disk_map", "--json"], check=False)
         assert result.returncode != 0

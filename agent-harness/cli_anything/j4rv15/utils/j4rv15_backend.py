@@ -20,7 +20,9 @@ WHICH APP
 """
 from __future__ import annotations
 
+import contextlib
 import importlib
+import io
 import json
 import os
 import subprocess
@@ -204,10 +206,18 @@ class Backend:
             return registry.run(item["name"], parameters)
         from core import action_loader
 
-        registry = action_loader.discover_actions(self.actions_dir, logger=lambda _m: None)
+        # The app prints a traceback for every module it cannot import, and
+        # three of the modules in `actions/` are helpers rather than tools.
+        # The harness knows which tool it wants, so the noise is captured
+        # instead of printed — and it comes back in the answer when it is the
+        # thing that matters.
+        noise = io.StringIO()
+        with contextlib.redirect_stderr(noise):
+            registry = action_loader.discover_actions(self.actions_dir,
+                                                      logger=lambda _m: None)
         if registry.has(item["name"]):
             return registry.run(item["name"], parameters)
-        return self._run_in_app(item["name"], parameters)
+        return self._run_in_app(item["name"], parameters, noise.getvalue())
 
     def app_python(self) -> str | None:
         """The interpreter the assistant itself runs with, when it has one.
@@ -233,12 +243,15 @@ class Backend:
             return candidate
         return None
 
-    def _run_in_app(self, name: str, parameters: dict[str, Any]) -> str:
+    def _run_in_app(self, name: str, parameters: dict[str, Any],
+                    noise: str = "") -> str:
         """Run an action in the assistant's own interpreter."""
         python = self.app_python()
         if not python:
+            detail = noise.strip().splitlines()[-1] if noise.strip() else ""
             return (f"Action '{name}' is not available in this environment, and "
-                    f"the assistant's own interpreter was not found.")
+                    f"the assistant's own interpreter was not found."
+                    + (f" Last: {detail[:200]}" if detail else ""))
         script = Path(__file__).with_name("app_runner.py")
         try:
             finished = subprocess.run(
