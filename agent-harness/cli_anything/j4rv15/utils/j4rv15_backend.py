@@ -21,10 +21,14 @@ WHICH APP
 from __future__ import annotations
 
 import importlib
+import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+
+from . import app_runner
 
 
 class AppError(RuntimeError):
@@ -173,6 +177,81 @@ class Backend:
         """The redacted audit log: the shape of every action, never its content."""
         self._ensure()
         return self.guard.read(limit)
+
+    def run_tool(self, item: dict[str, Any], parameters: dict[str, Any]) -> str:
+        """Run one action or plugin through the assistant's own registries.
+
+        The assistant keeps two registries: `actions/` are the tools the model
+        may call, `plugins/` are the skills. The harness reaches them through
+        the same loaders the app uses, so a tool that runs here runs there —
+        and it answers in the assistant's own vocabulary, not in the harness's.
+
+        An action that cannot be IMPORTED here — it needs one of the
+        assistant's dependencies, and the harness's own environment does not
+        carry them — is run in the interpreter the assistant runs with. The
+        answer has to be the same one the assistant would give, and that is
+        the environment where the action really works.
+        """
+        root = str(self.root)
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        if item.get("kind") == "plugin":
+            from core import plugin_loader
+
+            registry = plugin_loader.discover_plugins(
+                self.plugins_dir, set(), logger=lambda _m: None
+            )
+            return registry.run(item["name"], parameters)
+        from core import action_loader
+
+        registry = action_loader.discover_actions(self.actions_dir, logger=lambda _m: None)
+        if registry.has(item["name"]):
+            return registry.run(item["name"], parameters)
+        return self._run_in_app(item["name"], parameters)
+
+    def app_python(self) -> str | None:
+        """The interpreter the assistant itself runs with, when it has one.
+
+        The assistant keeps its dependencies in its own virtual environment.
+        `J4RV15_APP_PYTHON` overrides the search, the same way
+        `J4RV15_APP_ROOT` overrides the tree.
+        """
+        given = os.environ.get("J4RV15_APP_PYTHON", "").strip()
+        if given:
+            candidate = Path(given).expanduser()
+            return str(candidate) if candidate.is_file() else None
+        # The app's own rule about its interpreter lives in the app's tree, so
+        # the tree has to be on the path before it can be asked.
+        self._ensure()
+        try:
+            from core import code_checks
+
+            candidate = code_checks._project_python(self.root)
+        except Exception:  # noqa: BLE001 - the app's rule is a nicety, not a need
+            candidate = ""
+        if candidate and Path(candidate).is_file() and candidate != sys.executable:
+            return candidate
+        return None
+
+    def _run_in_app(self, name: str, parameters: dict[str, Any]) -> str:
+        """Run an action in the assistant's own interpreter."""
+        python = self.app_python()
+        if not python:
+            return (f"Action '{name}' is not available in this environment, and "
+                    f"the assistant's own interpreter was not found.")
+        script = Path(__file__).with_name("app_runner.py")
+        try:
+            finished = subprocess.run(
+                [python, str(script), str(self.root), name, json.dumps(parameters)],
+                capture_output=True, text=True, timeout=180,
+            )
+        except subprocess.TimeoutExpired:
+            return f"Action '{name}' did not answer in the assistant's interpreter in time."
+        for line in finished.stdout.splitlines():
+            if line.startswith(app_runner.MARKER):
+                return line[len(app_runner.MARKER):]
+        return (f"Action '{name}' did not answer in the assistant's interpreter: "
+                f"{finished.stderr.strip()[:200]}")
 
     def running_instances(self) -> list[int]:
         self._ensure()

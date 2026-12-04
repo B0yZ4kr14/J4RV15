@@ -50,9 +50,21 @@ cli-anything-j4rv15 instructions list     # the guide, the prompt, the agents
 cli-anything-j4rv15 freio status          # the emergency stop
 cli-anything-j4rv15 call disk_map --dry-run
 cli-anything-j4rv15 preview capture       # a bundle of the real state
+cli-anything-j4rv15 --json flow run       # one complete pass, in segments
 ```
 
 Every command takes `--json`, so an agent never has to read a table.
+
+### The flow
+
+`flow run` walks the whole path in one pass and answers with the evidence of
+each segment: what the assistant is, what it offers, one real action run
+through its own registry, the brake engaged and given back, and the same
+ground through the interactive session.
+
+The `freio` segment is the only one that writes anything — the brake's own
+file — and it gives the brake back before it returns. If the brake was
+already on when the flow started, the segment does not touch it.
 
 ### The brake is the wall
 
@@ -82,8 +94,10 @@ cli_anything/j4rv15/
 │   ├── catalog.py    the tools, read from the assistant's own declarations
 │   ├── instructions.py  the guide, the prompt, the agents, the docs
 │   ├── session.py    what was done, and what can be taken back
-│   └── preview.py    preview-bundle/v1 bundles of the real state
+│   ├── preview.py    preview-bundle/v1 bundles of the real state
+│   └── flow.py       one complete pass through the assistant, in segments
 └── utils/
     ├── j4rv15_backend.py  the real assistant, loaded
+    ├── app_runner.py      one action, in the assistant's own interpreter
     └── repl_skin.py       the shared REPL skin
 ```

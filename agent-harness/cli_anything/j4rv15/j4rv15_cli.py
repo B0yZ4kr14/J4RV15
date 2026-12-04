@@ -26,7 +26,7 @@ from typing import Any
 import click
 
 from . import __version__
-from .core import catalog, instructions, preview, session
+from .core import catalog, flow, instructions, preview, session
 from .utils import j4rv15_backend
 from .utils.repl_skin import ReplSkin
 
@@ -81,6 +81,7 @@ def cli(ctx: click.Context, json_output: bool, app_root: str | None) -> None:
     freio               the emergency stop: status, engage, release
     call                run one tool, with the brake's rules
     preview             publish a bundle of the assistant's real state
+    flow                one complete pass through the assistant, in segments
     """
     ctx.ensure_object(dict)
     ctx.obj["json"] = json_output
@@ -153,6 +154,70 @@ def status_cmd(ctx: click.Context, cmd_json: bool) -> None:
         click.echo(f"state : {payload['state_dir']}")
 
     emit(ctx, data, human)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  flow
+# ─────────────────────────────────────────────────────────────────────────────
+@cli.group("flow")
+def flow_group() -> None:
+    """A complete pass through the assistant, in segments.
+
+    The flow reads the assistant's real state, runs one of its real actions,
+    engages the brake and takes it off again, and repeats the ground through
+    the interactive session. The `freio` segment is the only one that writes
+    anything, and it always gives the brake back before it returns.
+    """
+
+
+@flow_group.command("list")
+@_json_option
+@click.pass_context
+def flow_list(ctx: click.Context, cmd_json: bool) -> None:
+    """The segments the flow is made of."""
+    _resolve_json(ctx, cmd_json)
+    payload = {"segments": flow.SEGMENTS}
+
+    def human(data: dict[str, Any]) -> None:
+        skin = ReplSkin("j4rv15", version=HARNESS_VERSION)
+        skin.table(["segment", "what it does", "what it proves"],
+                   [[item["name"], item["title"], item["proves"]]
+                    for item in data["segments"]])
+
+    emit(ctx, payload, human)
+
+
+@flow_group.command("run")
+@click.option("--segment", "segments", multiple=True, metavar="NAME",
+              help="Only these segments. May be given more than once.")
+@click.option("--reason", default="",
+              help="Why the flow engages the brake.")
+@_json_option
+@click.pass_context
+def flow_run(ctx: click.Context, segments: tuple[str, ...], reason: str,
+             cmd_json: bool) -> None:
+    """Run the flow against the real assistant."""
+    _resolve_json(ctx, cmd_json)
+    report = flow.run_flow(app_root=_app_root(ctx), segments=list(segments),
+                           reason=reason)
+    session.record("flow run", {"segments": list(segments)},
+                   outcome="ok" if report["ok"] else "failed")
+
+    def human(data: dict[str, Any]) -> None:
+        skin = ReplSkin("j4rv15", version=HARNESS_VERSION)
+        skin.table(["segment", "status", "what happened"],
+                   [[item["segment"], item["status"], item["detail"]]
+                    for item in data["segments"]])
+        for item in data["segments"]:
+            if item["status"] == "failed" and item.get("console"):
+                click.echo("")
+                click.echo(f"--- {item['segment']} said:")
+                click.echo(item["console"])
+        click.echo("")
+        click.echo("flow: " + ("every segment held" if data["ok"]
+                                else "something did not hold"))
+
+    emit(ctx, report, human)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -619,22 +684,7 @@ def call_cmd(ctx: click.Context, tool: str, assignments: tuple[str, ...],
 def _run_tool(backend: j4rv15_backend.Backend, item: dict[str, Any],
               parameters: dict[str, Any]) -> str:
     """Run a tool through the assistant's own registries."""
-    import importlib
-
-    root = str(backend.root)
-    if root not in sys.path:
-        sys.path.insert(0, root)
-    if item["kind"] == "plugin":
-        from core import plugin_loader
-
-        registry = plugin_loader.discover_plugins(
-            backend.plugins_dir, set(), logger=lambda _m: None
-        )
-        return registry.run(item["name"], parameters)
-    from core import action_loader
-
-    registry = action_loader.discover_actions(backend.actions_dir, logger=lambda _m: None)
-    return registry.run(item["name"], parameters)
+    return backend.run_tool(item, parameters)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -655,6 +705,8 @@ REPL_HELP = {
     "session show": "what this harness did",
     "session undo --yes": "take back the last reversible action",
     "preview capture": "publish a bundle of the real state",
+    "flow run": "one complete pass through the assistant, in segments",
+    "flow list": "the segments of that pass",
     "call <tool> --set k=v": "run one tool",
     "help": "this list",
     "exit": "leave",
