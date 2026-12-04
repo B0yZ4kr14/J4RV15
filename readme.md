@@ -134,7 +134,9 @@ the habit record stay in `memory/` and are kept out of any upload.
   playing — the reply is not a millisecond later.
 - `barge_in.mode`: `auto` (after it has heard the room for a few sentences), `on`,
   `off`. With speakers much louder at the microphone than you are, it waits for
-  you to be clearly louder rather than guess.
+  you to be clearly louder rather than guess. It is changed in **CONTROLS**, in
+  the window — **✋ INTERRUPT BY VOICE** — and the new mode counts at once, not
+  five seconds later.
 - **Microphones that process the sound** (noise removal, AI voice filters) return
   the assistant's voice so changed that no canceller can subtract it. The room's
   echo is then judged by how loud it comes back — learned only from moments when
@@ -1161,7 +1163,7 @@ So there are two players running together, with a timer that corrects any drift 
 The microphone is open while a video plays, so the moment you turn the sound on, JARVIS starts answering the film. The mic now mutes itself when the video's sound goes on and unmutes when it goes off — and it says so in the activity log rather than going deaf silently.
 
 #### 🎛 Two drawers instead of one
-⚙ **SETUP** holds the things you set once — remote control, desktop shortcut, auto-start and customisation. 🎛 **CONTROLS** holds the switches you flick daily — fullscreen, morning brief, wake word, sleep, push-to-talk, HUD style. Only one is open at a time, and each sits under its own header button.
+⚙ **SETUP** holds the things you set once — remote control, desktop shortcut, auto-start and customisation. 🎛 **CONTROLS** holds the switches you flick daily — fullscreen, morning brief, wake word, sleep, push-to-talk, interruption by voice, HUD style. Only one is open at a time, and each sits under its own header button.
 
 The panel used to stutter when it opened, and the obvious explanation — too many buttons — was wrong. Measured, the **first** wake-word state check took **2.104 seconds**, because it imported `openwakeword` on the UI thread the moment the drawer was built. That import now happens off-thread at boot, and the drawer opens instantly whether it has six buttons or sixteen.
 
