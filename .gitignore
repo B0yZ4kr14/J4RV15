@@ -50,6 +50,12 @@ dist/
 *.egg-info/
 .eggs/
 
+# The pytest cache of the CLI-Anything harness. It hides itself from git with
+# a .gitignore of its own, but the release reader only reads THIS file, so
+# without the rule below the cache would be published and installed with the
+# app.
+.pytest_cache/
+
 # ── Virtual environments ──────────────────────────────────────────────────────
 .venv/
 venv/
