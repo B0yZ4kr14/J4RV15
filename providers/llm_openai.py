@@ -143,6 +143,12 @@ PRESETS: dict[str, str] = {
     "Cerebras":             "https://api.cerebras.ai/v1",
     "MiniMax":              "https://api.minimax.io/v1",
     "Google Gemini":        "https://generativelanguage.googleapis.com/v1beta/openai",
+    # OmniRoute is a ROUTER that runs on this machine and puts many models
+    # behind one key. It speaks the OpenAI dialect, so it is one more service
+    # here — and its aliases are the reason it is worth having: "auto/best-
+    # coding" is the model that writes code best, and the coding slot wants
+    # exactly that.
+    "OmniRoute":            "http://127.0.0.1:20128/v1",
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -238,6 +244,19 @@ CATALOG = (
     {"id": "cerebras",   "label": "Cerebras",
      "note": "cloud · needs a key", "local": False,
      "values": {"base_url": PRESETS["Cerebras"], **_CLOUD}},
+    # The gateway on this machine, twice. ONE service carries ONE model, and
+    # the two slots want different ones: the background slot wants a general
+    # model, the coding slot wants the one that writes code best. One entry
+    # would force one of them to be wrong.
+    {"id": "omniroute",  "label": "OmniRoute",
+     "note": "gateway on this machine · many models behind one key", "local": False,
+     "values": {"base_url": PRESETS["OmniRoute"], **_CLOUD,
+                "model": "auto/best-chat"}},
+    {"id": "omniroute-coding", "label": "OmniRoute (code)",
+     "note": "gateway on this machine · the model that writes code best",
+     "local": False,
+     "values": {"base_url": PRESETS["OmniRoute"], **_CLOUD,
+                "model": "auto/best-coding"}},
     {"id": "custom",     "label": "Something else",
      "note": "type the address yourself", "local": None,
      "values": {}},

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 import threading
 import time
@@ -1433,6 +1434,95 @@ async def test_talking_over_it_keeps_the_next_answer():
     await scenario("read my notes", "tool", "cut while a tool runs")
 
 
+def test_the_omniroute_gateway():
+    """OmniRoute, as one of the services the panel offers.
+
+    OmniRoute is a router that runs on this machine and puts many models
+    behind one key. What makes it worth having here is its aliases:
+    "auto/best-coding" is the model that writes code best, and the coding
+    slot wants exactly that — while the background slot wants a general one.
+
+    The panel gives ONE service ONE model, so the two slots need two entries
+    of the same gateway; a single entry would make one of them wrong.
+    """
+    from providers import llm_openai
+
+    entries = {e["id"]: e for e in llm_openai.CATALOG}
+    check("the catalogue offers the gateway", "omniroute" in entries,
+          sorted(entries))
+    if "omniroute" not in entries:
+        return
+
+    one = entries["omniroute"]
+    url = str((one.get("values") or {}).get("base_url") or "")
+    check("it is the gateway on this machine",
+          url.startswith("http://127.0.0.1:"), url)
+    check("and it speaks the dialect the providers speak",
+          url.endswith("/v1"), url)
+    check("the address is offered as a preset",
+          url in llm_openai.PRESETS.values(), url)
+    check("the general entry starts on the general model",
+          (one.get("values") or {}).get("model") == "auto/best-chat",
+          str((one.get("values") or {}).get("model")))
+
+    code = entries.get("omniroute-coding")
+    check("and there is a second one for the code", code is not None,
+          sorted(entries))
+    if code:
+        values = code.get("values") or {}
+        check("the second one writes code",
+              values.get("model") == "auto/best-coding",
+              str(values.get("model")))
+        check("both are the same gateway",
+              values.get("base_url") == url, str(values.get("base_url")))
+        check("and they are two services, so the slots can differ",
+              code["id"] != one["id"], "")
+
+    # The tool budget: the models behind the gateway are big ones, and a
+    # budget meant for a small local model would hide half the tools.
+    for eid in ("omniroute", "omniroute-coding"):
+        values = entries.get(eid, {}).get("values") or {}
+        check(f"{eid} is given no tool limit",
+              not str(values.get("max_tools") or "").strip(),
+              str(values.get("max_tools")))
+
+
+def test_the_omniroute_gateway_is_offered_for_the_right_slots():
+    """The gateway has to be REACHABLE from the panel, not only in the
+    catalogue: a service nobody can pick is a line in a list."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:
+        from core.qt.QtWidgets import QApplication
+        import ui as UI
+    except Exception as e:
+        check("the providers panel can be built", False, f"{type(e).__name__}: {e}")
+        return
+    _app = QApplication.instance() or QApplication([])
+    try:
+        panel = UI.ProvidersOverlay()
+    except Exception as e:
+        check("the providers panel can be built", False, f"{type(e).__name__}: {e}")
+        return
+    try:
+        for name in ("_sidecar_combo", "_coding_combo"):
+            box = getattr(panel, name, None)
+            if box is None:
+                check(f"{name} exists", False, "no such dropdown")
+                continue
+            ids = [box.itemData(i) for i in range(box.count())]
+            check(f"the gateway is offered for {name}",
+                  any(str(i).endswith("@omniroute") for i in ids),
+                  str(ids)[:220])
+        coding = getattr(panel, "_coding_combo", None)
+        codes = [coding.itemData(i) for i in range(coding.count())] \
+            if coding is not None else []
+        check("and the coding one for code is offered too",
+              any(str(i).endswith("@omniroute-coding") for i in codes),
+              str(codes)[:220])
+    finally:
+        panel.hide()
+
+
 async def main() -> int:
     print("providers self-test")
     await test_real_caller_shapes()
@@ -1455,6 +1545,8 @@ async def main() -> int:
     test_voice_folder_is_writable()
     test_a_chosen_voice_downloads_itself()
     test_panel_settings_survive()
+    test_the_omniroute_gateway()
+    test_the_omniroute_gateway_is_offered_for_the_right_slots()
     test_parallel_calls_without_index()
     await test_interactions_only_model_falls_back()
     await test_slow_recognition_does_not_block_the_mic()
