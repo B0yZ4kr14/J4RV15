@@ -355,6 +355,61 @@ data = gemini.as_json(prompt, tier=gemini.SMART)    # structured, may return Non
 Every call can fail or return `None`. Code must handle that — for example with
 a small built-in fallback — instead of crashing.
 
+### THE SECOND PROVIDER, AND WHAT IT IS FOR
+
+**THE VOICE STAYS ON GEMINI. THE WORK BESIDE THE VOICE DOES NOT HAVE TO.**
+
+The app makes two kinds of request. The **conversation** — speaking, listening,
+the turn — goes through the Live session (`main.py`), and it is not touched by
+anything below. The **side calls** — reading a document, working out what is
+on screen, writing code, parsing a page, the background agents — go through
+`core.gemini`, and those are the ones that spend the Gemini **text** quota,
+which is a different pool from the conversation's and the first one to empty on
+the free tier.
+
+The project already had the slots for this, and they are the ones to use:
+
+| Slot | Setting | What fills it |
+|---|---|---|
+| background requests | `providers.sidecar` | the service asked for one-shot calls |
+| ...and whether it goes first | `providers.sidecar_first` | **on** = the side-car is tried **before** Gemini |
+| writing code | `providers.coding` | the service `actions/dev_agent.py` writes with |
+
+`sidecar_first` is the switch that decides "without delay": the side-car rung
+is put **in front of** the Gemini rungs (`core/gemini.py:_provider_first()`),
+so the side call is answered by the other provider and the Gemini text quota
+is only spent when that one is down. The **task engine** honours the same
+switch (`core/tasks/brain.py:152`) — a background agent that goes to Gemini
+while a plugin does not would spend the quota the setting was chosen to save.
+
+**ONE SERVICE CARRIES ONE MODEL, SO THE TWO SLOTS NEED TWO ENTRIES.**
+`providers/llm_openai.py` gives each service its own address, model and key.
+A gateway that routes by alias needs one entry per model, which is why the
+catalogue has **OmniRoute** (`auto/best-chat`) and **OmniRoute (code)**
+(`auto/best-coding`) side by side: one entry would force one of the two slots
+to be wrong.
+
+**A PROVIDER RUNG CARRIES ITS OWN DEADLINE.** `core/gemini.py`:
+`PROVIDER_TIMEOUT_MS` (45 s), and the tier's ten seconds is not used for a
+provider. Measured on the OmniRoute gateway: **0.7 – 1.8 s** warm, **23 s**
+on the first call after it was idle (the router resolving an alias to a model
+it then has to wake up). With the tier's deadline the first answer was cut
+off and the request came back with nothing — a request made to **save** a
+token that spent one instead. A rung that is slower than the others may not
+also be the one that gives up first.
+
+**WHAT DOES NOT MOVE: PICTURES.** `core/gemini.py` drops the provider rungs
+when the request *is* a picture (`vision=True`), and that is still right:
+measured, the models behind the gateway did not answer an image — one timed
+out and `auto/best-vision` returned **503**. The screen-reading path spends
+Gemini tokens, and that is said out loud rather than papered over.
+
+**THE CREDENTIALS COME IN THROUGH THE WRITER.** `save_providers(creds=…,
+sidecar=…, sidecar_first=…, coding=…)` — one write, one file. Never write
+`config/api_keys.json` to set a provider up, and never build the path to it:
+`core/paths.py` decides where it lives (see above), and
+`memory/config_manager.py` is the only writer.
+
 ## Which language to answer in
 
 `core/language.py` holds **the ladder** — the order in which the language is
@@ -559,6 +614,21 @@ cut at a word boundary, and say that you did. `memory/conversations.py` and
   pretended: the recording went to `<code>/logs/aec` instead of the state
   folder. The path now comes from `core/paths.py:state_dir()` — a log goes
   to the state folder — and `core/_barge_tests.py` keeps it there.
+- **A VOICE COMMAND HAS TWO HALVES, LIKE THE LANGUAGE.** The barge-in mode
+  can be changed by saying it: *"don't interrupt me"*, *"always interrupt
+  me"*, *"let it decide"*. Two halves, on purpose, and both are needed:
+  `actions/set_barge_in.py` is the tool the model calls, and
+  `core/bargein.py:switch_request()` reads the words directly, so it still
+  happens when the model forgets the tool — the same safety net the language
+  has (`core/language.py:switch_request()`). The direct reader runs in
+  `main.py:_barge_in_switch()` on the **typed** path and on the **voice**
+  path (in the microphone buffer, without cutting the answer off).
+  **A QUESTION IS NOT A REQUEST**: *"could you not interrupt me?"* is
+  answered, not obeyed, and the tell is the auxiliary in front (*could you*,
+  *can you*), not the punctuation. `core/bargein.py` compares words without
+  accents and without case, because the recogniser's spelling is not the
+  user's. The modes come from `memory/config_manager.py` — one definition,
+  imported, not a second list.
 
 ## Driving the computer (`core/screenact.py`, `core/screeninput.py`)
 
