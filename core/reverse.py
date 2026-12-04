@@ -526,9 +526,61 @@ def list_functions(path: str | Path, limit: int = 200) -> dict:
 
 
 def decompile(path: str | Path, procedure: str, timeout_s: int = 120) -> dict:
-    """The pseudocode of one function, straight from Ghidra.
+    """The pseudocode of one function.
 
     `procedure` is a function name ("main") or an address ("0x00101197").
+
+    Ghidra directly when PyGhidra is there; through REA otherwise. ONE entry
+    point, two providers: the caller asks for the code and does not care
+    which one read it.
+
+    WHY THERE ARE TWO
+        The direct path needs the pyghidra package AND a folder it can write
+        beside the target. Measured on 2026-12-04: the system install does
+        not carry pyghidra, and listing a function of /usr/bin/true failed
+        with "Permission denied: /usr/bin/true_ghidra" — Ghidra wants to
+        leave its project next to the file it is reading, and /usr/bin is
+        not the assistant's to write to. REA answered for the same file, and
+        its pseudocode came back in the Evidence bundle.
+    """
+    target = Path(path)
+    if not target.exists():
+        return _failure(f"{target} does not exist")
+    result = _decompile_ghidra(path, procedure, timeout_s=timeout_s)
+    if result.get("ok"):
+        return result
+    # The direct failure is the clearer one to report, so it is kept unless
+    # the fallback actually produced code.
+    code = _rea_code(decompile_rea(path, procedure, timeout_s=timeout_s))
+    if code:
+        return {"ok": True, "error": "", "procedure": procedure, "address": "",
+                "code": code, "path": str(target), "provider": "rea"}
+    return result
+
+
+def _rea_code(bundle: dict) -> str:
+    """The pseudocode inside an REA Evidence bundle, or "".
+
+    REA answers in its own shape — an Evidence bundle whose
+    "normalized_result" holds the C-like text — and not in the flat
+    {code, procedure, address} the Ghidra path returns.
+    """
+    if not isinstance(bundle, dict) or not bundle.get("ok"):
+        return ""
+    data = bundle.get("data")
+    if not isinstance(data, dict):
+        return ""
+    for key in ("normalized_result", "raw_result", "code", "pseudocode"):
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            return value
+    return ""
+
+
+def _decompile_ghidra(path: str | Path, procedure: str,
+                       timeout_s: int = 120) -> dict:
+    """The pseudocode of one function, straight from Ghidra.
+
     Ghidra's DecompInterface is used directly because Ghidra 12.2's flat
     API no longer exposes a decompile helper.
     """
@@ -539,8 +591,12 @@ def decompile(path: str | Path, procedure: str, timeout_s: int = 120) -> dict:
     if not target.exists():
         return _failure(f"{target} does not exist")
     try:
-        import ghidra.app.decompiler as decompiler
         with ghidra_program(target) as program:
+            # INSIDE the block, and not before it: PyGhidra starts the JVM
+            # when the block is entered, and the `ghidra` package only
+            # exists after that. Imported out here, this raised "No module
+            # named 'ghidra'" every time — the direct path had never worked.
+            import ghidra.app.decompiler as decompiler
             listing = program.getListing()
             found = None
             for func in listing.getFunctions(True):

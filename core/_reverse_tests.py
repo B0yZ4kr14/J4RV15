@@ -218,6 +218,7 @@ fake_rea.write_text(
     "#!/bin/sh\n"
     "case \"$1\" in\n"
     "  ok)   echo '{\"evidence_id\": \"ev_1\", \"normalized_result\": {\"segment_count\": 3}}' ;;\n"
+    "  decompile) echo '{\"evidence_id\": \"ev_2\", \"normalized_result\": \"void main() { return 0; }\"}' ;;\n"
     "  fail) echo '{\"code\": \"COMMAND_NOT_FOUND\", \"message\": \"no such command\"}'; exit 1 ;;\n"
     "  junk) echo 'not json at all' ;;\n"
     "  slow) sleep 5 ;;\n"
@@ -276,6 +277,46 @@ try:
           "pip install pyghidra" in result["error"], result["error"])
 finally:
     R._pyghidra_available = real_available
+
+
+# ── the decompiler: Ghidra when it can, REA when it cannot ─────────────────
+# Measured on 2026-12-04: the direct path needs the pyghidra package AND a
+# folder it can write beside the target ("Permission denied:
+# /usr/bin/true_ghidra"), and the system install carries no pyghidra at all.
+# REA answered for the same file, so the decompiler asks REA when Ghidra
+# cannot — and the caller does not care which one read it.
+target = lab / "a-binary"
+target.write_bytes(b"\x7fELF\x02\x01\x01\x00")
+
+real_available = R._pyghidra_available
+R._pyghidra_available = lambda: (False, "PyGhidra is not installed (pip install pyghidra)")
+try:
+    result = R.decompile(target, "main")
+    check("without PyGhidra the decompiler still answers", result["ok"], result.get("error"))
+    check("and it says which provider read it", result.get("provider") == "rea",
+          result.get("provider"))
+    check("the pseudocode comes through", "void main" in str(result.get("code") or ""),
+          result.get("code"))
+    check("the pseudocode is the text, not the whole bundle",
+          result.get("code") == "void main() { return 0; }", result.get("code"))
+finally:
+    R._pyghidra_available = real_available
+
+# And when neither can answer, the direct failure is the one reported: it
+# says what is missing.
+R._toolchain_cache = R.Toolchain()
+result = R.decompile(target, "main")
+check("with no provider at all it fails cleanly", not result["ok"])
+check("and it says what is missing",
+      "ghidra" in result["error"].lower(), result["error"])
+
+# The Evidence bundle's shape is what the fallback reads.
+check("the pseudocode is read out of the Evidence bundle",
+      R._rea_code({"ok": True, "data": {"normalized_result": "int f(){}"}}) == "int f(){}")
+check("a bundle without a result is no code",
+      R._rea_code({"ok": True, "data": {}}) == "")
+check("a failed bundle is no code",
+      R._rea_code({"ok": False, "data": {"normalized_result": "x"}}) == "")
 
 
 # ── the status report ──────────────────────────────────────────────────────
