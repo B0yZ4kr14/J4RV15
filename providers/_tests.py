@@ -1487,6 +1487,51 @@ def test_the_omniroute_gateway():
               str(values.get("max_tools")))
 
 
+def test_the_provider_rung_gets_its_own_deadline():
+    """A router on this machine is not one of Google's REST models.
+
+    MEASURED on the OmniRoute gateway: 0.7 to 1.8 seconds when it is awake,
+    and 23 seconds on the first call after it had been idle — the router
+    resolving an alias to a model it then has to warm up. The tier's ten
+    seconds is right for Gemini and wrong for that: the deadline cut the
+    first answer short, the answer never arrived, and the request that was
+    supposed to save a Gemini token came back with nothing.
+
+    So the provider rung carries its own deadline, and it is the LONG one:
+    a rung that is slower than the others may not also be the one that gives
+    up first.
+    """
+    from core import gemini
+
+    seen = {}
+
+    def fake_call(model, contents, config, timeout_ms):
+        seen["model"] = model
+        seen["timeout_ms"] = timeout_ms
+        return gemini._Reply("ok")
+
+    real_call = gemini._provider_call
+    real_settings = gemini._provider_settings
+    real_rungs = gemini._provider_rungs
+    gemini._provider_call = fake_call
+    gemini._provider_settings = lambda: ("openai_compat@omniroute", True)
+    gemini._provider_rungs = lambda tier: ("prov:openai_compat@omniroute",)
+    try:
+        resp = gemini.call("hi", tier=gemini.FAST, timeout_ms=10_000)
+    finally:
+        gemini._provider_call = real_call
+        gemini._provider_settings = real_settings
+        gemini._provider_rungs = real_rungs
+
+    check("the provider rung answered", getattr(resp, "text", None) == "ok",
+          str(resp))
+    check("and it was the one asked", seen.get("model", "").startswith("prov:"),
+          str(seen.get("model")))
+    check("it is given a deadline of its own, longer than the tier's",
+          int(seen.get("timeout_ms") or 0) >= 45_000,
+          f"{seen.get('timeout_ms')}ms for a tier of 10000ms")
+
+
 def test_the_omniroute_gateway_is_offered_for_the_right_slots():
     """The gateway has to be REACHABLE from the panel, not only in the
     catalogue: a service nobody can pick is a line in a list."""
@@ -1546,6 +1591,7 @@ async def main() -> int:
     test_a_chosen_voice_downloads_itself()
     test_panel_settings_survive()
     test_the_omniroute_gateway()
+    test_the_provider_rung_gets_its_own_deadline()
     test_the_omniroute_gateway_is_offered_for_the_right_slots()
     test_parallel_calls_without_index()
     await test_interactions_only_model_falls_back()

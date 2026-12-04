@@ -264,6 +264,20 @@ _ONE_SHOT_SYSTEM = (
 DEFAULT_TIMEOUT_MS = 10_000
 MIN_TIMEOUT_MS = 10_000
 
+# The deadline for a rung that is NOT one of Google's models.
+#
+# MEASURED on the OmniRoute gateway, which runs on this machine and answers
+# through one address: 0.7 to 1.8 seconds when it is awake, and 23 seconds on
+# the first call after it had been idle — the router resolving an alias to a
+# model it then has to warm up. The ten seconds above is Google's own floor
+# and says nothing about that: it cut that first answer short, the answer
+# never arrived, and a request made to save a Gemini token came back with
+# nothing at all.
+#
+# So a provider rung carries its own deadline, and it is the long one. A rung
+# that is slower than the others may not also be the one that gives up first.
+PROVIDER_TIMEOUT_MS = 45_000
+
 _key_lock = threading.Lock()
 _cached_key: str | None = None
 
@@ -815,7 +829,10 @@ def call(contents, tier: str = FAST, config=None,
                     return reply
                 raise RuntimeError("the Live turn came back empty")
             if model.startswith(PROVIDER_PREFIX):
-                return _provider_call(model, contents, config, timeout_ms)
+                # The provider's own deadline, not the tier's — see
+                # PROVIDER_TIMEOUT_MS for what that is worth.
+                return _provider_call(model, contents, config,
+                                      max(timeout_ms, PROVIDER_TIMEOUT_MS))
             if cl is None:
                 cl = client(timeout_ms=timeout_ms, key=resolved_key)
             kwargs = {"model": model, "contents": contents}
