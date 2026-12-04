@@ -33,19 +33,23 @@ fi
 "${VENV}/bin/python" -m pip install -q -e "${HERE}"
 "${VENV}/bin/python" -m pip install -q pytest
 
+# The command on the PATH of every process: ~/.local/bin is where the
+# project's own installer puts `j4rv15`, and it is in the PATH of the login
+# shells, of the non-interactive ones and of the agents that are already
+# running. A symlink and not a copy: the venv is the one thing that changes.
+ln -sfn "${VENV}/bin/cli-anything-j4rv15" "${HOME}/.local/bin/cli-anything-j4rv15"
+
 echo "harness instalado: ${VENV}/bin/cli-anything-j4rv15"
+echo "no PATH:           ${HOME}/.local/bin/cli-anything-j4rv15"
 "${VENV}/bin/cli-anything-j4rv15" --version
 
 cat <<'NOTE'
-
-Para o comando ficar no PATH do shell:
-
-    export PATH="$PATH:$HOME/Projects/J4RV15/agent-harness/.venv/bin"
-
-(as entradas em ~/.bashrc e ~/.config/fish/config.fish já estão lá.)
 
 Para correr os testes:
 
     cd agent-harness
     CLI_ANYTHING_FORCE_INSTALLED=1 .venv/bin/python -m pytest cli_anything/j4rv15/tests -v
+
+O comando `cli-anything-j4rv15` já está em ~/.local/bin, que está no PATH de
+todo o processo — inclusive dos agentes que já estavam a correr.
 NOTE

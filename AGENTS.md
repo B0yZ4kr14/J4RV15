@@ -789,11 +789,13 @@ environments, and the assistants invoke them as commands.
 
 **THE HARNESS FOR THIS PROJECT EXISTS, IN THIS REPOSITORY.**
 `agent-harness/` holds a CLI-Anything harness for the assistant:
-`cli-anything-j4rv15`, installed with `pip install -e agent-harness`, with
+`cli-anything-j4rv15`, installed with `bash agent-harness/install.sh`, with
 its own `setup.py`, its own tests (`agent-harness/cli_anything/j4rv15/tests/`)
-and its own analysis (`agent-harness/J4RV15.md`). The skill for the agents
-is `skills/cli-anything-j4rv15/SKILL.md`, linked into Hermes, Codex,
-OpenCode and MiniMax Code by `tools/install_harness_skill.py`.
+and its own analysis (`agent-harness/J4RV15.md`). The command is symlinked
+into `~/.local/bin` — the same place the installer puts `j4rv15` — so every
+process finds it, including the agents that are already running. The skill
+for the agents is `skills/cli-anything-j4rv15/SKILL.md`, linked into Hermes,
+Codex, OpenCode and MiniMax Code by `tools/install_harness_skill.py`.
 
 **A harness built here is a Click CLI over the REAL assistant.** The
 methodology's own rule is to wrap the real backend instead of reimplementing
