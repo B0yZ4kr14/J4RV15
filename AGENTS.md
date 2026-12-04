@@ -852,6 +852,36 @@ marked line, because the app prints while it works.
 - No linter or formatter is configured — match the style of the file you are
   in.
 
+## The names in the code (`core/_names_tests.py`)
+
+Two ways a name can lie, and both of them were measured here.
+
+**THE SAME NAME DEFINED TWICE.** Python keeps the last definition and throws
+the first away, silently. `core/screenview.py` had `foreground_pid()` twice:
+the cross-platform one, and far below it a Windows-only one. The Windows one
+won — so on Linux the function that answers *"does the assistant's own window
+have the keyboard?"* always answered NO, and the guard that stops the
+assistant from typing into its own window (`core/screenact.py:
+_self_has_keyboard()`) never fired. `core/language.py` had the same accident
+once, with two `warm()` functions.
+
+**A NAME USED THAT DOES NOT EXIST.** `dashboard/server.py` used `port` in its
+Linux firewall branch, where no such name exists: the phone could not reach
+the panel. `tools/validate_accessibility.py` called a function that had never
+been written, on the exact path where the validator was supposed to report
+*"nothing was pressed"*.
+
+`core/_names_tests.py` checks both over the assistant's own code, in four
+checks and about a second. **It cannot give a false alarm**: a name is
+reported only when it is USED and NEVER BOUND anywhere in the file. That is
+not a scope analysis — a name bound in one function and used in another is
+not reported, because this cannot tell the two apart. What it catches is the
+name that does not exist at all: the case where the code reads as if it
+worked, and does not.
+
+A module with `import *` is left out of the undefined check entirely: the
+names it brings in are not knowable from the file alone.
+
 ## Testing instructions
 
 - The tests are plain scripts, not pytest: each file has a `check()` helper,
@@ -859,6 +889,8 @@ marked line, because the app prints while it works.
   project root, one at a time:
   - `python core/_mark60_tests.py` — J4RV15 features (imports `main.py`)
   - `python core/_mark59_tests.py` — presence and conversation memory
+  - `python core/_names_tests.py` — the names in the code: one defined twice,
+    and one used that does not exist
   - `python core/_aec_tests.py` — acoustic echo cancellation
   - `python core/_audio_devices_tests.py` — which devices exist, which of them
     the app may open, and the route the sound takes through the sound server
@@ -948,14 +980,19 @@ marked line, because the app prints while it works.
 - The baseline measured on 2026-12-04, after the brakes arrived, after
   the environment was rebuilt from scratch, and after the CLI-Anything
   harness came with its own suite and its flow:
-  **1530 checks, 1530 passing** —
-  54 (mark60) + 51 (mark59) + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
+  **1534 checks, 1534 passing** —
+  54 (mark60) + 51 (mark59) + 4 (names) + 22 (aec) + 26 (clap) + 29 (habits)
+  + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
   + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 43 (guard)
   + 29 (computer_control) + 17 (open_app) + 9 (file_processor) + 13 (audio_output)
   + 46 (j4rv15) + 9 (validate_wayland) + 14 (validate_accessibility)
   + 125 (providers) + 55 (audio_devices) + 176 (the harness, pytest).
+  The `names` suite is the four checks above: a name defined twice, and a name
+  used that does not exist. It caught the three bugs the December refactoring
+  fixed — the shadowed `foreground_pid()`, the `port` of the dashboard's
+  firewall, and the `_close_the_menu` the accessibility validator called.
   The `j4rv15` suite grew from 31 to 46 — the emergency stop and its command
   came with the brakes. The `file_processor` and `validate_wayland` suites came
   with the two bugs the December audit found, and the `open_app` suite grew
