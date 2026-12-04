@@ -514,6 +514,55 @@ assumed:
 The OSD is drawn on the **focused** output, so the notice follows the
 monitor the user is on.
 
+## The confirmation gate (`core/confirm.py`)
+
+The one thing in this project the **model cannot forge**. The old gate was a
+tool parameter — `confirmed=yes`, written by the model, with nothing checking
+that a human was ever involved. Here the token is issued by the *interface*:
+the tool calls `confirm.request(...)`, the HUD shows a banner with CONFIRM /
+CANCEL, and only a press on CONFIRM runs the action. The model is told "I have
+put a confirmation on screen" and never gets to skip the question.
+
+**THE GATE IS THE SESSION'S, AND THE PLUGIN'S.** A voice that is not
+recognised for sure has the action confirmed on screen first
+(`main.py:_voice_gate`, `core/voiceid.py`), and a plugin that reads somebody's
+private data or acts on the computer declares `"guarded": True`, which puts it
+in the same list. The action tools are in
+`memory/config_manager.py:_VOICE_ID_DEFAULTS["guarded_tools"]`.
+
+**THE LIST IS A FLOOR, NOT A PREFERENCE.** A stored list can add to it; it
+cannot take away from it. An install whose config was written by an older
+version must not silently un-guard a tool that a later version decided to
+guard — the same way a stale manifest once un-guarded a plugin.
+
+**ONE QUESTION AT A TIME, AND THE REPLACED ONE IS TOLD.** The interface shows
+one banner (`gui/window.py:_show_confirm_banner` hides the old one before
+showing the new), so a second question replaces the first. The replaced one
+used to be replaced *silently*: its asker was never told, so a plugin waiting
+for the answer waited for ever, and the action it had asked for simply never
+happened — while the assistant had already told the user it was on screen.
+
+**THE OUTCOME IS SPOKEN.** The assistant asks the user to confirm and then
+stops talking; when the user presses CONFIRM the action runs and the model
+has to hear what happened. `core/confirm.py` announces the outcome itself
+when the caller passed no `report` of its own, and `main.py` binds that
+announcement to the voice (`_say_now`). A confirmation that resolves
+silently is a promise the conversation never keeps.
+
+**THE TIMEOUT IS REAL.** A question nobody answered goes off the screen when
+it expires — a timer, not a passive check — and the asker is told. The
+CONFIRM button used to stay on the HUD for the rest of the day, for a
+question nobody could answer any more.
+
+**WITH NO INTERFACE, NOTHING IRREVERSIBLE HAPPENS.** `request()` refuses
+when no interface is bound: a headless run, or a call that arrives before the
+HUD is wired, must not perform something irreversible in silence.
+
+`core/_confirm_tests.py` measures all of it, with a fake interface and
+actions that are lambdas: nothing runs without a CONFIRM, a cancelled or
+expired question runs nothing, the replaced question tells its asker, and the
+outcome reaches the model.
+
 ## The Hyprland playbook, and what this project does with it
 
 A playbook for Hyprland agents (Omarchy, the Lua dispatchers, a `desktopctl`
@@ -924,6 +973,8 @@ names it brings in are not knowable from the file alone.
   - `python core/_mark59_tests.py` — presence and conversation memory
   - `python core/_names_tests.py` — the names in the code: one defined twice,
     and one used that does not exist
+  - `python core/_confirm_tests.py` — the confirmation gate: what runs, what
+    does not, and who hears the outcome
   - `python core/_aec_tests.py` — acoustic echo cancellation
   - `python core/_audio_devices_tests.py` — which devices exist, which of them
     the app may open, and the route the sound takes through the sound server
@@ -1013,9 +1064,9 @@ names it brings in are not knowable from the file alone.
 - The baseline measured on 2026-12-04, after the brakes arrived, after
   the environment was rebuilt from scratch, and after the CLI-Anything
   harness came with its own suite and its flow:
-  **1548 checks, 1548 passing** —
-  54 (mark60) + 51 (mark59) + 4 (names) + 22 (aec) + 26 (clap) + 29 (habits)
-  + 83 (voice)
+  **1573 checks, 1573 passing** —
+  54 (mark60) + 51 (mark59) + 4 (names) + 25 (confirm) + 22 (aec) + 26 (clap)
+  + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
   + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 57 (guard)
@@ -1031,6 +1082,10 @@ names it brings in are not knowable from the file alone.
   that must not touch the desktop, and the window actions that must not move
   a window — each of them measured with a fake pyautogui, so the test never
   reaches the person's screen.
+  The `confirm` suite is the twenty-five checks of the confirmation gate:
+  what runs without a CONFIRM (nothing), what a cancelled or expired
+  question does (nothing), who hears the outcome (the model), and what
+  happens with no interface bound (a refusal).
   The `j4rv15` suite grew from 31 to 46 — the emergency stop and its command
   came with the brakes. The `file_processor` and `validate_wayland` suites came
   with the two bugs the December audit found, and the `open_app` suite grew
