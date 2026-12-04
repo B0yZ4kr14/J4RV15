@@ -532,6 +532,34 @@ that is wrong on the day it is used.
   by name, checks that their rectangles are where the compositor says the
   window is, opens a menu by name and presses an item inside it by name —
   without a single coordinate.
+- **A validator must not change the person's work.** The accessibility
+  validator used to press the FIRST item of the first menu — measured here,
+  in Mousepad's "Arquivo" menu, that item is "Novo" — so every run of it
+  left another empty document in the person's editor, and the editor filled
+  with "Sem título" tabs that nobody asked for. Two rules came out of it:
+  - **what it presses changes nothing**: a menu, or an entry inside a menu
+    that opens another menu. The platform says which is which by the ROLE:
+    a submenu's role is "menu" and not "menu item". Measured here, the
+    submenus Mousepad publishes are "Novo a partir do modelo", "Abrir
+    recentes", "Colar especial", "Converter", "Mover" and others — every one
+    of them carries the platform's own "click" action, so pressing one by
+    name is the very mechanism the check is about.
+  - **the application is opened AS ITS OWN INSTANCE** (`--disable-server`,
+    GTK's own flag) **with a private XDG directory**, so the window the test
+    acts on is a window nobody else has open — and the person's own files
+    are never touched. That last part is not a precaution: Mousepad
+    autosaves the open document to `~/.local/share/Mousepad/autosave-0`,
+    and that file holds the person's work.
+  - A GTK menu opened through the accessibility bus **cannot be closed
+    again**: activating it a second time does nothing, and Escape does not
+    reach it (measured: Alt+F did not even switch menus). The only thing
+    that closes it is activating an item inside it — the thing being
+    avoided. So the menu is left open in the window the test opened for
+    itself, and dies with it.
+  - Measured here: three runs in a row left the person's window — same pid,
+    same title, same tabs — and their autosave file byte for byte
+    identical. `tools/_validate_accessibility_tests.py` holds the rules in
+    place.
 
 - **The rate of the microphone is negotiated with the device**
   (`core/audio_devices.negotiate_rate`). The app speaks 16 kHz to the
@@ -756,6 +784,8 @@ new upstream version is renamed the same way instead of by hand. See
   - `python tools/_j4rv15_tests.py` — the `j4rv15` command
   - `python tools/_validate_wayland_tests.py` — which window the Wayland
     validator is allowed to call the app's
+  - `python tools/_validate_accessibility_tests.py` — what the accessibility
+    validator is allowed to press, and which window it is allowed to open
   - `python -m providers._tests` — provider self-test
 - Two of them must run as modules (`-m`), not as file paths: `_clap_tests`
   imports `core.clap`, so `python core/_clap_tests.py` dies with
@@ -794,13 +824,14 @@ new upstream version is renamed the same way instead of by hand. See
   `No module named pip`.
 - The baseline measured on 2026-12-03, after the brakes arrived and after
   the environment was rebuilt from scratch:
-  **1340 checks, 1340 passing** —
+  **1354 checks, 1354 passing** —
   54 (mark60) + 51 (mark59) + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
   + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 43 (guard)
   + 29 (computer_control) + 17 (open_app) + 9 (file_processor) + 13 (audio_output)
-  + 46 (j4rv15) + 9 (validate_wayland) + 125 (providers) + 55 (audio_devices).
+  + 46 (j4rv15) + 9 (validate_wayland) + 14 (validate_accessibility)
+  + 125 (providers) + 55 (audio_devices).
   The `j4rv15` suite grew from 31 to 46 — the emergency stop and its command
   came with the brakes. The `file_processor` and `validate_wayland` suites came
   with the two bugs the December audit found, and the `open_app` suite grew
@@ -812,8 +843,9 @@ new upstream version is renamed the same way instead of by hand. See
   the sound server's rules arrived — the route through the server, the null
   sink, the card the server owns, and the playback tap that is not a
   microphone. The `audio_output` suite came with the
-  action that says where the voice goes and brings the sound back. The atspi
-  suite counts
+  action that says where the voice goes and brings the sound back, and the
+  `validate_accessibility` suite came with the rule that a validator does
+  not change the person's work. The atspi suite counts
   31 or 36 depending on what is on the screen: its live part asks the
   accessibility bridge about the window in front, and a window with more
   controls publishes more of them.
