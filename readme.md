@@ -339,6 +339,16 @@ python tools/validate_accessibility.py    # acts on a control BY NAME — 20 ok,
   had their own memory of the layout, and the one that was also *writing* the
   file behind the config manager's back. A suite keeps that count at zero, in
   the plugins and in the origin they are installed from.
+- **The settings you could not set.** Ten settings were read by the code and
+  could not be written by anything: five had a writer that nobody ever called,
+  five had no writer at all, and the value in the file was the only value
+  there had ever been. They are all in one panel now — **⚙ → 🎛 ASSISTANT
+  SETTINGS** — and the code that reads them asks the config manager for them
+  instead of opening the file itself. The four the conversation is built with
+  (the resolution of the pictures, the thinking, the turn tuning and the
+  proactive audio) count at once: the session is rebuilt with the
+  conversation kept. The two that cannot — the interface's scale and the
+  dashboard's certificate — say so, and count on the next restart.
 - **"I typed it" is checked, not assumed.** After typing, the field is read back and
   the answer says whether the text arrived. A password field is never read back, and
   on Wayland the read-back cannot work at all — so it says so, instead of reporting
@@ -1077,9 +1087,9 @@ that opens links in its own in-app browser often shows a blank page and offers
 no way through at all, because those views have no "Advanced" button by design.
 
 A dashboard nobody can reach is not a more secure product than one they can. So
-HTTPS is opt-in — `"dashboard_https": true` in `config/api_keys.json`, and the
-certificate is generated for you — and everything else that actually guards the
-door stayed:
+HTTPS is opt-in — **⚙ → 🎛 ASSISTANT SETTINGS → THE PHONE'S DASHBOARD → HTTPS**,
+and the certificate is generated for you — and everything else that actually
+guards the door stayed:
 
 * The pairing key is **eight characters through PBKDF2 at 200,000 rounds**,
   not six through a single round of SHA-256. That was an offline search
