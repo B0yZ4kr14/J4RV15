@@ -19,7 +19,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import (
     QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QScrollArea, QVBoxLayout, QWidget, QProgressBar, QSlider,
+    QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget, QProgressBar, QSlider,
 )
 
 from gui.theme import (
@@ -486,6 +486,385 @@ class CustomizeOverlay(QWidget):
         name = self._name_input.text().strip() or "JARVIS"
         user = self._user_input.text().strip()
         self.saved.emit(name, user, self._sel_color or DEFAULT_UI_COLOR, self._sel_voice)
+        self.hide()
+
+
+def current_settings() -> dict:
+    """The ten settings the panel shows, as they are in force.
+
+    One reading for two callers: the panel builds itself from this, and the
+    window compares what the panel handed over against this to know what
+    moved. Two copies of this dict would be two answers to "what is set".
+    """
+    from memory import config_manager as CM
+    turn = CM.get_turn_tuning()
+    return {
+        "media_resolution": CM.get_media_resolution(),
+        "proactive_audio": CM.get_proactive_audio_enabled(),
+        "thinking_enabled": CM.get_thinking_enabled(),
+        "turn_tuning": {
+            "enabled":    bool(turn.get("enabled", False)),
+            "silence_ms": int(turn.get("silence_ms", 550)),
+            "prefix_ms":  int(turn.get("prefix_ms", 150)),
+            "end_sensitivity":   str(turn.get("end_sensitivity", "high")),
+            "start_sensitivity": str(turn.get("start_sensitivity", "default")),
+        },
+        "ui_scale": CM.get_ui_scale(),
+        "ui_language": CM.get_ui_language(),
+        "tasks_max_parallel": CM.get_tasks_max_parallel(),
+        "video_where": CM.get_video_where(),
+        "dashboard_https": CM.get_dashboard_https(),
+        "operator_contact": CM.get_operator_contact(),
+    }
+
+
+class SettingsOverlay(QWidget):
+    """Floating overlay — the settings the code reads and the interface could
+    not write.
+
+    WHY THIS PANEL EXISTS
+        Ten settings were read by the code and could not be written by
+        anything. Five of them had a writer in memory/config_manager.py that
+        nothing ever called; the other five had no writer at all. So the value
+        in the settings file was the only value there had ever been, and the
+        readme that promised otherwise was telling a lie.
+
+        They are all in one panel because they are all the same kind of thing:
+        a choice the user makes once and the code has to honour.
+
+    WHAT IT DOES NOT DO
+        It does not write the settings file. memory/config_manager.py is the
+        only writer of the settings, and the panel hands its values to the
+        window, which asks the manager to write them. Two places that write
+        one file is how a file ends up with two answers.
+
+    WHAT IT SAYS ABOUT THE ONES THAT TAKE EFFECT LATE
+        The Qt scale is read before the window exists and the dashboard's
+        certificate is made when the dashboard starts, so those two count on
+        the next start. A setting that cannot be applied now says so, rather
+        than looking as if it had been.
+    """
+
+    applied = pyqtSignal(dict)
+    _OW, _OH = 560, 660
+
+    # The languages the assistant knows how to speak. The menus are English
+    # either way: this is the language its own sentences fall back to, and the
+    # one the plugins answer in.
+    _SCALES = (("auto", "Automatic"), ("1.0", "100%"), ("1.25", "125%"),
+               ("1.5", "150%"), ("1.75", "175%"), ("2.0", "200%"))
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(f"""
+            SettingsOverlay {{
+                background: rgba(0, 6, 10, 245);
+                border: 1px solid {C.BORDER_B};
+                border-radius: 0px;
+            }}
+        """)
+
+        self._fs = (f"QLineEdit {{ background: #000d12; color: {C.TEXT}; "
+                    f"border: 1px solid {C.BORDER}; border-radius: 3px; padding: 4px 8px; }}"
+                    f"QLineEdit:focus {{ border: 1px solid {C.PRI}; }}")
+        self._combo_css = (
+            f"QComboBox {{ background: #000d12; color: {C.TEXT}; "
+            f"border: 1px solid {C.BORDER}; border-radius: 3px; padding: 2px 8px; }}"
+            f"QComboBox QAbstractItemView {{ background: #000d12; color: {C.TEXT}; "
+            f"selection-background-color: {C.PRI_GHO}; }}")
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(22, 16, 22, 16)
+        root.setSpacing(8)
+
+        root.addWidget(self._lbl("⚙  ASSISTANT SETTINGS", 12, True))
+        sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
+        sep.setStyleSheet(f"color: {C.BORDER}; margin: 2px 0;")
+        root.addWidget(sep)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet("QScrollArea { background: transparent; }")
+        inner = QWidget()
+        inner.setStyleSheet("background: transparent;")
+        form = QVBoxLayout(inner)
+        form.setContentsMargins(0, 0, 6, 0)
+        form.setSpacing(4)
+
+        current = self._current()
+
+        # ── the conversation ─────────────────────────────────────────────────
+        form.addWidget(self._lbl("THE CONVERSATION", 10, True, C.PRI))
+        self._c_media = self._combo(["default", "low", "medium", "high"],
+                                    current["media_resolution"])
+        self._row(form, "MEDIA RESOLUTION", self._c_media,
+                  "How finely the screenshots and camera frames are tokenised. "
+                  "'medium' keeps on-screen text readable for a fraction of the "
+                  "tokens a full frame costs.")
+        self._c_proactive = self._toggle(current["proactive_audio"])
+        self._row(form, "PROACTIVE AUDIO", self._c_proactive,
+                  "The model decides an utterance was not addressed to it and "
+                  "stays quiet. It is what stops the assistant answering the room.")
+        self._c_thinking = self._toggle(current["thinking_enabled"])
+        self._row(form, "THINKING", self._c_thinking,
+                  "Let the model reason before it answers. It costs tokens and "
+                  "time; the reasoning that needs deliberation is done by the "
+                  "planning tools instead.")
+
+        turn = current["turn_tuning"]
+        self._c_turn = self._toggle(turn["enabled"])
+        self._row(form, "TURN TUNING", self._c_turn,
+                  "How eagerly the server decides you have stopped speaking. "
+                  "Off by default: a turn clipped early leaves the reply waiting "
+                  "for your next sentence.")
+        self._c_silence = self._spin(200, 3000, 50, turn["silence_ms"])
+        self._row(form, "SILENCE (ms)", self._c_silence,
+                  "The pause the server sits through before it accepts your turn "
+                  "is over. This is the delay you feel.")
+        self._c_prefix = self._spin(0, 1000, 10, turn["prefix_ms"])
+        self._row(form, "PREFIX (ms)", self._c_prefix,
+                  "The padding before your speech is treated as the start of "
+                  "the turn.")
+        self._c_end_sens = self._combo(["low", "default", "high"],
+                                       turn["end_sensitivity"])
+        self._row(form, "END SENSITIVITY", self._c_end_sens,
+                  "'high' decides sooner that your speech has ended.")
+        self._c_start_sens = self._combo(["low", "default", "high"],
+                                         turn["start_sensitivity"])
+        self._row(form, "START SENSITIVITY", self._c_start_sens,
+                  "How eagerly the server notices that you have started "
+                  "speaking.")
+
+        # ── the interface ───────────────────────────────────────────────────
+        form.addWidget(self._lbl("THE INTERFACE", 10, True, C.PRI))
+        self._c_scale = self._scale_combo(current["ui_scale"])
+        self._row(form, "SCALE", self._c_scale,
+                  "How much larger the whole interface is drawn. Qt takes the "
+                  "scale at start-up, so this counts on the next start.")
+        self._c_language = self._language_combo(current["ui_language"])
+        self._row(form, "LANGUAGE", self._c_language,
+                  "The language the assistant's own sentences fall back to, and "
+                  "the one the plugins answer in. The menus are in English "
+                  "whatever this says.")
+
+        # ── the background work ─────────────────────────────────────────────
+        form.addWidget(self._lbl("THE BACKGROUND WORK", 10, True, C.PRI))
+        self._c_tasks = self._combo(["1", "2", "3", "4"],
+                                    str(current["tasks_max_parallel"]))
+        self._row(form, "PARALLEL TASKS", self._c_tasks,
+                  "How many background tasks may run at the same time.")
+
+        # ── the video ───────────────────────────────────────────────────────
+        form.addWidget(self._lbl("THE VIDEO", 10, True, C.PRI))
+        self._c_video = self._combo(["display", "browser"], current["video_where"])
+        self._row(form, "WHERE VIDEOS OPEN", self._c_video,
+                  "On the assistant's own display, or in a browser.")
+
+        # ── the dashboard ───────────────────────────────────────────────────
+        form.addWidget(self._lbl("THE PHONE'S DASHBOARD", 10, True, C.PRI))
+        self._c_https = self._toggle(current["dashboard_https"])
+        self._row(form, "HTTPS", self._c_https,
+                  "Serve the dashboard over TLS. The certificate is made on "
+                  "first use and the phone has to trust it once. It counts on "
+                  "the next start of the assistant.")
+
+        # ── who runs it ─────────────────────────────────────────────────────
+        form.addWidget(self._lbl("WHO RUNS IT", 10, True, C.PRI))
+        self._c_contact = QLineEdit(current["operator_contact"])
+        self._c_contact.setPlaceholderText("an address or a site — what MET asks for")
+        self._c_contact.setFont(hud_font(10))
+        self._c_contact.setFixedHeight(30)
+        self._c_contact.setStyleSheet(self._fs)
+        self._row(form, "OPERATOR CONTACT", self._c_contact,
+                  "The weather service asks for a User-Agent that identifies "
+                  "who runs the program. Left empty, the project's own page is "
+                  "used instead.")
+
+        form.addStretch(1)
+        scroll.setWidget(inner)
+        root.addWidget(scroll, 1)
+
+        # ── the buttons ─────────────────────────────────────────────────────
+        btn_row = QHBoxLayout(); btn_row.setSpacing(8)
+        save_btn = QPushButton("▸  APPLY")
+        save_btn.setFixedHeight(34)
+        save_btn.setFont(hud_font(9, QFont.Weight.Bold))
+        save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_btn.setStyleSheet(f"""
+            QPushButton {{ background: transparent; color: {C.PRI};
+                border: 1px solid {C.PRI_DIM}; border-radius: 3px; }}
+            QPushButton:hover {{ background: {C.PRI_GHO}; border-color: {C.PRI}; }}
+        """)
+        save_btn.clicked.connect(self._apply)
+        btn_row.addWidget(save_btn)
+
+        close_btn = QPushButton("CLOSE")
+        close_btn.setFixedHeight(34)
+        close_btn.setFont(hud_font(9))
+        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        close_btn.setStyleSheet(f"""
+            QPushButton {{ background: transparent; color: {C.TEXT_MED};
+                border: 1px solid {C.BORDER}; border-radius: 3px; }}
+            QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
+        """)
+        close_btn.clicked.connect(self.hide)
+        btn_row.addWidget(close_btn)
+        root.addLayout(btn_row)
+
+    # ── the pieces ───────────────────────────────────────────────────────────
+    def _lbl(self, txt, fs=9, bold=False, color=C.PRI,
+             align=Qt.AlignmentFlag.AlignLeft):
+        w = QLabel(txt); w.setAlignment(align); w.setWordWrap(True)
+        w.setFont(hud_font(fs,
+                        QFont.Weight.Bold if bold else QFont.Weight.Normal))
+        w.setStyleSheet(f"color: {color}; background: transparent;")
+        return w
+
+    def _row(self, form: QVBoxLayout, label: str, widget, hint: str = ""):
+        """A setting: its name, the control, and what it is for."""
+        form.addWidget(self._lbl(label, 8, color=C.TEXT_DIM))
+        form.addWidget(widget)
+        if hint:
+            form.addWidget(self._lbl(hint, 8, color=C.TEXT_DIM))
+        form.addSpacing(4)
+
+    def _combo(self, options: list, current) -> QComboBox:
+        w = QComboBox()
+        w.addItems([str(o) for o in options])
+        w.setFont(hud_font(9))
+        w.setFixedHeight(30)
+        w.setStyleSheet(self._combo_css)
+        w.setCurrentText(str(current))
+        return w
+
+    def _toggle(self, checked: bool) -> QPushButton:
+        w = QPushButton()
+        w.setCheckable(True)
+        w.setChecked(bool(checked))
+        w.setFixedHeight(28)
+        w.setFont(hud_font(8, QFont.Weight.Bold))
+        w.setCursor(Qt.CursorShape.PointingHandCursor)
+        w.toggled.connect(lambda _=False, b=w: self._style_toggle(b))
+        self._style_toggle(w)
+        return w
+
+    def _spin(self, low: int, high: int, step: int, value) -> QSpinBox:
+        w = QSpinBox()
+        w.setRange(low, high)
+        w.setSingleStep(step)
+        w.setValue(int(value))
+        w.setFont(hud_font(9))
+        w.setFixedHeight(30)
+        w.setStyleSheet(
+            f"QSpinBox {{ background: #000d12; color: {C.TEXT}; "
+            f"border: 1px solid {C.BORDER}; border-radius: 3px; padding: 2px 8px; }}"
+            f"QSpinBox:focus {{ border: 1px solid {C.PRI}; }}")
+        return w
+
+    def _scale_combo(self, current: float) -> QComboBox:
+        w = QComboBox()
+        for value, label in self._SCALES:
+            w.addItem(label, value)
+        w.setFont(hud_font(9))
+        w.setFixedHeight(30)
+        w.setStyleSheet(self._combo_css)
+        # Zero means "work it out from the screen", and zero is what the
+        # automatic choice stores — so the automatic row has to be found by the
+        # value, not by its position.
+        want = "auto" if not float(current or 0) else f"{float(current):.2f}".rstrip("0").rstrip(".")
+        idx = w.findData(want)
+        w.setCurrentIndex(idx if idx >= 0 else 0)
+        return w
+
+    def _language_combo(self, current: str) -> QComboBox:
+        w = QComboBox()
+        w.addItem("English (the interface's own)", "")
+        try:
+            from core import speech_languages as SL
+            for code in SL.available():
+                w.addItem(SL.english_name(code), code)
+        except Exception:
+            pass
+        w.setFont(hud_font(9))
+        w.setFixedHeight(30)
+        w.setStyleSheet(self._combo_css)
+        idx = w.findData(str(current or ""))
+        w.setCurrentIndex(idx if idx >= 0 else 0)
+        return w
+
+    def _style_toggle(self, btn: QPushButton):
+        on = btn.isChecked()
+        btn.setText("ON" if on else "OFF")
+        if on:
+            btn.setStyleSheet(f"QPushButton {{ background: {C.PRI_GHO}; color: {C.PRI}; "
+                              f"border: 1px solid {C.PRI}; border-radius: 3px; }}")
+        else:
+            btn.setStyleSheet(f"QPushButton {{ background: transparent; color: {C.TEXT_MED}; "
+                              f"border: 1px solid {C.BORDER}; border-radius: 3px; }}")
+
+    # ── the values ───────────────────────────────────────────────────────────
+    def _current(self) -> dict:
+        """The settings as they are in force right now."""
+        return current_settings()
+
+    def values(self) -> dict:
+        """The ten settings, as the controls have them."""
+        scale = self._c_scale.currentData()
+        return {
+            "media_resolution": self._c_media.currentText(),
+            "proactive_audio": self._c_proactive.isChecked(),
+            "thinking_enabled": self._c_thinking.isChecked(),
+            "turn_tuning": {
+                "enabled":    self._c_turn.isChecked(),
+                "silence_ms": int(self._c_silence.value()),
+                "prefix_ms":  int(self._c_prefix.value()),
+                "end_sensitivity":   self._c_end_sens.currentText(),
+                "start_sensitivity": self._c_start_sens.currentText(),
+            },
+            "ui_scale": 0.0 if scale == "auto" else float(scale),
+            "ui_language": self._c_language.currentData() or "",
+            "tasks_max_parallel": int(self._c_tasks.currentText() or 2),
+            "video_where": self._c_video.currentText(),
+            "dashboard_https": self._c_https.isChecked(),
+            "operator_contact": self._c_contact.text().strip(),
+        }
+
+    def set_value(self, key: str, value) -> None:
+        """Put one setting on the screen, as if the user had chosen it."""
+        if key == "media_resolution":
+            self._c_media.setCurrentText(str(value))
+        elif key == "proactive_audio":
+            self._c_proactive.setChecked(bool(value))
+        elif key == "thinking_enabled":
+            self._c_thinking.setChecked(bool(value))
+        elif key == "turn_tuning":
+            turn = dict(value or {})
+            self._c_turn.setChecked(bool(turn.get("enabled", False)))
+            self._c_silence.setValue(int(turn.get("silence_ms", 550)))
+            self._c_prefix.setValue(int(turn.get("prefix_ms", 150)))
+            self._c_end_sens.setCurrentText(str(turn.get("end_sensitivity", "high")))
+            self._c_start_sens.setCurrentText(str(turn.get("start_sensitivity", "default")))
+        elif key == "ui_scale":
+            want = "auto" if not float(value or 0) else f"{float(value):.2f}".rstrip("0").rstrip(".")
+            idx = self._c_scale.findData(want)
+            self._c_scale.setCurrentIndex(idx if idx >= 0 else 0)
+        elif key == "ui_language":
+            idx = self._c_language.findData(str(value or ""))
+            self._c_language.setCurrentIndex(idx if idx >= 0 else 0)
+        elif key == "tasks_max_parallel":
+            self._c_tasks.setCurrentText(str(int(value or 2)))
+        elif key == "video_where":
+            self._c_video.setCurrentText(str(value))
+        elif key == "dashboard_https":
+            self._c_https.setChecked(bool(value))
+        elif key == "operator_contact":
+            self._c_contact.setText(str(value or ""))
+
+    def _apply(self) -> None:
+        """Hand the values over. The window writes them, not this panel."""
+        self.applied.emit(self.values())
         self.hide()
 
 
@@ -1942,6 +2321,7 @@ def _framed(cls):
     return cls
 
 
-for _cls in (SetupOverlay, CustomizeOverlay, PluginManagerOverlay, ConfirmBanner,
-             AudioDeviceOverlay, MemoryOverlay, PluginSettingsOverlay, RemoteKeyOverlay):
+for _cls in (SetupOverlay, CustomizeOverlay, SettingsOverlay, PluginManagerOverlay,
+             ConfirmBanner, AudioDeviceOverlay, MemoryOverlay, PluginSettingsOverlay,
+             RemoteKeyOverlay):
     _framed(_cls)

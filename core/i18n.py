@@ -45,8 +45,8 @@ def source_strings() -> dict[str, str]:
 def current() -> str:
     """The interface language the user chose, as a tag ("en", "de"...)."""
     try:
-        from memory.config_manager import load_api_keys
-        tag = str(load_api_keys().get("ui_language") or "").strip()
+        from memory.config_manager import get_ui_language
+        tag = get_ui_language()
     except Exception:
         tag = ""
     return tag.split("-")[0].lower() or SOURCE

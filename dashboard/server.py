@@ -788,13 +788,13 @@ class DashboardServer:
             travel the local network in clear — which is what this dashboard
             did for every release before this one.
 
-            Turn it on with "dashboard_https": true in config/api_keys.json if
+            Turn it on in the interface — the assistant's settings panel — if
             the network is one where that matters; the certificate is generated
             automatically and you will have to accept it once per device.
         """
         try:
-            from memory.config_manager import load_api_keys
-            if not (load_api_keys() or {}).get("dashboard_https"):
+            from memory.config_manager import get_dashboard_https
+            if not get_dashboard_https():
                 return False
         except Exception:
             return False
@@ -1250,8 +1250,8 @@ class DashboardServer:
         # Only make a certificate if HTTPS was actually asked for. Generating
         # one nobody uses just leaves a private key on disk.
         try:
-            from memory.config_manager import load_api_keys
-            if (load_api_keys() or {}).get("dashboard_https"):
+            from memory.config_manager import get_dashboard_https
+            if get_dashboard_https():
                 _ensure_certs()
         except Exception:
             pass
@@ -1278,9 +1278,8 @@ class DashboardServer:
         else:
             print("[Dashboard] Plain HTTP on your local network. Commands are "
                   "not encrypted; the pairing key still gates access.")
-            print('[Dashboard] For HTTPS set "dashboard_https": true in '
-                  'config/api_keys.json (your phone will ask you to trust the '
-                  'certificate once).')
+            print("[Dashboard] For HTTPS, turn it on in the assistant's settings "
+                  "panel (your phone will ask you to trust the certificate once).")
 
         cfg = uvicorn.Config(
             self.app, host="0.0.0.0",

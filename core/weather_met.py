@@ -80,10 +80,10 @@ def _contact() -> str:
     `operator_contact` (an address or a site), else the product's site
     (core/edition), else nothing."""
     try:
-        from memory.config_manager import load_api_keys
-        c = str(load_api_keys().get("operator_contact") or "").strip()
+        from memory.config_manager import get_operator_contact
+        c = get_operator_contact()
         if c:
-            return c[:120]
+            return c
     except Exception:
         pass
     try:

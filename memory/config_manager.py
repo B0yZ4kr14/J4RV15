@@ -305,9 +305,10 @@ def get_turn_tuning() -> dict:
     That reads as the assistant being a turn behind, which is far worse than
     the fraction of a second the tuning saves.
 
-    Turn it on with "turn_tuning": {"enabled": true} if your own microphone and
-    speaking pace suit it. `silence_ms` is the one that is felt: the pause the
-    server sits through before accepting your turn is over.
+    It is turned on in the interface — the assistant's settings panel — or by
+    `save_turn_tuning({"enabled": True})`, which is the only writer of the
+    settings. `silence_ms` is the one that is felt: the pause the server sits
+    through before accepting your turn is over.
     """
     cfg = load_api_keys().get("turn_tuning")
     cfg = cfg if isinstance(cfg, dict) else {}
@@ -380,6 +381,99 @@ def _save_flag(key: str, value) -> None:
     data = _read_for_write()
     data[key] = bool(value) if isinstance(value, bool) else value
     _write_config(data)
+
+
+# ── Settings the screen owns ─────────────────────────────────────────────────
+# Five of these were read by the code and could not be written by anything: the
+# value in the file was the only value there had ever been, and the readme
+# that promised otherwise was telling a lie. The writer is here, the screen is
+# in the interface, and the reader asks this module — the same rule the
+# seventeen modules were migrated to.
+#
+# Each one collapses an unknown value to its default rather than storing it:
+# a setting nobody knows must never reach the code that reads it.
+
+
+TASKS_MAX_PARALLEL = (1, 4)
+
+
+def get_tasks_max_parallel() -> int:
+    """How many background tasks may run at the same time (1 to 4)."""
+    try:
+        n = int(load_api_keys().get("tasks_max_parallel") or 2)
+    except (TypeError, ValueError):
+        return 2
+    return max(TASKS_MAX_PARALLEL[0], min(TASKS_MAX_PARALLEL[1], n))
+
+
+@_locked
+def save_tasks_max_parallel(count: int) -> None:
+    try:
+        n = int(count)
+    except (TypeError, ValueError):
+        n = 2
+    _save_flag("tasks_max_parallel",
+               max(TASKS_MAX_PARALLEL[0], min(TASKS_MAX_PARALLEL[1], n)))
+
+
+VIDEO_WHERE = ("display", "browser")
+
+
+def get_video_where() -> str:
+    """Where a video opens when the user did not say: the assistant's own
+    display, or a browser."""
+    v = str(load_api_keys().get("video_where") or "").strip().lower()
+    return v if v in VIDEO_WHERE else "display"
+
+
+@_locked
+def save_video_where(where: str) -> None:
+    v = str(where or "").strip().lower()
+    _save_flag("video_where", v if v in VIDEO_WHERE else "display")
+
+
+def get_operator_contact() -> str:
+    """How the weather service can reach whoever runs the program.
+
+    The MET Norway terms ask for a User-Agent that identifies the operator of
+    the program; the project's own page is the fallback, and this is the
+    answer that says who is actually running it.
+    """
+    return str(load_api_keys().get("operator_contact") or "").strip()[:120]
+
+
+@_locked
+def save_operator_contact(contact: str) -> None:
+    _save_flag("operator_contact", str(contact or "").strip()[:120])
+
+
+def get_dashboard_https() -> bool:
+    """Whether the phone's dashboard is served over HTTPS.
+
+    Off by default: the certificate is made on first use and the phone has to
+    trust it once, which is a cost the user has to ask for.
+    """
+    return bool(load_api_keys().get("dashboard_https", False))
+
+
+@_locked
+def save_dashboard_https(enabled: bool) -> None:
+    _save_flag("dashboard_https", bool(enabled))
+
+
+def get_ui_language() -> str:
+    """The language of the interface, as a tag ("pt-BR"), or "" for English.
+
+    This is the last rung of the language ladder (core/language.py): it decides
+    the language of the assistant's own sentences when nothing else does, and
+    the language the plugins answer in. The menus themselves are English.
+    """
+    return str(load_api_keys().get("ui_language") or "").strip()
+
+
+@_locked
+def save_ui_language(tag: str) -> None:
+    _save_flag("ui_language", str(tag or "").strip())
 
 
 def get_brief_enabled() -> bool:

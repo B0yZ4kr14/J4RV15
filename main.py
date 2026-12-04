@@ -788,6 +788,7 @@ class JarvisLive:
         self.ui.on_push_to_talk   = self.set_push_to_talk
         self.ui.on_barge_in_mode  = self._on_barge_in_mode
         self.ui.on_barge_in_record = self._on_barge_in_record
+        self.ui.on_settings_changed = self._on_settings_changed
         self.ui.ptt_hold          = self._on_ptt
         self.ui.on_text_command   = self._on_text_command
         self.ui.on_remote_clicked = self._make_remote_key
@@ -1619,6 +1620,37 @@ class JarvisLive:
         landed before this feature did."""
         self.request_reconnect(keep_context=True, reason="audio device")
 
+    # The settings the Live session is built with. They are baked into the
+    # connection, so a change to any of them needs the session rebuilt — or the
+    # conversation carries on with the old ones for as long as it lasts.
+    _LIVE_SETTINGS = ("media_resolution", "proactive_audio",
+                      "thinking_enabled", "turn_tuning")
+
+    def _on_settings_changed(self, keys) -> None:
+        """The settings panel wrote something.
+
+        What the Live session was built with is rebuilt with it, and the
+        conversation is kept: nothing about the voice or the device changed,
+        so there is nothing to lose. The rest count on their own, and the two
+        that cannot count at all — the Qt scale and the dashboard's
+        certificate — say so instead of looking as if they had.
+        """
+        keys = [str(k) for k in (keys or [])]
+        if not keys:
+            return
+        if any(k in self._LIVE_SETTINGS for k in keys):
+            self.request_reconnect(keep_context=True, reason="settings")
+        try:
+            self.ui.write_log(f"INFO: Settings saved — {', '.join(keys)}.")
+            if "ui_scale" in keys:
+                self.ui.write_log(
+                    "INFO: The interface scale is applied after the next restart.")
+            if "dashboard_https" in keys:
+                self.ui.write_log(
+                    "INFO: The dashboard's HTTPS is applied after the next restart.")
+        except Exception:
+            pass
+
     def _ensure_executor(self):
         """Give the loop a working thread pool before every connect.
 
@@ -2270,8 +2302,8 @@ class JarvisLive:
         # to zero was measured on gemini-3.1-flash-live over interleaved trials
         # and did not make the first word arrive sooner — this model does not
         # appear to deliberate on the Live path, so pinning the field only adds a
-        # way for a future release to behave differently. Set "thinking_enabled"
-        # in config/api_keys.json to true to let it reason instead.
+        # way for a future release to behave differently. It is turned on in the
+        # interface — the assistant's settings panel — to let it reason instead.
         if get_thinking_enabled():
             out["thinking_config"] = types.ThinkingConfig(thinking_budget=-1)
 

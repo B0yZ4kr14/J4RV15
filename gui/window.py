@@ -72,7 +72,9 @@ from gui.overlays import (
     PluginManagerOverlay,
     PluginSettingsOverlay,
     RemoteKeyOverlay,
+    SettingsOverlay,
     SetupOverlay,
+    current_settings,
 )
 from gui.providers_panel import (
     ProvidersOverlay,
@@ -241,12 +243,14 @@ class MainWindow(QMainWindow):
         self.on_push_to_talk   = None   # callable: (enable: bool) -> str scope
         self.on_barge_in_mode  = None   # callable: (mode: str) -> None — the mode moved
         self.on_barge_in_record = None  # callable: (on: bool) -> None — the recording moved
+        self.on_settings_changed = None  # callable: (keys: list[str]) -> None — settings moved
         self.ptt_hold          = None   # callable: (held: bool) -> None — windowed chord
         self.wake_get_state    = None   # callable: () -> dict {enabled, awake, ready}
         self._muted            = False
         self._current_file: str | None = None
         self._remote_overlay: RemoteKeyOverlay | None = None
         self._customize_overlay: CustomizeOverlay | None = None
+        self._settings_overlay: SettingsOverlay | None = None
 
         # Mark 58: the window's ground is painted (gui/look.HudRoot) and
         # every panel on it is transparent, so the whole window is one scene.
@@ -2022,6 +2026,7 @@ class MainWindow(QMainWindow):
         _btn("⊞  CLAP LAUNCHER SHORTCUT", self._create_clap_shortcut)
         self._autostart_btn = _btn("◉  AUTO-START: OFF", self._toggle_autostart)
         _btn("⚙  CUSTOMISE ASSISTANT", self._open_customize)
+        _btn("🎛  ASSISTANT SETTINGS", self._open_settings)
         _btn("🎧  AUDIO DEVICES", self._open_audio_devices)
         _btn("🧠  MEMORY", self._open_memory_panel)
         # Mark LIX: noticing when the user is away, and keeping conversations to
@@ -3436,6 +3441,59 @@ class MainWindow(QMainWindow):
         self._show_popup(ov, CustomizeOverlay._OW, CustomizeOverlay._OH)
         self._customize_overlay = ov
 
+    def _open_settings(self):
+        """The panel with the settings the code reads and the interface could
+        not write."""
+        cw = self.centralWidget()
+        ov = SettingsOverlay(parent=cw)
+        ov.applied.connect(self._apply_settings)
+        self._show_popup(ov, SettingsOverlay._OW, SettingsOverlay._OH)
+        self._settings_overlay = ov      # keep a reference so it isn't GC'd
+
+    def _apply_settings(self, values: dict):
+        """Write what the settings panel handed over, and tell the session.
+
+        The writing goes through memory/config_manager.py, which is the only
+        writer of the settings: the panel hands the values over and this asks
+        the manager to store them. The session is told WHICH keys moved, so
+        the ones it was built with can be applied at once, and the ones that
+        cannot be applied now are said out loud.
+        """
+        from memory import config_manager as CM
+
+        writers = {
+            "media_resolution":   CM.save_media_resolution,
+            "proactive_audio":    CM.save_proactive_audio_enabled,
+            "thinking_enabled":   CM.save_thinking_enabled,
+            "turn_tuning":        CM.save_turn_tuning,
+            "ui_scale":           CM.save_ui_scale,
+            "ui_language":        CM.save_ui_language,
+            "tasks_max_parallel": CM.save_tasks_max_parallel,
+            "video_where":        CM.save_video_where,
+            "dashboard_https":    CM.save_dashboard_https,
+            "operator_contact":   CM.save_operator_contact,
+        }
+        current = current_settings()
+        changed = []
+        try:
+            for key, want in dict(values or {}).items():
+                if key not in writers or current.get(key) == want:
+                    continue
+                writers[key](want)
+                changed.append(key)
+        except Exception as e:
+            self._log.append_log(f"ERR: Settings not saved — {e}")
+            return
+        if not changed:
+            self._log.append_log("INFO: Settings unchanged.")
+            return
+        if self.on_settings_changed:
+            try:
+                self.on_settings_changed(changed)
+            except Exception as e:
+                self._log.append_log(f"ERR: Settings not applied — {e}")
+        self._log.append_log(f"INFO: Settings saved — {', '.join(changed)}.")
+
     def _preview_ui_color(self, hex_color: str):
         """Live preview — paints the whole interface the new colour (does NOT write to config)."""
         old = current_palette()
@@ -3494,7 +3552,8 @@ class MainWindow(QMainWindow):
         self._show_popup(ov)
 
     # ── Pop-ups: one at a time, always inside the window ─────────────────────
-    _POPUP_TYPES = ("SetupOverlay", "CustomizeOverlay", "PluginManagerOverlay",
+    _POPUP_TYPES = ("SetupOverlay", "CustomizeOverlay", "SettingsOverlay",
+                    "PluginManagerOverlay",
                     "AudioDeviceOverlay", "MemoryOverlay", "PluginSettingsOverlay",
                     "RemoteKeyOverlay", "ProvidersOverlay", "AppearanceOverlay",
                     "NutritionCard")

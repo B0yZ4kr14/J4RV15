@@ -35,8 +35,8 @@ def agents_dir() -> Path:
 
 def _max_parallel() -> int:
     try:
-        from memory.config_manager import load_api_keys
-        return max(1, min(4, int(load_api_keys().get("tasks_max_parallel") or 2)))
+        from memory.config_manager import get_tasks_max_parallel
+        return get_tasks_max_parallel()
     except Exception:
         return 2
 

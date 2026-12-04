@@ -77,11 +77,10 @@ def _default_where() -> str:
     "browser"). Members asked for YouTube in their own browser every time
     ("not on the built-in display but in YouTube on Chrome"): one setting."""
     try:
-        from memory.config_manager import load_api_keys
-        v = str(load_api_keys().get("video_where") or "").strip().lower()
+        from memory.config_manager import get_video_where
+        return get_video_where()
     except Exception:
-        v = ""
-    return v if v in ("display", "browser") else "display"
+        return "display"
 
 
 # A video's own page on YouTube, in any of the forms a search result links it:
