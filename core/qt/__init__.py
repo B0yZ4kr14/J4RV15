@@ -5,11 +5,20 @@ core/qt — the one place that knows which Qt binding is running.
     from core.qt.QtGui import QColor
     from core.qt import isdeleted, image_buffer, BINDING
 
-WHY PYSIDE6
-    It is the binding the packaged build uses. Nuitka's PyQt6 plugin warns
-    that Qt threading is not supported with it, and this app runs Qt signals
-    from worker threads everywhere (the Live session, the task engine, the
-    screen agent). PySide6 is also LGPL, which a closed binary may ship.
+WHY PyQt6 FIRST
+    Jarvis is built on PyQt6: ui.py and gui/ import it directly, and the
+    distribution packages install it (python3-pyqt6, python-pyqt6). So
+    PyQt6 first here; PySide6 only when PyQt6 is missing (or QT_API says
+    so).
+
+WHY PySide6 IS ACCEPTED ANYWAY
+    A closed binary built with Nuitka should use PySide6: Nuitka warns that
+    Qt threading is unsupported with its PyQt6 plugin, and this app runs Qt
+    signals from worker threads everywhere (the Live session, the task
+    engine, the screen agent); PySide6 is also LGPL, which a closed binary
+    may ship. But the packages this project ships are not that — they are a
+    folder of Python modules, a .deb and an Arch package — so PyQt6 is what
+    they carry, and what every install on this machine runs.
 
 WHY PyQt6 IS STILL ACCEPTED
     An open-source install that updates its code but not its packages has
