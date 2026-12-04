@@ -563,6 +563,45 @@ actions that are lambdas: nothing runs without a CONFIRM, a cancelled or
 expired question runs nothing, the replaced question tells its asker, and the
 outcome reaches the model.
 
+## The second gate: "did they actually ask?" (`core/intent.py`)
+
+The confirmation gate asks a **person**. This one asks a **model**: before a
+tool with consequences runs, a small fast model reads the words the user said
+and the action the assistant is about to take, and answers whether they asked
+for it. It sees only those words and the action, and it answers in about half
+a second. Any language.
+
+**NO ANSWER MEANS YES.** Offline, no key, an error, a slow network: the
+action goes ahead, and the assistant works as it did before the gate — never
+worse. That is the whole reason a gate that can fail is allowed to exist.
+
+**THE BUDGET IS REAL.** The check has a budget for the **whole** thing, not
+for one request, and the remaining budget is computed again for every
+attempt. Measured: the gate used to be able to hold the conversation for
+**24 seconds** — three models, two attempts each, four seconds each. A gate
+that waits is a gate that makes the assistant slower than it was before the
+gate. Now the budget *is* the timeout parameter, and the worst case is that.
+
+**A "NO" IS NEVER TURNED INTO A "YES" BY THE SHAPE OF THE ANSWER.**
+`bool("false")` is `True`, so a model that answered with the answer as a
+string had its refusal **inverted** and the action ran. The answer is now
+read in every shape it arrives in: a boolean, a string ("no", "false",
+"não"), a JSON inside a markdown fence, a JSON that is not in the first
+part.
+
+**WHAT THE TOOL DOES REACHES THE PROMPT.** The prompt has a "what it does"
+line and the caller never sent it: the judgement was made on the tool's name
+and its arguments alone. `file_processor` with `{"action": "run"}` is not
+obviously "run this file".
+
+**A COMMAND TYPED ON THE PHONE IS A REQUEST.** The dashboard sends the
+command as a user turn; without marking it, the intent gate compared it with
+whatever was said in the room, and a remark heard a minute ago could refuse
+the command the person actually typed.
+
+`core/_intent_tests.py` measures all of it, with the transport replaced: the
+answer in every shape, a string that says no, the budget, and the fail-open.
+
 ## The Hyprland playbook, and what this project does with it
 
 A playbook for Hyprland agents (Omarchy, the Lua dispatchers, a `desktopctl`
@@ -975,6 +1014,8 @@ names it brings in are not knowable from the file alone.
     and one used that does not exist
   - `python core/_confirm_tests.py` — the confirmation gate: what runs, what
     does not, and who hears the outcome
+  - `python core/_intent_tests.py` — the "did they actually ask?" gate: the
+    answer in every shape, the budget, and the fail-open
   - `python core/_aec_tests.py` — acoustic echo cancellation
   - `python core/_audio_devices_tests.py` — which devices exist, which of them
     the app may open, and the route the sound takes through the sound server
@@ -1064,9 +1105,9 @@ names it brings in are not knowable from the file alone.
 - The baseline measured on 2026-12-04, after the brakes arrived, after
   the environment was rebuilt from scratch, and after the CLI-Anything
   harness came with its own suite and its flow:
-  **1573 checks, 1573 passing** —
-  54 (mark60) + 51 (mark59) + 4 (names) + 25 (confirm) + 22 (aec) + 26 (clap)
-  + 29 (habits) + 83 (voice)
+  **1594 checks, 1594 passing** —
+  54 (mark60) + 51 (mark59) + 4 (names) + 25 (confirm) + 21 (intent)
+  + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
   + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 57 (guard)
@@ -1086,6 +1127,12 @@ names it brings in are not knowable from the file alone.
   what runs without a CONFIRM (nothing), what a cancelled or expired
   question does (nothing), who hears the outcome (the model), and what
   happens with no interface bound (a refusal).
+  The `intent` suite is the twenty-one checks of the "did they actually ask?"
+  gate: the answer read in every shape it arrives in (a boolean, a string, a
+  JSON in a markdown fence, a JSON that is not in the first part), a string
+  that says "no" not being turned into a "yes", the budget that keeps the
+  gate from holding the conversation, and the fail-open when the check cannot
+  answer.
   The `j4rv15` suite grew from 31 to 46 — the emergency stop and its command
   came with the brakes. The `file_processor` and `validate_wayland` suites came
   with the two bugs the December audit found, and the `open_app` suite grew
