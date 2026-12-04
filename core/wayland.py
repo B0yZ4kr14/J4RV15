@@ -384,6 +384,28 @@ def active_window() -> dict:
         return {}
 
 
+def active_workspace() -> dict:
+    """The workspace on top of the focused output: id, name and monitor.
+
+    A window on another workspace is not on the screen: the picture of that
+    output does not carry it. Measured 2026-12-04: the assistant's window was
+    on workspace 1 while the user worked on workspace 12, and the two outputs
+    showed different workspaces.
+    """
+    data = _hyprctl_json(["activeworkspace"])
+    if not isinstance(data, dict) or not data:
+        return {}
+    try:
+        return {
+            "id": int(data.get("id") or 0),
+            "name": str(data.get("name") or ""),
+            "monitor": str(data.get("monitor") or ""),
+            "monitorID": int(data.get("monitorID") or 0),
+        }
+    except (TypeError, ValueError):
+        return {}
+
+
 def focus_window(address: str) -> bool:
     """Bring a window to the front, by the address the compositor gave it.
 

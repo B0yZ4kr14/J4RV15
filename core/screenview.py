@@ -2354,6 +2354,8 @@ def own_window_rects() -> list[tuple[int, int, int, int]]:
     """
     me = os.getpid()
     try:
+        if _WAYLAND_BACKEND:
+            return _wayland_own_rects()
         if _OS == "windows":
             import ctypes
             from ctypes import wintypes
@@ -2407,6 +2409,181 @@ def own_window_rects() -> list[tuple[int, int, int, int]]:
             disp.close()
     except Exception:
         return []
+
+
+def _own_window_pid(pid: int) -> bool:
+    """Is this window the assistant's own interface?
+
+    This process, or a sibling running the same interpreter. NOT the terminal
+    that hosts it: the terminal belongs to the person, and hiding it would
+    hide what they are doing.
+
+    `_is_own_window()` answers a wider question — it also protects the
+    terminal, because a keystroke typed into the terminal the assistant runs
+    in is a keystroke typed into the assistant. For a PICTURE that is the
+    wrong answer: the terminal is the user's, and it is not the assistant's
+    log.
+    """
+    if not pid:
+        return False
+    pid = int(pid)
+    if pid == os.getpid():
+        return True
+    try:
+        import psutil
+        import sys
+        exe = psutil.Process(pid).exe()
+        return bool(exe) and os.path.normcase(exe) == os.path.normcase(sys.executable or "")
+    except Exception:
+        return False
+
+
+def _same_workspace(one: Any, other: Any) -> bool:
+    """Are these two workspaces the same one?
+
+    The two sides do not have the same shape: the compositor's client list
+    carries the workspace by NAME (core/wayland.py:windows()) and the active
+    workspace by id and name (core/wayland.py:active_workspace()). So both
+    are read as "an id, or a name".
+
+    True when it cannot be told: a window that might be on the screen is
+    hidden, because the failure this whole thing exists to prevent is the
+    assistant's log being READ, not the other way round.
+    """
+    def parts(value: Any) -> tuple[int, str]:
+        if isinstance(value, dict):
+            try:
+                number = int(value.get("id") or 0)
+            except (TypeError, ValueError):
+                number = 0
+            return number, str(value.get("name") or "")
+        return 0, str(value or "")
+
+    first_id, first_name = parts(one)
+    second_id, second_name = parts(other)
+    if first_id and second_id:
+        return first_id == second_id
+    if first_name and second_name:
+        return first_name == second_name
+    return True
+
+
+def _own_window(window: dict) -> bool:
+    """Is this window the assistant's own interface?
+
+    The process that owns it, or a window the compositor calls by the
+    assistant's own name. The NAME matters because a picture may be taken by
+    a process that is not the assistant's — a helper, a validator — and the
+    assistant's log has to be hidden from a model there too.
+
+    `_is_own_window()` answers a wider question — it also protects the
+    terminal, because a keystroke typed into the terminal the assistant runs
+    in is a keystroke typed into the assistant. For a PICTURE that is the
+    wrong answer: the terminal is the user's, and it is not the assistant's
+    log.
+    """
+    try:
+        if _own_window_pid(int(window.get("pid") or 0)):
+            return True
+    except (TypeError, ValueError):
+        pass
+    try:
+        from core.paths import APP_ID
+        name = str(window.get("class") or "").strip()
+        return bool(name) and fold(name) == fold(APP_ID)
+    except Exception:
+        return False
+
+
+def _wayland_own_rects() -> list[tuple[int, int, int, int]]:
+    """The assistant's own windows on a Wayland session, in mouse coordinates.
+
+    WHY A BRANCH OF ITS OWN
+        The X11 path asks Xlib for the client list. On a Wayland session the
+        assistant's window is a NATIVE Wayland window: it is not an X client,
+        it is not in the X server's list, and Xlib cannot see it. Measured
+        2026-12-04 on this desktop with the assistant running: the X11 path
+        returned [] for a window that was plainly on the screen.
+
+        So the compositor is asked instead — core/wayland.py, which speaks to
+        Hyprland — and the window is recognised by the process that owns it.
+
+    ONLY THE WORKSPACE THAT IS ON THE SCREEN
+        A window on another workspace is not in the picture, and painting its
+        rectangle would put a grey box over whatever the user is working
+        with.
+    """
+    try:
+        from core import wayland as W
+        clients = W.windows()
+        active = W.active_workspace()
+    except Exception:
+        return []
+    out: list[tuple[int, int, int, int]] = []
+    for window in clients:
+        try:
+            if not _own_window(window):
+                continue
+            if not _same_workspace(window.get("workspace") or "", active):
+                continue
+            out.append((int(window.get("left") or 0), int(window.get("top") or 0),
+                        int(window.get("width") or 0), int(window.get("height") or 0)))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _wayland_visible_at() -> Optional[Callable[[int, int], bool]]:
+    """Is the assistant's own window the one in front at this point?
+
+    WHY AN APPROXIMATION
+        Wayland does not answer "what is under this point". `hyprctl clients`
+        lists the clients, but in CREATION order, not stacking order —
+        measured on this desktop: the window that had the focus was the LAST
+        one in the list. So the stacking order cannot be read from the
+        compositor.
+
+    WHAT IS USED INSTEAD
+        The one thing the compositor does say: the window that has the focus
+        is the one in front.
+
+          * the assistant's window IS the focused one → it is in front
+            everywhere, so it is visible everywhere;
+          * otherwise it is behind the focused window, and it is visible only
+            where the focused window does not reach.
+
+    WHICH ERROR IS THE WORSE ONE
+        This can paint a strip of somebody else's window that happens to be
+        above the assistant's. The other error — leaving the assistant's own
+        log readable — is the one this whole thing exists to prevent, so the
+        approximation errs towards PAINTING.
+    """
+    try:
+        from core import wayland as W
+        clients = W.windows()
+        active = W.active_window()
+    except Exception:
+        return None
+    mine = [w for w in clients if _own_window(w)]
+    if not mine:
+        return None
+    address = str(active.get("address") or "")
+    if any(str(w.get("address") or "") == address for w in mine):
+        return lambda x, y: True
+    try:
+        left = int(active.get("left") or 0)
+        top = int(active.get("top") or 0)
+        width = int(active.get("width") or 0)
+        height = int(active.get("height") or 0)
+    except (TypeError, ValueError):
+        return lambda x, y: True
+    if width <= 0 or height <= 0:
+        return lambda x, y: True
+
+    def visible(x: int, y: int) -> bool:
+        return not (left <= x < left + width and top <= y < top + height)
+
+    return visible
 
 
 def _x11_stacking_owner_at() -> Optional[Callable[[int, int], int]]:
@@ -2465,20 +2642,27 @@ def own_visible_regions(step: int = 16) -> list[tuple[int, int, int, int]]:
         return []
     me = os.getpid()
     try:
-        if _OS == "windows":
-            owner = _win_pid_at
+        if _WAYLAND_BACKEND:
+            visible = _wayland_visible_at()
+            if visible is None:
+                return rects
+        elif _OS == "windows":
+            visible = lambda x, y: _win_pid_at(x, y) == me
         elif _OS == "mac":
             listed = _quartz_windows(False)
 
-            def owner(x: int, y: int) -> int:
+            def visible(x: int, y: int) -> bool:
+                # The list is front to back, so the first window that covers
+                # the point is the one in front.
                 for pid, (left, top, width, height) in listed:
                     if left <= x < left + width and top <= y < top + height:
-                        return pid
-                return 0
+                        return pid == me
+                return False
         else:
             owner = _x11_stacking_owner_at()
             if owner is None:
                 return rects
+            visible = lambda x, y: owner(x, y) == me
     except Exception:
         return rects
 
@@ -2492,7 +2676,7 @@ def own_visible_regions(step: int = 16) -> list[tuple[int, int, int, int]]:
                 mine = False
                 if inside:
                     try:
-                        mine = owner(x + step // 2, y + step // 2) == me
+                        mine = bool(visible(x + step // 2, y + step // 2))
                     except Exception:
                         mine = True      # cannot tell: keep hiding it
                 if mine and run_start is None:
@@ -2503,6 +2687,90 @@ def own_visible_regions(step: int = 16) -> list[tuple[int, int, int, int]]:
                                     min(step, top + height - y)))
                     run_start = None
     return regions
+
+
+# ── The mask over the assistant's own windows ───────────────────────────────
+#
+# WHY GREY, AND NOT A BLUR
+#     A blur leaves the shape of the text readable, and the shape of a
+#     sentence is enough to tell a model that it says "done". A flat grey says
+#     "something is here" and nothing else.
+MASK_COLOUR = (128, 128, 128)
+
+
+def paint_own_windows(image: Any, monitor: dict, px: float) -> int:
+    """Paint the assistant's own windows over a picture. How many were painted.
+
+    THE TWO SPACES
+        The picture is in REAL pixels and the rectangle is in LOGICAL ones,
+        the same space the mouse is driven in. On a scaled display the two
+        differ, so the rectangle is converted with the factor the capture
+        measured — and with the output's corner, because the picture is of
+        ONE output and that output does not start at (0, 0).
+
+    ONE PIXEL OF OVERLAP
+        The regions are runs of grid cells, and two runs that touch would
+        leave a hairline between them — a hairline of the assistant's own
+        log. So every rectangle is grown by a pixel before it is drawn.
+    """
+    if image is None:
+        return 0
+    try:
+        regions = own_visible_regions()
+    except Exception as e:
+        print(f"[screenview] the assistant's windows could not be located: {e}")
+        return 0
+    if not regions:
+        return 0
+    try:
+        from PIL import ImageDraw
+        draw = ImageDraw.Draw(image)
+    except Exception as e:
+        print(f"[screenview] the mask could not be drawn: {e}")
+        return 0
+
+    left0 = float(monitor.get("left") or 0)
+    top0 = float(monitor.get("top") or 0)
+    factor = float(px or 1.0) or 1.0
+    width_px = int(image.width or 0)
+    height_px = int(image.height or 0)
+    painted = 0
+    for left, top, width, height in regions:
+        x0 = int(round((left - left0) * factor))
+        y0 = int(round((top - top0) * factor))
+        x1 = int(round((left + width - left0) * factor))
+        y1 = int(round((top + height - top0) * factor))
+        x0 = max(0, min(width_px, x0 - 1))
+        y0 = max(0, min(height_px, y0 - 1))
+        x1 = max(0, min(width_px, x1))
+        y1 = max(0, min(height_px, y1))
+        if x1 <= x0 or y1 <= y0:
+            continue
+        draw.rectangle([x0, y0, x1, y1], fill=MASK_COLOUR)
+        painted += 1
+    return painted
+
+
+def masked_capture(monitor: Optional[dict] = None) -> tuple[Any, dict, float]:
+    """The picture as a MODEL should see it: the assistant's own windows painted over.
+
+    WHY THIS IS A SEPARATE FUNCTION AND NOT A FLAG ON capture()
+        The picture the USER asks for is a different thing: "take a
+        screenshot" is a request for what is on the screen, and hiding a
+        corner of it would be a lie. The picture a MODEL reads must not carry
+        the assistant's own log — a model asked "was this done" that can read
+        the assistant claiming it was is being asked a leading question.
+
+        So the raw capture stays raw, and the caller that is about to send a
+        picture to a model asks for the masked one.
+    """
+    image, monitor, px = capture(monitor)
+    if image is not None:
+        try:
+            paint_own_windows(image, monitor, px)
+        except Exception as e:
+            print(f"[screenview] the mask could not be painted: {e}")
+    return image, monitor, px
 
 
 _PRODUCT_NAMES: dict[str, str] = {}
