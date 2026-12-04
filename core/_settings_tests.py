@@ -76,6 +76,10 @@ _PLUGIN_FILES = sorted(p for p in (_ROOT / "plugins").glob("*.py")
 # copies FROM here, so a fix made only in plugins/ is undone by the next
 # install.
 _EXTRAS_FILES = sorted((_ROOT / "Plugins_Extras").rglob("*.py"))
+# The interface is the third place the settings are read from. It is not the
+# extension surface, but the rule is the same one: the path belongs to
+# core/paths.py, and everybody else asks.
+_GUI_FILES = sorted(p for p in (_ROOT / "gui").glob("*.py"))
 
 
 def _mentions(path: Path, needle: str) -> bool:
@@ -110,10 +114,12 @@ def _mentions(path: Path, needle: str) -> bool:
 
 
 def test_the_extension_surface_never_touches_the_file():
-    """actions/ and plugins/ ask; they do not build the path themselves."""
+    """actions/, plugins/ and the interface ask; they do not build the path
+    themselves."""
     section("[1] The extension surface never touches the settings file")
 
-    for folder, files in (("actions", _ACTION_FILES), ("plugins", _PLUGIN_FILES)):
+    for folder, files in (("actions", _ACTION_FILES), ("plugins", _PLUGIN_FILES),
+                          ("gui", _GUI_FILES)):
         offenders = [p.name for p in files if _mentions(p, "api_keys.json")]
         check(f"nothing in {folder}/ names the settings file",
               not offenders, ", ".join(offenders))

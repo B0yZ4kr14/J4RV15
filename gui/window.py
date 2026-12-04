@@ -33,7 +33,6 @@ from gui.theme import (
     APP_PROTOCOL,
     APP_VERSION,
     C,
-    CONFIG_DIR,
     DEFAULT_UI_COLOR,
     HAVE_VIDEO,
     QAudioOutput,
@@ -645,12 +644,11 @@ class MainWindow(QMainWindow):
         self._cam_feeds.claim()             # this loop is the feed just started
         try:
             import cv2
-            # Reuse camera index detected by screen_processor (cached in api_keys.json)
+            # Reuse camera index detected by screen_processor (cached in the settings)
             cam_idx = 0
             try:
-                import json as _j
-                cfg = _j.loads((CONFIG_DIR / "api_keys.json").read_text())
-                cam_idx = int(cfg.get("camera_index", 0))
+                from memory.config_manager import get_setting
+                cam_idx = int(get_setting("camera_index", 0) or 0)
             except Exception:
                 pass
             try:

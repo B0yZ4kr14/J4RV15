@@ -551,8 +551,19 @@ class SettingsOverlay(QWidget):
     # The languages the assistant knows how to speak. The menus are English
     # either way: this is the language its own sentences fall back to, and the
     # one the plugins answer in.
-    _SCALES = (("auto", "Automatic"), ("1.0", "100%"), ("1.25", "125%"),
-               ("1.5", "150%"), ("1.75", "175%"), ("2.0", "200%"))
+    _SCALES = (("auto", "Automatic"), ("1", "100%"), ("1.25", "125%"),
+               ("1.5", "150%"), ("1.75", "175%"), ("2", "200%"))
+
+    @staticmethod
+    def _scale_text(value) -> str:
+        """The scale as the panel names it: 1.0 is "1", 1.25 is "1.25".
+
+        One spelling, used by the combo and by whoever sets it. Two spellings
+        for the same number is how a scale of 1.0 ends up showing as
+        "Automatic" — and then the next APPLY writes 0 and silently resets a
+        choice the user made.
+        """
+        return f"{float(value or 0):g}"
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -773,7 +784,7 @@ class SettingsOverlay(QWidget):
         # Zero means "work it out from the screen", and zero is what the
         # automatic choice stores — so the automatic row has to be found by the
         # value, not by its position.
-        want = "auto" if not float(current or 0) else f"{float(current):.2f}".rstrip("0").rstrip(".")
+        want = "auto" if not float(current or 0) else self._scale_text(current)
         idx = w.findData(want)
         w.setCurrentIndex(idx if idx >= 0 else 0)
         return w
@@ -847,7 +858,7 @@ class SettingsOverlay(QWidget):
             self._c_end_sens.setCurrentText(str(turn.get("end_sensitivity", "high")))
             self._c_start_sens.setCurrentText(str(turn.get("start_sensitivity", "default")))
         elif key == "ui_scale":
-            want = "auto" if not float(value or 0) else f"{float(value):.2f}".rstrip("0").rstrip(".")
+            want = "auto" if not float(value or 0) else self._scale_text(value)
             idx = self._c_scale.findData(want)
             self._c_scale.setCurrentIndex(idx if idx >= 0 else 0)
         elif key == "ui_language":

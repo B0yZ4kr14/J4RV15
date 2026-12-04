@@ -309,6 +309,21 @@ try:
                   f"{type(e).__name__}: {e}")
         CM.save_media_resolution("medium")
 
+        # The scale is a number, and the panel has to show the number that is
+        # in force: 1.0 and "1" are the same scale, and a panel that showed
+        # "Automatic" for a scale of 1.0 would reset it the next time it was
+        # applied — silently, and to a value the user never chose.
+        CM.save_ui_scale(1.0)
+        try:
+            scaled = SettingsOverlay(parent=None)
+            check("the panel shows the scale in force",
+                  scaled.values().get("ui_scale") == 1.0,
+                  str(scaled.values().get("ui_scale")))
+        except Exception as e:
+            check("the panel shows the scale in force", False,
+                  f"{type(e).__name__}: {e}")
+        CM.save_ui_scale(0)
+
         # Applying emits the values, so the window can write them.
         got = []
         overlay.applied.connect(lambda v: got.append(v))
@@ -354,6 +369,21 @@ try:
             check("a setting that did not change is not reported as changed",
                   told == [], str(told))
             CM.save_media_resolution("medium")
+
+            # The turn tuning is a SECTION: the writer merges into it, so it
+            # can hold keys the panel does not show. The panel owns five of
+            # them, and the other five are not a change the user made.
+            CM.save_turn_tuning({"custom": 1})
+            told.clear()
+            turn = CM.get_turn_tuning()
+            apply_settings({"turn_tuning": {
+                "enabled": turn["enabled"], "silence_ms": turn["silence_ms"],
+                "prefix_ms": turn["prefix_ms"],
+                "end_sensitivity": turn["end_sensitivity"],
+                "start_sensitivity": turn["start_sensitivity"]}})
+            check("a section the panel does not show is not a change",
+                  told == [], str(told))
+            CM.save_turn_tuning({"enabled": False})
 
     # ── and the session applies it ─────────────────────────────────────────
     import main as M
