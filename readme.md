@@ -338,6 +338,12 @@ python tools/validate_accessibility.py    # acts on a control BY NAME — 20 ok,
   — and the assistant now takes back the file it moved, wrote, copied or
   deleted, the folder it created, the desktop it organized, and the setting it
   changed.
+- **A picture that goes to a model cannot read the assistant's own log.** The
+  window shows the goal, the plan and a running log of what the assistant
+  believes it did — so a model asked *"was this done"* could read the answer
+  already written on the screen, in the assistant's own words. Those windows
+  are now painted over before the picture leaves. The screenshot **you** ask
+  for is not painted: that one is a request for the screen.
 - **The Debian and Arch packages were built for the first time.** They had only
   ever been read, and reading them hid six faults. The first `.deb` shipped
   **without the program**: the build step's output is wiped by the clean that
