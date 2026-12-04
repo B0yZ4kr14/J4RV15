@@ -606,9 +606,10 @@ cut at a word boundary, and say that you did. `memory/conversations.py` and
   `$XDG_CONFIG_HOME/j4rv15` and the code folder belongs to root.
   `core/_settings_tests.py` is the rule made executable: the literal may
   appear in a comment or a docstring, never in code, in `actions/`, in
-  `plugins/` **and in the origin they are installed from**
+  `plugins/`, in `gui/` **and in the origin they are installed from**
   (`Plugins_Extras/`) — a fix made only in `plugins/` is deleted by the next
-  install.
+  install. (`gui/` joined the rule when the window was caught joining
+  `CONFIG_DIR / "api_keys.json"` by hand to read the camera index.)
 - **THE RESOLVER IS TWO MODULES, NOT ONE.** `core/paths.py` decides **where**
   the files live (`api_keys_file()`, `data_dir()`, `config_dir()`,
   `state_dir()`); `memory/config_manager.py` is the only one that reads and
@@ -656,7 +657,10 @@ cut at a word boundary, and say that you did. `memory/conversations.py` and
 - **AN UNKNOWN VALUE COLLAPSES TO THE DEFAULT; IT IS NEVER STORED.**
   `save_voice()`, `save_media_resolution()`, `save_hud_style()` and
   `save_barge_in_mode()` all do this: a value the reader does not know is a
-  setting that silently became the default.
+  setting that silently became the default. The same goes for the settings
+  the panel owns: `save_video_where()` collapses a place nobody knows to
+  "display", and `save_tasks_max_parallel()` brings a number outside 1..4
+  back inside it.
 - **A CHOICE MADE ON SCREEN COUNTS AT ONCE.** `main.py` caches the barge-in
   mode for five seconds, so the file is not opened on every block of audio —
   and so a change the user has just made would wait for the cache to
