@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 APP_ROOT = Path(__file__).resolve().parents[4]
 
 from cli_anything.j4rv15.core import flow  # noqa: E402
+from cli_anything.j4rv15.core.catalog import load_catalog  # noqa: E402
 from cli_anything.j4rv15.utils import j4rv15_backend  # noqa: E402
 
 
@@ -174,10 +175,21 @@ class TestTheFlowAgainstTheRealAssistant:
     def test_the_catalogue_counts_the_real_tools(self, report):
         data, _ = report
         evidence = data["segments"][1]["evidence"]
-        assert evidence["actions"] == 26
-        assert evidence["plugins"] == 40
-        assert evidence["total_tools"] == 66
-        assert evidence["guarded_plugins"] == 36
+        # The numbers are the APP's own, read from the real tree. A tool
+        # added or removed moves them, and the harness has to follow: the
+        # count was 26 actions until the "undo" tool arrived, and the
+        # number in this test was the only thing that noticed.
+        counts = load_catalog(APP_ROOT)["counts"]
+        assert evidence["actions"] == counts["actions"]
+        assert evidence["plugins"] == counts["plugins"]
+        assert evidence["total_tools"] == counts["total"]
+        assert evidence["guarded_plugins"] == counts["guarded"]
+        # ...and the catalogue is not empty. A tree the harness cannot read
+        # would report zero of everything and still agree with itself, so
+        # the floor is what catches that.
+        assert counts["actions"] >= 20, counts
+        assert counts["plugins"] >= 30, counts
+        assert counts["total"] == counts["actions"] + counts["plugins"]
 
     def test_the_guided_call_answered_in_the_assistant_vocabulary(self, report):
         data, _ = report
