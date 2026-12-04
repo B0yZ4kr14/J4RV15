@@ -235,7 +235,10 @@ def _is_private_by_name(rel: str) -> bool:
     key and their memory.
     """
     head = rel.split("/", 1)[0]
-    if head in ("memory", "cloud_state"):
+    # logs/ holds what the assistant wrote for this user — the recorded room
+    # the echo canceller is tuned with (barge_in.record). An upgrade that
+    # threw it away would throw away the tuning.
+    if head in ("memory", "cloud_state", "logs"):
         return True
     return rel.startswith(("config/api_keys.json", "config/certs/",
                             "config/whatsapp_web/", "config/project_briefs/"))

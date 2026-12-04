@@ -275,9 +275,11 @@ try:
     old = prefix / "old"
     (old / "config").mkdir(parents=True)
     (old / "memory" / "conversations").mkdir(parents=True)
+    (old / "logs" / "aec").mkdir(parents=True)
     (old / "config" / "api_keys.json").write_text('{"gemini_api_key": "x"}',
                                                    encoding="utf-8")
     (old / "memory" / "conversations" / "c.json").write_text("{}", encoding="utf-8")
+    (old / "logs" / "aec" / "20261204-101500_mic.wav").write_bytes(b"RIFF")
     (old / "main.py").write_text("print('old')", encoding="utf-8")
 
     new = prefix / "new"
@@ -287,8 +289,16 @@ try:
           (new / "config" / "api_keys.json").exists())
     check("the history is carried over",
           (new / "memory" / "conversations" / "c.json").exists())
+    check("the recorded room is carried over",
+          (new / "logs" / "aec" / "20261204-101500_mic.wav").exists())
     check("the program itself is not", not (new / "main.py").exists())
     check("the count is honest", kept >= 2, str(kept))
+    # The fallback, used when the .gitignore cannot be read: the recordings
+    # are the user's own data and must not be the ones an upgrade drops.
+    check("the recorded room is private by name too",
+          I._is_private_by_name("logs/aec/20261204-101500_mic.wav"))
+    check("and the program is not",
+          not I._is_private_by_name("main.py"))
 finally:
     shutil.rmtree(prefix, ignore_errors=True)
 
