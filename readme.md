@@ -1511,11 +1511,11 @@ belongs.
 
 ---
 
-## 📜 Licença e Filosofia
+## 📜 Licence and Philosophy
 
 <div align="center">
 
-### ⚔️ DECLARAÇÃO DE SOBERANIA INTELECTUAL
+### ⚔️ INTELLECTUAL SOVEREIGNTY DECLARATION
 
 <img src="docs/assets/B0.y_Z4kr14-avatar.png" alt="B0.y_Z4kr14 Avatar" width="300">
 
@@ -1523,29 +1523,29 @@ belongs.
 
 ---
 
-### 🏴 "Propriedade Intelectual Não Existe"
+### 🏴 "Intellectual Property Does Not Exist"
 
-> *"Ideias são superabundantes e não-rivais. A mimese jamais configurará expropriação."*
+> *"Ideas are superabundant and non-rival. Mimicry will never constitute expropriation."*
 >
-> — **Stephan Kinsella**, Contra a Propriedade Intelectual
+> — **Stephan Kinsella**, *Against Intellectual Property*
 
 ---
 
-### 🔥 A Falácia da Propriedade Intelectual
+### 🔥 The Fallacy of Intellectual Property
 
-Na perspectiva TecnoLibertária, a **propriedade intelectual** constitui uma **aberração conceitual** — uma falácia lógica incapaz de sustentar-se ante a natureza **superabundante** e **não-rival** das ideias.
+From the technolibertarian point of view, **intellectual property** is a **conceptual aberration** — a logical fallacy that cannot hold up against the **superabundant** and **non-rival** nature of ideas.
 
-Diferente de bens tangíveis, **copiar software não priva o autor original** do uso de seu código. Portanto, inexiste "roubo" no compartilhamento de conhecimento — apenas **multiplicação de valor sem custo marginal**.
+Unlike tangible goods, **copying software does not deprive the original author** of the use of their code. There is therefore no "theft" in the sharing of knowledge — only **the multiplication of value at no marginal cost**.
 
-| 📜 Conceito | 🏛️ Visão Estatal | ⚔️ Visão Libertária |
+| 📜 Concept | 🏛️ State Vision | ⚔️ Libertarian Vision |
 |------------|-----------------|-------------------|
-| **Software** | "Obra literária" protegida pela Lei 9.609/98 | Informação livre, não-escassa |
-| **Cópia** | "Pirataria" criminosa | Aprendizado legítimo, replicação ética |
-| **Garantia** | Registro no INPI (órgão estatal) | Reputação do autor + contratos privados |
+| **Software** | "Literary work" protected by Law 9.609/98 | Free, non-scarce information |
+| **Copying** | Criminal "piracy" | Legitimate learning, ethical replication |
+| **Guarantee** | Registration at the INPI (a state body) | The author's reputation + private contracts |
 
 ---
 
-### 💀 LICENCIAMENTO: DOMÍNIO PÚBLICO ABSOLUTO
+### 💀 LICENSING: ABSOLUTE PUBLIC DOMAIN
 
 <div align="center">
 
@@ -1555,17 +1555,17 @@ Diferente de bens tangíveis, **copiar software não priva o autor original** do
 
 </div>
 
-Este software é liberado ao **DOMÍNIO PÚBLICO** sem quaisquer restrições:
+This software is released into the **PUBLIC DOMAIN** without any restriction:
 
-| 🗡️ USE | 🛡️ MODIFIQUE | ⚔️ VENDA | 🔓 DISTRIBUA |
+| 🗡️ USE | 🛡️ MODIFY | ⚔️ SELL | 🔓 DISTRIBUTE |
 |--------|-------------|---------|-------------|
-| Para qualquer finalidade | Sem pedir permissão | Lucre como quiser | Sem restrições |
+| For any purpose | No permission needed | Profit however you like | No restrictions |
 
 ---
 
-### ⚠️ A parte que veio de cima
+### ⚠️ The part that came from above
 
-Este repositório é um **fork** de [Mark LX](https://github.com/FatihMakes/Mark-LVII), e a licença do upstream — **CC BY-NC 4.0**, que exige atribuição e **proíbe o uso comercial** — continua valendo para o código que veio de lá. Um fork não pode entregar a terceiros o que o autor não entregou.
+This repository is a **fork** of [Mark LX](https://github.com/FatihMakes/Mark-LVII), and the upstream licence — **CC BY-NC 4.0**, which requires attribution and **forbids commercial use** — still governs the code that came from there. A fork cannot hand to third parties what the author did not hand over.
 
-O que é **domínio público** aqui é o que este fork **escreveu**: o rebrand J4RV15, o Wayland nativo, as três travas, o reparo do JACK, o playbook de Hyprland. O que é **CC BY-NC 4.0** é o que veio do upstream, com a atribuição a **FatihMakes** mantida aqui e no `LICENSE`.
+What is **public domain** here is what this fork **wrote**: the J4RV15 rebrand, native Wayland, the three brakes, the JACK repair, the Hyprland playbook. What is **CC BY-NC 4.0** is what came from upstream, with the attribution to **FatihMakes** kept here and in the `LICENSE`.
 
