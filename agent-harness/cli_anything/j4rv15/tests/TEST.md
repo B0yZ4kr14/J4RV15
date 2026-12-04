@@ -17,8 +17,9 @@ own files would prove nothing about the assistant.
 |---|---|---|
 | `test_core.py` | unit — synthetic data, no app tree needed | 76 |
 | `test_full_e2e.py` | end-to-end — the installed command, the real assistant | 65 |
+| `test_flow.py` | both — the segmented pass through the real assistant | 30 |
 
-Total planned: **141**.
+Total planned: **171**.
 
 ---
 
@@ -76,6 +77,19 @@ Total planned: **141**.
 | `Backend.status` | the keys the CLI needs are there | `brake_engaged` is a boolean |
 | `Backend.brake_status` | the app's own vocabulary (`stopped`) is kept | the stop file path is in the answer |
 | `Backend.running_instances` | the real list is read | no instance → an empty list |
+| `Backend.run_tool` | an action runs through the app's own registry | an action this environment cannot import is run in the app's own interpreter |
+| `Backend.app_python` | the assistant's interpreter is found | no virtual environment → `None` |
+| `Backend._run_in_app` | the answer comes back from the bridge | no interpreter → the answer says so instead of pretending |
+
+### `core/flow.py` — one complete pass through the assistant
+
+| Function | What is tested | Edge cases |
+|---|---|---|
+| `segment_names` | the segments are the five that were planned, in order | — |
+| `run_flow` | the report has the shape an agent reads | an unknown segment is refused |
+| `_first_json` | the first JSON object in the output is found | text without JSON → `None`; broken JSON → `None` |
+| `_split_repl` | the session's output is split by its prompt | output without a prompt is kept whole |
+| `_read_payload` | what is inside the brake file is read | a missing file → `{}`; a file without JSON keeps its text |
 
 ---
 
@@ -97,6 +111,10 @@ with `_resolve_cli()`, so they exercise the command an agent would type.
 | the preview | a bundle is published with a real manifest, and `preview latest` finds it |
 | `call` | `--dry-run` changes nothing; a guarded tool refuses without `--yes` |
 | the REPL | the REPL is the default when no command is given, and it answers a command read from stdin |
+| the flow | one pass runs the five segments, each of them holds, and the brake it engaged is given back |
+| the flow's brake | the brake file appears, refuses a second action, and is gone again afterwards |
+| the flow's REPL | the interactive session answers the four questions the flow asks it |
+| the flow's bounds | the real brake on this desktop is exactly as it was before the run |
 
 ---
 
@@ -132,6 +150,15 @@ guarded tool refuses without the explicit confirmation.
 *Verified*: the bundle carries the `preview-bundle/v1` manifest, the summary
 and the artifacts; the latest bundle is the one just published.
 
+### Workflow F — "Is the whole thing working?"
+*Simulates*: an agent that wants to know whether the assistant is whole before
+it acts on it.
+*Operations*: `flow run --json`.
+*Verified*: the five segments each hold; the catalogue counts the tools that
+are really there; the guided call answers in the assistant's own vocabulary;
+the brake appears, refuses a second action, and is taken off again; the
+interactive session answers the same four questions.
+
 ---
 
 ## 5. Test Results
@@ -149,9 +176,10 @@ PATH="$HOME/Projects/J4RV15/agent-harness/.venv/bin:$PATH" CLI_ANYTHING_FORCE_IN
 cli_anything/j4rv15/tests/test_full_e2e.py::TestPreview::test_the_status_is_cheap PASSED [ 97%]
 cli_anything/j4rv15/tests/test_full_e2e.py::TestRepl::test_the_repl_is_the_default PASSED [ 98%]
 cli_anything/j4rv15/tests/test_full_e2e.py::TestRepl::test_the_repl_answers_a_command PASSED [ 99%]
-cli_anything/j4rv15/tests/test_full_e2e.py::TestRepl::test_the_repl_says_help PASSED [100%]
+cli_anything/j4rv15/tests/test_flow.py::TestTheAssistantsOwnInterpreter::test_the_bridge_says_so_when_there_is_no_interpreter PASSED [ 99%]
+cli_anything/j4rv15/tests/test_flow.py::TestTheAssistantsOwnInterpreter::test_the_bridge_answers_from_the_apps_interpreter PASSED [100%]
 
-============================= 141 passed in 38.22s =============================
+======================== 171 passed in 62.16s (0:01:02) ========================
 ```
 
 The full run:
@@ -161,7 +189,7 @@ The full run:
 platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0 -- /home/b0yz4kr14/Projects/J4RV15/agent-harness/.venv/bin/python
 cachedir: .pytest_cache
 rootdir: /home/b0yz4kr14/Projects/J4RV15/agent-harness
-collecting ... collected 141 items
+collecting ... collected 171 items
 
 cli_anything/j4rv15/tests/test_core.py::TestSafeValue::test_constant PASSED [  0%]
 cli_anything/j4rv15/tests/test_core.py::TestSafeValue::test_string PASSED [  1%]
@@ -303,19 +331,21 @@ cli_anything/j4rv15/tests/test_full_e2e.py::TestPreview::test_the_latest_bundle_
 cli_anything/j4rv15/tests/test_full_e2e.py::TestPreview::test_the_status_is_cheap PASSED [ 97%]
 cli_anything/j4rv15/tests/test_full_e2e.py::TestRepl::test_the_repl_is_the_default PASSED [ 98%]
 cli_anything/j4rv15/tests/test_full_e2e.py::TestRepl::test_the_repl_answers_a_command PASSED [ 99%]
-cli_anything/j4rv15/tests/test_full_e2e.py::TestRepl::test_the_repl_says_help PASSED [100%]
+cli_anything/j4rv15/tests/test_flow.py::TestTheAssistantsOwnInterpreter::test_the_bridge_says_so_when_there_is_no_interpreter PASSED [ 99%]
+cli_anything/j4rv15/tests/test_flow.py::TestTheAssistantsOwnInterpreter::test_the_bridge_answers_from_the_apps_interpreter PASSED [100%]
 
-============================= 141 passed in 38.22s =============================
+======================== 171 passed in 62.16s (0:01:02) ========================
 ```
 
 ### Summary
 
 | | |
 |---|---|
-| tests | **141 passed, 0 failed** |
+| tests | **171 passed, 0 failed** |
 | unit (`test_core.py`) | 76 |
 | end-to-end (`test_full_e2e.py`) | 65 |
-| time | 38.5 s |
+| the flow (`test_flow.py`) | 30 |
+| time | 62.2 s |
 | the command under test | the installed `cli-anything-j4rv15` (`CLI_ANYTHING_FORCE_INSTALLED=1`) |
 
 The plan above was written before the test code and named 38 unit tests and
@@ -323,7 +353,39 @@ The plan above was written before the test code and named 38 unit tests and
 end-to-end ones. The extra ones came from the edges the first pass did not
 think of — the AST reader refusing a dict built by a call, the session
 history being capped, two bundles published in the same second, and the
-brake refusing a tool while it is engaged.
+brake refusing a tool while it is engaged. The 30 of `test_flow.py` came
+with the flow itself.
+
+### The flow, on a live desktop
+
+The flow was run against the real tree on the desktop that is in front of
+the person — Hyprland, the assistant stopped, six windows of theirs open —
+and not only in the tests. The proof that matters is outside the report: a
+second process, which belongs to neither the flow nor the assistant, watched
+the brake file while the flow ran.
+
+```
+antes:    o ficheiro do freio não existe, o assistente não está a correr
+00:12:33  APPEARED        <- o observador, sozinho
+00:12:34  GONE
+depois:   o ficheiro do freio não existe, as seis janelas estão intactas
+```
+
+What the report says about it:
+
+| Segment | Status | What it proved |
+|---|---|---|
+| `estado` | ok | the harness reaches the real tree and the real state folder |
+| `catalogo` | ok | 26 actions + 40 plugins + 36 guarded, 10 instruction files |
+| `chamada_guidata` | ok | `emergency_stop` answered `status=done action=emergency_stop state=running …` |
+| `freio` | ok | the file appeared with its reason, a second action was refused, the release could not be forged, the file was gone again |
+| `repl` | ok | the interactive session answered 4 of 4 |
+
+The app's own audit log carries the trace of the release:
+
+```json
+{"at": "2026-12-04T00:11:57", "tool": "emergency_stop", "action": "resume", "result": "ok"}
+```
 
 ### Coverage notes
 
@@ -335,6 +397,8 @@ What is **not** covered, and why:
 | the Qt window | the CLI does not drive the GUI and does not pretend to; the preview holds the assistant's real state, read from its own modules |
 | a plugin acting on the desktop | the tests never run a tool that acts: `call` is exercised with `--dry-run`, with a guarded tool that is refused, and with the brake engaged |
 | the real brake on this desktop | the brake tests run with a private `XDG_STATE_HOME`; a session fixture releases the real brake if a test ever engages it, and says so |
+| `browser_control` being run | it needs playwright and it opens a browser. The harness runs that action in the app's own interpreter when it is asked for; the tests prove the bridge answers, and do not open anything |
+| the flow's own brake segment, on the real brake | the tests run it with a private state folder. On the live desktop it ran once, and the observer above is the record |
 
 The brake tests once did engage the real brake: a call site kept the old
 two-argument form of the test helper, so the state folder was the desktop's

@@ -809,6 +809,30 @@ instructions from `AGENTS.md`, `core/prompt.txt` and `agents/*.md`. It
 inherits the brakes: `call` refuses while the emergency stop is engaged, and
 a guarded tool refuses without an explicit confirmation.
 
+**THE FLOW IS THE WHOLE PATH, IN SEGMENTS.** `cli-anything-j4rv15 flow run`
+walks the assistant from end to end and answers with the evidence of each
+segment: `estado` (what the assistant is), `catalogo` (what it offers, read
+from its own source), `chamada_guidata` (one real action, run through the
+app's own registry, guided by the parameters that action declares),
+`freio` (the brake: engaged, proved to refuse a second action, taken off
+again) and `repl` (the same ground through the interactive session). Only
+the `freio` segment writes anything, and it writes the brake's own file and
+gives it back in a `finally` — if the brake was already on when the flow
+started, the segment does not touch it and says so, because that brake
+belongs to whoever put it there. Measured on the live desktop: the file
+appeared at 00:12:33 and was gone at 00:12:34, seen by an observer process
+that belongs to neither the flow nor the assistant, with the person's six
+windows untouched.
+
+**AN ACTION THE HARNESS CANNOT IMPORT IS RUN WHERE THE APP RUNS IT.** The
+harness's own venv carries `click` and `pytest` and nothing else, so an
+action that needs one of the app's dependencies — `browser_control` needs
+playwright — cannot be imported into it. The answer has to be the one the
+assistant would give, and that is the environment where the action really
+works: `utils/app_runner.py` is run by the app's own interpreter
+(`J4RV15_APP_PYTHON` overrides the search) and the answer comes back on a
+marked line, because the app prints while it works.
+
 ## Code style
 
 - Plain Python, standard library first; third-party packages come from
@@ -915,17 +939,17 @@ a guarded tool refuses without an explicit confirmation.
   `uv venv --seed --python 3.13 .venv` — **`--seed` matters**: `uv venv`
   without it creates a venv with no pip in it, and `setup.py` then dies on
   `No module named pip`.
-- The baseline measured on 2026-12-03, after the brakes arrived, after
+- The baseline measured on 2026-12-04, after the brakes arrived, after
   the environment was rebuilt from scratch, and after the CLI-Anything
-  harness came with its own suite:
-  **1495 checks, 1495 passing** —
+  harness came with its own suite and its flow:
+  **1525 checks, 1525 passing** —
   54 (mark60) + 51 (mark59) + 22 (aec) + 26 (clap) + 29 (habits) + 83 (voice)
   + 74 (reverse) + 38 (code_checks) + 48 (release_files) + 48 (wayland)
   + 286 (plugins) + 89 (language) + 15 (resample) + 49 (install)
   + 19 (app_process) + 27 (appidentity) + 36 (atspi) + 43 (guard)
   + 29 (computer_control) + 17 (open_app) + 9 (file_processor) + 13 (audio_output)
   + 46 (j4rv15) + 9 (validate_wayland) + 14 (validate_accessibility)
-  + 125 (providers) + 55 (audio_devices) + 141 (the harness, pytest).
+  + 125 (providers) + 55 (audio_devices) + 171 (the harness, pytest).
   The `j4rv15` suite grew from 31 to 46 — the emergency stop and its command
   came with the brakes. The `file_processor` and `validate_wayland` suites came
   with the two bugs the December audit found, and the `open_app` suite grew
@@ -942,9 +966,11 @@ a guarded tool refuses without an explicit confirmation.
   not change the person's work. The atspi suite counts
   31 or 36 depending on what is on the screen: its live part asks the
   accessibility bridge about the window in front, and a window with more
-  controls publishes more of them. The harness's 141 are pytest, in the
+  controls publishes more of them. The harness's 171 are pytest, in the
   harness's own venv — see the testing instructions above for why they
-  cannot live in the project's.
+  cannot live in the project's. Thirty of them are the flow's: the segments,
+  the brake the flow engages and gives back, and the boundary that keeps the
+  real brake of this desktop out of the tests.
 - The suite used to carry one failure, and it was not "theirs": `core/_plugins_tests.py`
   failed "guarded and unguarded do not overlap", because
   `tools/extras_manifest.json` listed `shopping_list`, `spaced_repetition` and

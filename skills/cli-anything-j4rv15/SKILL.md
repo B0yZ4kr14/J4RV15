@@ -54,6 +54,7 @@ instructions list   the guide, the prompt, the background agents
 freio               the emergency stop: status, engage, release
 call                run one tool, with the brake's rules
 preview             publish a bundle of the assistant's real state
+flow                one complete pass through the assistant, in segments
 ```
 
 | Command | Description |
@@ -131,6 +132,39 @@ Publish a bundle of the assistant's real state.
 | `recipes` | What can be captured. |
 | `status` | A cheap look: what was published, and when. |
 
+### Flow
+
+One complete pass through the assistant, in segments. Each segment proves one
+thing the previous one cannot, and leaves evidence that can be checked without
+trusting the report.
+
+| Command | Description |
+|---------|-------------|
+| `list` | The segments the flow is made of. |
+| `run` | Run the flow against the real assistant. |
+
+```bash
+cli-anything-j4rv15 --json flow run
+cli-anything-j4rv15 --json flow run --segment freio --segment repl
+cli-anything-j4rv15 flow list
+```
+
+The segments, in order:
+
+| Segment | What it proves |
+|---------|----------------|
+| `estado` | the harness reaches the running assistant and its own state folder |
+| `catalogo` | the catalogue is read from the assistant's own source, not from a copy |
+| `chamada_guidata` | a tool runs through the assistant's own registry and answers in its own vocabulary |
+| `freio` | the brake file appears, refuses a second action, and is taken off again |
+| `repl` | the interactive session answers the same questions an agent would type |
+
+The `freio` segment is the only one that writes anything: it puts the brake
+on, proves that a second action is refused while it is there, and takes it off
+again before it returns. If the brake was already on when the flow started,
+the segment does not touch it and says so — that brake belongs to whoever put
+it there.
+
 ## Examples
 
 ### Look before you act
@@ -205,6 +239,10 @@ When using this CLI programmatically:
 6. **The session is the history** — `session history` says what this harness
    did; `session undo --yes` takes back the last reversible action (today:
    engaging the brake).
+7. **`flow run` is the rehearsal** — one command that walks the whole path
+   (state, catalogue, a real action, the brake, the REPL) and answers with the
+   evidence of each segment. Use it to find out whether the assistant is whole
+   before you act on it.
 
 ## Version
 
