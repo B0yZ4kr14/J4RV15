@@ -239,6 +239,7 @@ class MainWindow(QMainWindow):
         self.on_wake_toggle    = None   # callable: (enable: bool) -> str, set by JarvisLive
         self.on_wake_manual    = None   # callable: () -> None — manual sleep/wake
         self.on_push_to_talk   = None   # callable: (enable: bool) -> str scope
+        self.on_barge_in_mode  = None   # callable: (mode: str) -> None — the mode moved
         self.ptt_hold          = None   # callable: (held: bool) -> None — windowed chord
         self.wake_get_state    = None   # callable: () -> dict {enabled, awake, ready}
         self._muted            = False
@@ -2077,6 +2078,12 @@ class MainWindow(QMainWindow):
         self._ptt_btn.clicked.connect(self._toggle_ptt)
         self._refresh_talk_btns()
 
+        # Talking over the assistant: three modes, one button. It was in the
+        # readme and it was read by main.py, and nothing could write it.
+        self._barge_btn = _row(QPushButton())
+        self._barge_btn.clicked.connect(self._toggle_barge_in)
+        self._refresh_barge_btn()
+
         self._hud_btn = _row(QPushButton())
         self._hud_btn.clicked.connect(self._toggle_hud_style)
         self._refresh_hud_btn()
@@ -3180,6 +3187,48 @@ class MainWindow(QMainWindow):
             "Microphone stays closed until you hold the key — nothing is sent "
             "while you are not holding it." if ptt
             else "Hold a key to talk instead of streaming the mic continuously.")
+
+    def _refresh_barge_btn(self):
+        """Repaint the interruption row from the saved setting."""
+        from memory.config_manager import get_barge_in
+        mode = get_barge_in().get("mode") or "auto"
+        self._barge_btn.setText(f"✋  INTERRUPT BY VOICE: {mode.upper()}")
+        self._barge_btn.setStyleSheet(btn_css("off" if mode == "off" else "on"))
+        self._barge_btn.setToolTip({
+            "auto": "Talk over it and it stops — but only once the echo canceller "
+                    "has heard this room for a few sentences. Tap to always allow it.",
+            "on": "Talk over it and it stops from the first word. Tap to wait for "
+                  "the room instead.",
+            "off": "It does not stop when you talk over it. Tap to let it stop once "
+                   "it knows the room.",
+        }.get(mode, "Talk over it and it stops, once the room has been heard."))
+
+    def _toggle_barge_in(self):
+        """Move the interruption by voice to the next mode.
+
+        The writing goes through memory/config_manager.py, which is the only
+        writer of the settings. The session is told as well, so the new mode
+        counts at once instead of up to five seconds later.
+        """
+        from memory.config_manager import (get_barge_in, next_barge_in_mode,
+                                           save_barge_in_mode)
+        now = get_barge_in().get("mode") or "auto"
+        want = next_barge_in_mode(now)
+        try:
+            save_barge_in_mode(want)
+        except Exception as e:
+            self._log.append_log(f"ERR: Interruption by voice not changed — {e}")
+            return
+        if self.on_barge_in_mode:
+            try:
+                self.on_barge_in_mode(want)
+            except Exception as e:
+                self._log.append_log(f"ERR: Interruption by voice not applied — {e}")
+        self._refresh_barge_btn()
+        self._log.append_log({
+            "on": "SYS: Interruption by voice is always on — talk over me and I stop.",
+            "off": "SYS: Interruption by voice is off — talking over me does not stop me.",
+        }.get(want, "SYS: Interruption by voice waits until this room has been heard."))
 
     def _refresh_hud_btn(self):
         from memory.config_manager import get_hud_style

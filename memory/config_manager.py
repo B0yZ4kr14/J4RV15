@@ -599,16 +599,46 @@ def save_voice_id(**values) -> None:
 #        logs/aec/ after each answer, for tuning to a room (local only)
 _BARGE_IN_DEFAULTS = {"mode": "auto", "record": False}
 
+# The three modes, and the one in force when nothing was chosen. The names
+# live here and not in the widget that offers them, so the screen and the
+# reader cannot disagree about what a mode is called.
+BARGE_IN_MODES = ("auto", "on", "off")
+BARGE_IN_MODE_DEFAULT = "auto"
+
 
 def get_barge_in() -> dict:
     out = _section("barge_in", _BARGE_IN_DEFAULTS)
-    if out["mode"] not in ("auto", "on", "off"):
-        out["mode"] = "auto"
+    if out["mode"] not in BARGE_IN_MODES:
+        out["mode"] = BARGE_IN_MODE_DEFAULT
     return out
 
 
 def save_barge_in(**values) -> None:
     _save_section("barge_in", _BARGE_IN_DEFAULTS, values)
+
+
+def save_barge_in_mode(mode: str) -> None:
+    """Write the mode of the interruption by voice.
+
+    A mode nobody knows collapses to the default, the way every other setting
+    in this file does (save_voice, save_media_resolution, save_hud_style): a
+    value the reader does not know is a setting that silently became the
+    default, and one that was never written is a setting that never changes.
+    """
+    v = str(mode or "").strip().lower()
+    save_barge_in(mode=v if v in BARGE_IN_MODES else BARGE_IN_MODE_DEFAULT)
+
+
+def next_barge_in_mode(mode: str) -> str:
+    """The mode after this one: auto → on → off → auto.
+
+    The screen walks the three with one button, so the order lives next to
+    the names.
+    """
+    v = str(mode or "").strip().lower()
+    if v not in BARGE_IN_MODES:
+        return BARGE_IN_MODES[0]
+    return BARGE_IN_MODES[(BARGE_IN_MODES.index(v) + 1) % len(BARGE_IN_MODES)]
 
 
 # ── Habit learning (core/habits.py) ──────────────────────────────────────────

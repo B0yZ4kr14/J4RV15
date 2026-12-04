@@ -774,6 +774,7 @@ class JarvisLive:
         # ahead of the words and cut every schedule short. 0 = nothing playing.
         self._play_cursor          = 0.0
         self.ui.on_push_to_talk   = self.set_push_to_talk
+        self.ui.on_barge_in_mode  = self._on_barge_in_mode
         self.ui.ptt_hold          = self._on_ptt
         self.ui.on_text_command   = self._on_text_command
         self.ui.on_remote_clicked = self._make_remote_key
@@ -1797,6 +1798,17 @@ class JarvisLive:
             pass
 
     # ── interrupting by voice (core/aec) ────────────────────────────────────
+    def _on_barge_in_mode(self, mode: str) -> None:
+        """The screen moved the interruption by voice: the new mode counts now.
+
+        The mode is read from the settings, and that read is cached for five
+        seconds so the file is not opened on every block of audio. A change
+        the user has just made would therefore wait for the cache to expire —
+        so the new mode goes into the cache straight away.
+        """
+        self._barge_mode = str(mode or "auto")
+        self._barge_mode_at = time.monotonic()
+
     def _barge_allowed(self) -> bool:
         """Mic thread: may the person's voice stop the assistant right now?"""
         if self.ui.muted:
