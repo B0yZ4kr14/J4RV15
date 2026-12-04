@@ -105,7 +105,9 @@ PERSONA = {
     ),
     "morada": (
         "chama-o sempre 'Sir', em inglês, exatamente com essas três letras — "
-        "mesmo a falar em português; nunca 'Senhor', 'senhor' ou outra forma"
+        "mesmo a falar em português; nunca 'Senhor', 'senhor', 'o senhor' nem "
+        "outra forma de tratamento; 'você' é só o pronome normal do "
+        "português, nunca um tratamento"
     ),
     "datas e medidas": (
         "datas no formato brasileiro (dd/mm/aaaa), medidas métricas "
