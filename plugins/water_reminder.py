@@ -22,8 +22,8 @@ from pathlib import Path
 STATE_FILE = Path(__file__).resolve().parent.parent / "memory" / "water_state.json"
 
 PLUGIN = {
-    "name": "water_reminder",
     "guarded": True,
+    "name": "water_reminder",
     "description": (
         "Reminds the user to DRINK WATER at a regular interval (speaking the "
         "reminder out loud) and tracks how much water they have drunk today "

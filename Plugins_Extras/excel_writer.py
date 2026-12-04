@@ -65,12 +65,12 @@ def _safe_name(name: str) -> str:
 # ── Gemini: request → structured spec ────────────────────────────────────────
 
 def _build_spec(request: str) -> dict:
-    from memory.config_manager import get_gemini_key
-    api_key = get_gemini_key()
-    if not api_key:
-        raise RuntimeError("no API key configured")
+    """The spreadsheet the request describes.
 
-    from google import genai
+    Asked through core.gemini, so the deadline, the fallback ladder and the
+    provider the user chose in the settings apply — none of which a client
+    built here would have had.
+    """
     prompt = (
         "Convert the user's request into a spreadsheet specification.\n"
         f'USER REQUEST: "{request}"\n'
@@ -87,12 +87,11 @@ def _build_spec(request: str) -> dict:
         '"value_col":int,"title":string}.\n'
         "Keep it under 100 rows."
     )
-    client = genai.Client(api_key=api_key)
-    resp = client.models.generate_content(model=_MODEL, contents=prompt)
-    text = (resp.text or "").strip()
-    if "{" in text and "}" in text:
-        text = text[text.find("{"): text.rfind("}") + 1]
-    return json.loads(text)
+    from core import gemini
+    spec = gemini.as_json(prompt, tier=gemini.SMART)
+    if not isinstance(spec, dict):
+        raise RuntimeError("the model did not return a spreadsheet specification")
+    return spec
 
 
 # ── openpyxl: spec → .xlsx file ───────────────────────────────────────────────

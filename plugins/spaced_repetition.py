@@ -28,8 +28,8 @@ from pathlib import Path
 STATE_FILE = Path(__file__).resolve().parent.parent / "memory" / "srs_cards.json"
 
 PLUGIN = {
-    "name": "spaced_repetition",
     "guarded": True,
+    "name": "spaced_repetition",
     "description": (
         "A spaced-repetition FLASHCARD trainer (Anki-style) for memorising "
         "vocabulary, definitions, facts, formulas — anything. It remembers the "

@@ -113,7 +113,12 @@ def _emit_frame(frame_sig, frame: np.ndarray) -> None:
 # ── Gemini ───────────────────────────────────────────────────────────────────
 
 def _analyze(photo: np.ndarray, query: str, api_key: str) -> dict:
-    from google import genai
+    """What is in the photo, as JSON.
+
+    Asked through core.gemini: the deadline, the fallback ladder and the
+    provider the user chose in the settings live there, and a client built
+    here would have had none of the three.
+    """
     from google.genai import types as gtypes
 
     # match screen_processor's upload size: max 1280 wide
@@ -141,20 +146,17 @@ def _analyze(photo: np.ndarray, query: str, api_key: str) -> dict:
         " If no food is visible, politely say so instead."
     )
 
-    client = genai.Client(api_key=api_key)
-    resp = client.models.generate_content(
-        model=_MODEL,
-        contents=[
+    from core import gemini
+    data = gemini.as_json(
+        [
             gtypes.Part.from_bytes(data=jpg.tobytes(), mime_type="image/jpeg"),
             prompt,
         ],
+        tier=gemini.SMART,
     )
-    text = (resp.text or "").strip()
-
-    # tolerate accidental fences / prose around the JSON
-    if "{" in text and "}" in text:
-        text = text[text.find("{"): text.rfind("}") + 1]
-    return json.loads(text)
+    if not isinstance(data, dict):
+        raise RuntimeError("the model did not return a nutrition breakdown")
+    return data
 
 
 # ── entry point ──────────────────────────────────────────────────────────────

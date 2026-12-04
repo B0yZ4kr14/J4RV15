@@ -59,7 +59,14 @@ def _get_gv():
 
 _NS = "gods_eye"
 BASE_DIR = Path(__file__).resolve().parent.parent
-OUT_DIR = BASE_DIR / "reports" / "gods_eye"
+# The reports are WRITTEN, so they go where the user can write — beside the
+# code in a source tree, under the XDG data directory in a system package,
+# where /usr/lib belongs to root and cannot be written to.
+try:
+    from core.paths import data_dir as _data_dir
+    OUT_DIR = _data_dir() / "reports" / "gods_eye"
+except Exception:
+    OUT_DIR = BASE_DIR / "reports" / "gods_eye"
 _GEV_DIR = BASE_DIR / "services" / "gods-eye-view"
 _GEV_PROC: Optional[subprocess.Popen] = None
 
@@ -154,15 +161,27 @@ def _clean_str(s: Any) -> str:
 
 
 def _setting(key: str, default: Any = None) -> Any:
+    """One of this plugin's settings.
+
+    The settings live in api_keys.json, and the config manager is the only
+    thing that reads that file — it knows where the file is (beside the code
+    in a source tree, under the XDG configuration directory in a system
+    package) and it holds the lock every writer uses.
+
+    (This used to look for `core.settings`, which does not exist, and then
+    read api_keys.json itself; the ImportError was swallowed, so the first
+    branch never ran and the file was read behind the manager's back.)
+    """
     try:
-        from core import settings
-        val = settings.get(_NS, key)
+        from memory.config_manager import get_plugin_setting
+        val = get_plugin_setting(_NS, key)
         if val is not None and val != "":
             return val
     except Exception:
         pass
     try:
-        cfg = json.loads((BASE_DIR / "config" / "api_keys.json").read_text(encoding="utf-8"))
+        from memory.config_manager import load_api_keys
+        cfg = load_api_keys() or {}
         sect = cfg.get(_NS) or cfg.get("plugin_settings", {}).get(_NS, {})
         if key in sect and sect[key] is not None and sect[key] != "":
             return sect[key]

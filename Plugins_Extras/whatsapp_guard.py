@@ -904,7 +904,13 @@ def _answer_and_speak(player, call, transport, note: str,
             _log(player, f"JARVIS: Answered the WhatsApp call from {who} — "
                          f"speaking to them.")
 
-            player.request_say(_SPEAK.format(note=note))
+            # Every other call to request_say in this project asks first
+            # whether it is there: the dashboard and the tests have no
+            # player, and an AttributeError here would skip the hangup
+            # below and leave the call open.
+            say = getattr(player, "request_say", None)
+            if callable(say):
+                say(_SPEAK.format(note=note))
             spoke = _wait(voice.speaking, _SPEECH_START, 0.05)
             if spoke:
                 _wait(lambda: not voice.speaking(),

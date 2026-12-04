@@ -18,8 +18,8 @@ from pathlib import Path
 STATE_FILE = Path(__file__).resolve().parent.parent / "memory" / "shopping_list.json"
 
 PLUGIN = {
-    "name": "shopping_list",
     "guarded": True,
+    "name": "shopping_list",
     "description": (
         "Manages a persistent SHOPPING / GROCERY list by voice and remembers it "
         "across sessions. Use for: 'listeye süt ekle', 'add milk and eggs to my "

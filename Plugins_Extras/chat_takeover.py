@@ -369,16 +369,17 @@ class _RestEngine:
             "punctuation (no commas, no trailing period); no signatures, no "
             "AI mentions — else null."
         )
-        client = genai.Client(api_key=self._api_key)
-        resp = client.models.generate_content(
-            model=_REST_MODEL,
-            contents=[gtypes.Part.from_bytes(data=jpg, mime_type="image/jpeg"),
-                      prompt],
+        # The fallback is a plain, stateless call — so it goes through
+        # core.gemini, which carries the deadline and the fallback ladder.
+        # (The Live session above keeps its own client on purpose: that is
+        # a continuous audio session, which a text ladder cannot hold.)
+        from core import gemini
+        data = gemini.as_json(
+            [gtypes.Part.from_bytes(data=jpg, mime_type="image/jpeg"), prompt],
+            tier=gemini.SMART,
         )
-        text = (resp.text or "").strip()
-        if "{" in text and "}" in text:
-            text = text[text.find("{"): text.rfind("}") + 1]
-        data = json.loads(text)
+        if not isinstance(data, dict):
+            return "NOSCREEN"
         if not data.get("chat_visible"):
             return "NOSCREEN"
         reply = (data.get("reply") or "").strip()

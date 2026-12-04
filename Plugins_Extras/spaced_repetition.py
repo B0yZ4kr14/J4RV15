@@ -147,13 +147,13 @@ def _schedule(card: dict, quality: int) -> None:
 # ── Gemini batch generation ───────────────────────────────────────────────────
 
 def _generate_cards(topic: str, count: int, language: str) -> list:
-    """Returns a list of {'front','back'} dicts. Raises on failure."""
-    from memory.config_manager import get_gemini_key
-    api_key = get_gemini_key()
-    if not api_key:
-        raise RuntimeError("no API key configured")
+    """Returns a list of {'front','back'} dicts. Raises on failure.
 
-    from google import genai
+    The model is asked through core.gemini, never through a client of our
+    own: that is where the deadline, the fallback ladder and the provider
+    the user chose in the settings live. A client built here had none of
+    the three, and a slow model would block the worker thread for ever.
+    """
     fmt = f" Format/language: {language}." if language else ""
     prompt = (
         f"Create exactly {count} spaced-repetition flashcards about: {topic}.{fmt}\n"
@@ -161,14 +161,14 @@ def _generate_cards(topic: str, count: int, language: str) -> list:
         '{"front": "...", "back": "..."} where front is a short prompt/question '
         "and back is the concise answer. Keep both sides short."
     )
-    client = genai.Client(api_key=api_key)
-    resp = client.models.generate_content(model=_MODEL, contents=prompt)
-    text = (resp.text or "").strip()
-    if "[" in text and "]" in text:
-        text = text[text.find("["): text.rfind("]") + 1]
-    cards = json.loads(text)
+    from core import gemini
+    cards = gemini.as_json(prompt, tier=gemini.SMART)
+    if not isinstance(cards, list):
+        raise RuntimeError("the model did not return a list of cards")
     out = []
     for c in cards:
+        if not isinstance(c, dict):
+            continue
         f, b = str(c.get("front", "")).strip(), str(c.get("back", "")).strip()
         if f and b:
             out.append({"front": f, "back": b})
