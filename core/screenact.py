@@ -486,12 +486,21 @@ def available() -> tuple[bool, str]:
         driven at all and a machine whose hands were tied are different
         problems, and the user is told which one it is.
     """
+    # THE BRAKE IS ASKED THROUGH core/stopfile, WHICH CANNOT BE BROKEN
+    #     It used to be asked through core/guard.py, wrapped in
+    #     `except Exception: pass` — so a broken install, exactly when the
+    #     brake matters most, turned the brake off without saying so.
+    #     Measured: with core.guard made unimportable, available() answered
+    #     (True, ''). The question now lives in a module that depends on
+    #     nothing but the standard library, and a failure to import it means
+    #     the action does not run at all.
     try:
-        from core import guard
-        if guard.stopped():
-            return False, guard.STOP_REASON
+        from core.stopfile import STOP_REASON, stopped
     except Exception:
-        pass
+        return False, ("the emergency stop cannot be checked here, so the "
+                       "assistant's hands stay off the desktop")
+    if stopped():
+        return False, STOP_REASON
     if _wayland():
         wl = _wl()
         if wl is None:
@@ -1448,9 +1457,66 @@ def type_text(text: str, *, target: Optional[Target] = None,
                      target=label, origin=origin)
 
     shown = text if len(text) <= 40 else text[:40] + "..."
+    detail = f"typed {shown!r} ({len(text)} chars, {how})"
+
+    # DID IT LAND?
+    #     "I typed it" was the keyboard's word, not the field's. Measured: in a
+    #     beta log the agent typed into a search box, the text never arrived,
+    #     and it went on as if it had. The check is here — the reading was
+    #     written, the comparison was written, and neither was ever called.
+    #
+    #     The field is read back through the clipboard, so a field that hides
+    #     what is typed in it (a password) is NOT read: the answer there is
+    #     "could not check", never "it is there".
+    verified, note = _did_it_land(text)
+    if verified is False:
+        return Act(ok=False, action="type", target=label, origin=origin,
+                   warnings=warnings,
+                   detail=f"the text was sent but it is NOT in the field: {note}")
+    if verified is True:
+        detail += " (read back from the field)"
+    elif note:
+        detail += f" ({note})"
+
     return Act(ok=True, action="type", target=label, origin=origin,
-               warnings=warnings,
-               detail=f"typed {shown!r} ({len(text)} chars, {how})")
+               warnings=warnings, detail=detail)
+
+
+def _did_it_land(text: str) -> tuple[Optional[bool], str]:
+    """(did the text land in the field, why) — (None, why) when it cannot tell.
+
+    None means "the question could not be asked", which is not the same as
+    "no": a canvas program has no text to copy, and a field that hides what
+    is typed in it must not be read at all.
+    """
+    text = str(text or "")
+    if not text.strip():
+        return None, "there was no text to check"
+    if _wayland():
+        # THE READ-BACK NEEDS THE CLIPBOARD, AND THE CLIPBOARD IS X11'S HERE
+        #     Reading a field back means selecting it and copying, and on a
+        #     Wayland session the X11 tools reach an XWayland client and
+        #     nothing else — so the copy would come back empty, and the check
+        #     would report a failure that did not happen.
+        #     The answer here is "cannot tell", never "it is not there".
+        return None, "a Wayland session cannot read a field back"
+    try:
+        from core import screenview
+
+        protected = screenview.focused_protected()
+    except Exception:
+        protected = None
+    if protected:
+        return None, "the field hides what is typed in it, so it was not read back"
+    try:
+        field = field_text()
+    except Exception as e:
+        return None, f"the field could not be read back ({type(e).__name__})"
+    if field is None:
+        return None, "the field could not be read back"
+    if text_landed(text, field):
+        return True, ""
+    return False, "the field does not hold what was typed"
 
 
 def _deliver_text(text: str) -> tuple[str, str]:

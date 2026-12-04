@@ -29,12 +29,48 @@ def _get_api_key() -> str:
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f)["gemini_api_key"]
     
-def _get_desktop() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_DESKTOP_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Desktop"
+def _get_desktop() -> Path | None:
+    """The folder THIS system shows as the desktop, or None when it has none.
+
+    WHY core/user_dirs.py AND NOT A GUESS
+        The XDG_*_DIR variables a desktop session reads are usually NOT set —
+        they live in ~/.config/user-dirs.dirs, in the system's own language.
+        A German desktop is ~/Schreibtisch, a Turkish one ~/Masauestue, and a
+        Windows desktop moved into OneDrive lives somewhere else entirely.
+
+        Guessing ~/Desktop on such a machine is not a small mistake: the code
+        below CREATES the folder it guessed (`mkdir`), moves the person's
+        files into it, and reports "Desktop cleaned: 0 files moved" — while
+        the real desktop stays untouched and the files are in a folder the
+        person has never seen.
+
+        `core/user_dirs.py` already knows how to ask each system: the
+        freedesktop user-dirs file, Windows' known-folder API, and macOS'
+        own paths. It was written for this and never called.
+
+    None means "this system has no desktop folder" — and the callers say so
+    rather than inventing one.
+    """
+    try:
+        from core import user_dirs
+    except Exception:
+        return None
+    try:
+        return user_dirs.find("desktop")
+    except Exception:
+        return None
+
+
+_NO_DESKTOP = ("this system has no desktop folder, so nothing was read, "
+               "moved or created")
+
+
+def _desktop_or_none() -> Path | None:
+    """The desktop folder, or None — and the folder is never created."""
+    desktop = _get_desktop()
+    if desktop is None or not desktop.is_dir():
+        return None
+    return desktop
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  REMOVED IN MARK LVI: the generated-code path
@@ -571,7 +607,9 @@ _SKIP_EXTENSIONS = {
 
 
 def organize_desktop(mode: str = "by_type") -> str:
-    desktop       = _get_desktop()
+    desktop = _desktop_or_none()
+    if desktop is None:
+        return _NO_DESKTOP
     skip_exts     = _SKIP_EXTENSIONS.get(_OS, set())
     moved, skipped = [], []
 
@@ -614,7 +652,9 @@ def organize_desktop(mode: str = "by_type") -> str:
 
 
 def list_desktop() -> str:
-    desktop = _get_desktop()
+    desktop = _desktop_or_none()
+    if desktop is None:
+        return _NO_DESKTOP
     items   = []
     for item in sorted(desktop.iterdir()):
         if item.name.startswith("."):
@@ -639,7 +679,9 @@ def list_desktop() -> str:
 
 
 def clean_desktop() -> str:
-    desktop     = _get_desktop()
+    desktop = _desktop_or_none()
+    if desktop is None:
+        return _NO_DESKTOP
     skip_exts   = _SKIP_EXTENSIONS.get(_OS, set())
     today       = datetime.now().strftime("%Y-%m-%d")
     archive_dir = desktop / f"Desktop Archive {today}"
@@ -660,7 +702,9 @@ def clean_desktop() -> str:
 
 
 def get_desktop_stats() -> str:
-    desktop    = _get_desktop()
+    desktop = _desktop_or_none()
+    if desktop is None:
+        return _NO_DESKTOP
     files      = [i for i in desktop.iterdir() if i.is_file()]
     folders    = [i for i in desktop.iterdir() if i.is_dir()]
     total_size = sum(f.stat().st_size for f in files if f.exists())

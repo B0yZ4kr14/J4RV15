@@ -552,6 +552,12 @@ _VOICE_ID_DEFAULTS = {
         # user's windows around, and run a Python file - while every tool
         # next to them in this list was guarded.
         "open_app", "window_control", "file_processor",
+        # The one that writes a script and leaves a scheduled task behind in
+        # the system's scheduler. It reads nothing private and sends nothing
+        # to anybody, but it is a persistent change to the machine, and the
+        # modern equivalent of this action (plugins/jarvis_reminder_v3.py) has
+        # been guarded from the start.
+        "reminder",
     ],
     "model_file": "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
     "model_url": ("https://github.com/k2-fsa/sherpa-onnx/releases/download/"

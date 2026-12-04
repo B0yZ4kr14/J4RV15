@@ -859,12 +859,17 @@ def request_close(match: Match, timeout: float = 6.0) -> tuple[bool, str]:
     #     self-protection checks below, because those protect the ASSISTANT
     #     and this one protects the USER, and the user's brake is the one
     #     that wins.
+    # THE BRAKE IS ASKED THROUGH core/stopfile, WHICH CANNOT BE BROKEN
+    #     See core/screenact.py:available() for why the question does not go
+    #     through core/guard.py any more: a brake that is swallowed by an
+    #     `except Exception: pass` is a brake that is not there.
     try:
-        from core import guard
-        if guard.stopped():
-            return False, guard.STOP_REASON
+        from core.stopfile import STOP_REASON, stopped
     except Exception:
-        pass
+        return False, ("the emergency stop cannot be checked here, so the "
+                       "assistant's hands stay off the desktop")
+    if stopped():
+        return False, STOP_REASON
     # THREE CHECKS, DELIBERATELY OVERLAPPING.
     #
     # The first two ask the ranking and the process-tree map, and both of those
@@ -1065,13 +1070,34 @@ def focus(match: "Match", verify: bool = True) -> bool:
     returns False rather than pretending, and the caller falls through to
     launching it, which is what brings a tray app back.
     """
+    # THE EMERGENCY STOP COMES FIRST
+    #     Raising a window is a mutation of the user's desktop: it takes the
+    #     focus away from whatever they are doing. The AGENTS.md lists
+    #     "focusing a window" as one of the three paths that do not go through
+    #     pyautogui and therefore have to ask the brake themselves.
+    #
+    #     It is asked HERE, in the function that does it, and not in the
+    #     callers: `actions/computer_control.py` asked it before calling
+    #     focus(), but `actions/open_app.py` reaches the same mutation by
+    #     another door, and a brake that lives in one caller is a brake that
+    #     is missing from the next.
+    #
+    #     It is asked through core/stopfile, which cannot be broken: the
+    #     question used to go through core/guard.py wrapped in
+    #     `except Exception: pass`, and a brake that is swallowed by that is
+    #     a brake that is not there.
+    try:
+        from core.stopfile import stopped
+    except Exception:
+        return False
+    if stopped():
+        return False
     if _OS == "Windows":
         hwnds = _hwnds_for(match.pid)
         if not hwnds:
             return False
         try:
             import ctypes
-            from ctypes import wintypes
 
             user32 = ctypes.WinDLL("user32", use_last_error=True)
             kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)

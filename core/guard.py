@@ -82,15 +82,16 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator, Optional
+from typing import Any, Iterator
 
 from core import paths
+from core import stopfile as _stopfile
 
-# The name of the program's state folder. The same string core/paths.py uses
-# for PRODUCT, written out here because this module must not depend on the
-# program's own layout: a brake that moved with the installation would stop
-# being a brake.
-PRODUCT = "j4rv15"
+# The name of the program's state folder and the sentence the user hears.
+# Both live in core/stopfile.py, which is the one place the path is computed:
+# a brake that moved with the installation would only brake one copy of the
+# program, and two definitions of the same path is one definition too many.
+PRODUCT = _stopfile.PRODUCT
 
 # How long a mutating action waits for the lease before giving up. Long
 # enough for the agent that holds it to finish the click it is in the middle
@@ -101,8 +102,7 @@ LEASE_WAIT_S = 5.0
 # enough to look at yesterday, not enough to fill a disk.
 AUDIT_MAX_BYTES = 2 * 1024 * 1024
 
-STOP_REASON = ("the emergency stop is engaged - the assistant's hands are off "
-               "the desktop until it is released")
+STOP_REASON = _stopfile.STOP_REASON
 
 LEASE_REASON = ("another agent is driving this desktop right now (the desktop "
                 "lease is held) - wait for it to let go")
@@ -188,19 +188,105 @@ def _braked(func):
     return wrapper
 
 
+def _braked_async(func):
+    """The same, for a coroutine function."""
+    @functools.wraps(func)
+    async def wrapper(*args, **kwargs):
+        if stopped():
+            raise BrakeEngaged(STOP_REASON)
+        return await func(*args, **kwargs)
+
+    return wrapper
+
+
+# The Playwright methods that MOVE something. The same line the brake draws
+# for pyautogui: no pointer moves, no key is pressed, no control is activated,
+# no window is raised. Navigation is not in this list — loading a page is
+# LOOKING, and the brake stops the hands, not the eyes.
+_PLAYWRIGHT_MOVING = {
+    "Mouse": ("click", "dblclick", "move", "down", "up", "wheel"),
+    "Keyboard": ("press", "type", "down", "up"),
+    "Locator": ("click", "dblclick", "tap", "hover", "fill", "type", "press",
+                "check", "uncheck", "select_option", "set_input_files",
+                "scroll_into_view_if_needed"),
+    "Page": ("click", "dblclick", "tap", "hover", "fill", "type", "press",
+             "check", "uncheck", "select_option", "set_input_files",
+             "scroll_into_view_if_needed", "bring_to_front"),
+}
+
+
+def brake_playwright(module: Any) -> None:
+    """Put the brake on a Playwright API module, once.
+
+    WHY THIS EXISTS
+        pyautogui is not the only library that acts on the desktop. Playwright
+        drives a REAL browser window — headed, on the user's screen — and can
+        click, type and press keys in it. Measured: with the brake engaged,
+        `actions/browser_control.py` clicked and typed in a visible Chromium
+        and `plugins/_whatsapp_core.py` sent a WhatsApp message, both without
+        the brake ever being asked.
+
+        The brake has to be on the library, not on the call sites, or the next
+        caller writes a path around it. So the classes themselves are wrapped:
+        every page, every locator, present and future.
+
+    BOTH APIs ARE COVERED
+        `playwright.sync_api` and `playwright.async_api` are separate classes
+        with separate methods, and this project uses both — the browser action
+        is async, the WhatsApp plugin is sync. The async methods are coroutine
+        functions and are wrapped with an async wrapper, or awaiting them
+        would return a coroutine where a value was expected.
+
+    THE WRAPPING IS IDEMPOTENT
+        Same as the pyautogui wrap: the second call finds the mark and does
+        nothing, so the functions are not wrapped twice.
+    """
+    if module is None or getattr(module, "_j4rv15_braked", False):
+        return
+    try:
+        for class_name, names in _PLAYWRIGHT_MOVING.items():
+            klass = getattr(module, class_name, None)
+            if klass is None:
+                continue
+            for name in names:
+                func = getattr(klass, name, None)
+                if func is None or not callable(func):
+                    continue
+                # A class can answer to two of these names, and wrapping it
+                # twice would make the refusal twice as slow and the trace
+                # twice as long. The mark is on the function itself, so this
+                # holds however the module is laid out.
+                if getattr(func, "_j4rv15_braked", False):
+                    continue
+                wrapped = _braked_async(func) if _is_coroutine(func) else _braked(func)
+                wrapped._j4rv15_braked = True
+                setattr(klass, name, wrapped)
+        module._j4rv15_braked = True
+    except Exception:
+        # A library that cannot be wrapped is a library that cannot be
+        # braked, and that is worth saying out loud rather than failing
+        # quietly at the first click.
+        print("[guard] playwright could not be put under the emergency brake")
+
+
+def _is_coroutine(func: Any) -> bool:
+    """Is this function one that has to be awaited?"""
+    import inspect
+
+    return inspect.iscoroutinefunction(func)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 #  Where the files are
 # ─────────────────────────────────────────────────────────────────────────────
 def state_dir() -> Path:
     """$XDG_STATE_HOME/j4rv15 - the same folder main.py writes its trace to."""
-    raw = os.environ.get("XDG_STATE_HOME", "").strip()
-    root = Path(raw) if raw.startswith("/") else Path.home() / ".local" / "state"
-    return root / PRODUCT
+    return _stopfile.state_dir()
 
 
 def stop_file() -> Path:
     """The sentinel whose existence stops the hands: ~/.local/state/j4rv15/STOP"""
-    return state_dir() / "STOP"
+    return _stopfile.stop_file()
 
 
 def audit_file() -> Path:
@@ -217,11 +303,15 @@ def lock_file() -> Path:
 #  The emergency stop
 # ─────────────────────────────────────────────────────────────────────────────
 def stopped() -> bool:
-    """Is the brake on? One stat call, asked on every input action."""
-    try:
-        return stop_file().exists()
-    except OSError:
-        return False
+    """Is the brake on? One stat call, asked on every input action.
+
+    The question itself lives in core/stopfile.py, which depends on nothing
+    but the standard library and never raises. It used to be asked HERE, and
+    every caller wrapped it in `except Exception: pass` — which meant that a
+    broken install, exactly when the brake matters most, turned the brake
+    off without saying so.
+    """
+    return _stopfile.stopped()
 
 
 def engage(reason: str = "") -> dict:

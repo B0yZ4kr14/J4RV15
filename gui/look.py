@@ -21,7 +21,7 @@ from PyQt6.QtGui import (
     QPolygonF, QRadialGradient,
 )
 from PyQt6.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSlider,
     QVBoxLayout, QWidget,
 )
 

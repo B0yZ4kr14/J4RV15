@@ -9,7 +9,6 @@ The tests that read the REAL assistant live in test_full_e2e.py.
 from __future__ import annotations
 
 import json
-import os
 import sys
 from pathlib import Path
 

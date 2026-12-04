@@ -56,7 +56,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 PROBE = ROOT / "core" / "atspi_probe.py"

@@ -545,13 +545,19 @@ def _brake_says_no(what: str) -> str | None:
         mutation of this tool that was still reachable — and the same action
         in `core/screenact.py` has always been a guarded one.
     """
+    # THE BRAKE IS ASKED THROUGH core/stopfile, WHICH CANNOT BE BROKEN
+    #     It used to be asked through core/guard.py wrapped in
+    #     `except Exception: pass` — so a broken install, exactly when the
+    #     brake matters most, turned the brake off without saying so.
+    #     A failure to import it now refuses the action instead.
     try:
-        from core import guard
-        if guard.stopped():
-            return (f"the emergency stop is engaged, so {what} did not happen "
-                    f"({guard.STOP_REASON})")
+        from core.stopfile import STOP_REASON, stopped
     except Exception:
-        pass
+        return (f"the emergency stop cannot be checked here, so {what} did "
+                f"not happen - the assistant's hands stay off the desktop")
+    if stopped():
+        return (f"the emergency stop is engaged, so {what} did not happen "
+                f"({STOP_REASON})")
     return None
 
 
@@ -761,8 +767,13 @@ def _close_app(app_name: str, confirmed_index: int | None = None) -> str:
         guard.record("computer_control", "close_app", target=target_name,
                      closed=closed, still_open=still_open,
                      result="ok" if closed else "failed")
-    except Exception:
-        pass
+    except Exception as e:
+        # A MISSING AUDIT LINE IS NOT THE SAME AS NO ACTION
+        #     The log that says the assistant closed an application when only
+        #     a test did is worse than no log at all. So a failure to write
+        #     it is said out loud.
+        print(f"[computer_control] the audit line could not be written: "
+              f"{type(e).__name__}: {e}")
 
     if closed and not still_open:
         return outcome.done(
@@ -794,7 +805,6 @@ def _screen_find(description: str) -> tuple[int, int] | None:
         return None
 
     try:
-        from google import genai
         from google.genai import types as gtypes
 
         # The picture has to be the one the user is looking at. A pyautogui

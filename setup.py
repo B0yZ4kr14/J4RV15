@@ -29,6 +29,27 @@ def _run(label: str, args: list[str]) -> None:
     subprocess.run(args, check=True)
 
 
+def _remove_deprecated_pynvml() -> None:
+    """Take the deprecated `pynvml` package out of this environment.
+
+    Not a requirement, and not a failure: it is only there so the GPU meter
+    does not fill the log with a deprecation warning. `nvidia-ml-py` provides
+    the same `pynvml` module and is what requirements.txt now asks for.
+    """
+    print("\n▶ The deprecated pynvml package")
+    result = subprocess.run(
+        [sys.executable, "-m", "pip", "uninstall", "-y", "pynvml"],
+        capture_output=True, text=True)
+    if result.returncode == 0:
+        if "not installed" in (result.stdout or "").lower():
+            print("  ✓ it was not installed here")
+        else:
+            print("  ✓ removed — its warning no longer fills the log")
+    else:
+        print("  ! it could not be removed; the GPU meter may still warn.")
+        print(f"    {sys.executable} -m pip uninstall -y pynvml")
+
+
 def _install_accessibility_bridge() -> None:
     """Put the AT-SPI bridge in this environment, if it can be put there.
 
@@ -136,6 +157,14 @@ def main() -> None:
     # requirements.txt filters OS-specific extras by itself via pip markers.
     _run("Installing Python dependencies (OS-specific extras auto-filtered)…",
          [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"])
+
+    # The deprecated `pynvml` package installs a .pth that puts a finder at the
+    # front of sys.meta_path, and that finder warns on every import of
+    # `pynvml` — even when nvidia-ml-py, which provides the same module, is
+    # installed alongside it. The warning lands in the log while the app is
+    # running and reads as a failure to start. Removing the old package is
+    # what actually silences it; installing the new one alone does not.
+    _remove_deprecated_pynvml()
 
     # Chromium covers Chrome/Edge/Opera/Brave/Vivaldi; Firefox for Firefox.
     # (Safari automation additionally needs: python -m playwright install webkit)

@@ -20,7 +20,6 @@ So the tests below are about the decisions that are easy to get wrong:
 """
 from __future__ import annotations
 
-import os
 import shutil
 import sys
 import tempfile

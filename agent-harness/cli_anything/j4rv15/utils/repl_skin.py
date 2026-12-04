@@ -491,7 +491,7 @@ class ReplSkin:
             from prompt_toolkit import PromptSession
             from prompt_toolkit.history import FileHistory
             from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
-            from prompt_toolkit.formatted_text import FormattedText
+            from prompt_toolkit.formatted_text import FormattedText  # noqa: F401 — the import IS the check
 
             style = self.get_prompt_style()
 

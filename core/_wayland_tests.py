@@ -14,7 +14,6 @@ because "the answer is no" is the answer a user has to be able to trust.
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 

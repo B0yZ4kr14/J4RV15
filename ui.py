@@ -7,18 +7,11 @@ written against an older Mark still finds X here.
 """
 from __future__ import annotations
 
-import json
-import math
 import os
-import platform
-import random
-import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 
-import psutil
 
 # Before any Qt import: Qt's video backend prints signed stream URLs otherwise.
 os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")

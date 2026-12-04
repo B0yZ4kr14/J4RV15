@@ -77,8 +77,27 @@ def _load_playwright() -> None:
         async_playwright as _ap,
         TimeoutError as _timeout,
     )
+    # THE BRAKE GOES ON THE LIBRARY, HERE
+    #     This action drives a REAL browser window — headed, on the user's
+    #     screen — and clicks, types and presses keys in it. The emergency
+    #     brake is on pyautogui and on core/screenact.py, and neither of them
+    #     is on the road Playwright travels: measured, with the brake
+    #     engaged, this action still clicked and typed in a visible Chromium.
+    #
+    #     So the brake goes on the library, not on the call sites: every page,
+    #     every locator, present and future.
+    from core import guard
+
+    guard.brake_playwright(_playwright_module())
     async_playwright = _ap
     PlaywrightTimeout = _timeout
+
+
+def _playwright_module():
+    """The module object that owns the classes the brake has to wrap."""
+    import playwright.async_api
+
+    return playwright.async_api
 
 
 _OS = platform.system()   # "Windows" | "Darwin" | "Linux"

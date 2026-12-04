@@ -410,7 +410,10 @@ THIN_MIN_HEIGHT = 300
 # A window that blew its budget once is not asked again. Re-asking costs the
 # same seconds every step and reaches the same answer, and the caller has
 # already been told to use vision for this surface.
-_slow_windows: set[str] = set()
+# The window key -> when it was marked. A dict, not a set, because an
+# entry has to be able to get OLD: the blacklist is a memory of a slow
+# moment, not a verdict on the application.
+_slow_windows: dict[str, float] = {}
 _slow_lock = threading.Lock()
 
 
@@ -427,19 +430,39 @@ class PartialScan(TimeoutError):
         self.title = title
 
 
+# How long a window stays on the blacklist. The point of the list is to stop
+# the SAME window from being read again and again while it is too slow; the
+# point of the time limit is that "too slow" is a moment, not a verdict on the
+# application. Measured harm of getting this wrong: a file manager that blew
+# the budget once was read as NOTHING from then on, for the whole session, and
+# the agent guessed a checkbox's state from the picture and got it wrong.
+SLOW_TTL_S = 300.0
+
+
 def _is_slow(key: str) -> bool:
+    """Is this window on the blacklist, and is the entry still fresh?"""
     with _slow_lock:
-        return key in _slow_windows
+        marked = _slow_windows.get(key)
+        if marked is None:
+            return False
+        if time.monotonic() - marked > SLOW_TTL_S:
+            _slow_windows.pop(key, None)
+            return False
+        return True
 
 
 def _mark_slow(key: str) -> None:
     with _slow_lock:
-        _slow_windows.add(key)
+        _slow_windows[key] = time.monotonic()
 
 
 def forget_slow_windows() -> None:
     """Clear the blacklist. Called when a run starts, so one bad afternoon does
-    not permanently downgrade an application for the rest of the session."""
+    not permanently downgrade an application for the rest of the session.
+
+    The entries also expire on their own — see SLOW_TTL_S — so even a run
+    that never starts cannot leave an application downgraded for ever.
+    """
     with _slow_lock:
         _slow_windows.clear()
 
@@ -3043,6 +3066,40 @@ def focused_editable() -> Optional[bool]:
             if role in ("AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"):
                 return True
             return None if role in ("AXWebArea", "AXGroup", "") else False
+    except Exception:
+        return None
+    return None
+
+
+def focused_protected() -> Optional[bool]:
+    """Is the focused field one that hides what is typed in it? True / False
+    when the platform says, None when it cannot tell. Never raises.
+
+    WHY IT IS ASKED
+        Reading a field back means selecting its text and copying it, and a
+        password field copied lands in the user's clipboard, where another
+        program can read it. So the read-back of what was typed is skipped
+        when the field is protected, and the assistant says it could not
+        check instead of pretending.
+
+        The question is asked of the accessibility API, in the platform's own
+        vocabulary: Windows' "IsPassword", macOS' "secure" subrole.
+    """
+    ensure_per_monitor_dpi()
+    try:
+        if _OS == "windows" and _HAS_PYWINAUTO:
+            from pywinauto.uia_defines import IUIA
+            from pywinauto.uia_element_info import UIAElementInfo
+            info = UIAElementInfo(IUIA().iuia.GetFocusedElement())
+            return bool(getattr(info, "is_password", False))
+        if _OS == "mac" and _HAS_PYOBJC:
+            import ApplicationServices as AS
+            system = AS.AXUIElementCreateSystemWide()
+            err, node = AS.AXUIElementCopyAttributeValue(system, "AXFocusedUIElement", None)
+            if err or node is None:
+                return None
+            subrole = str(_ax_attr(AS, node, "AXSubrole") or "")
+            return "secure" in subrole.lower()
     except Exception:
         return None
     return None

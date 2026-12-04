@@ -395,14 +395,23 @@ def window_control(parameters: dict, player=None, **_ignored) -> str:
     #     ones — this tool was the way around them. Listing the windows is
     #     not a change, so that one is left alone.
     if action != "list":
+        # THE BRAKE IS ASKED THROUGH core/stopfile, WHICH CANNOT BE BROKEN
+        #     It used to be asked through core/guard.py wrapped in
+        #     `except Exception: pass` — so a broken install, exactly when the
+        #     brake matters most, turned the brake off without saying so.
+        #     A failure to import it now refuses the change instead.
         try:
-            from core import guard
-            if guard.stopped():
-                return outcome.failed(
-                    "window_control",
-                    f"the window was not changed - {guard.STOP_REASON}", app=app)
+            from core.stopfile import STOP_REASON, stopped
         except Exception:
-            pass
+            return outcome.failed(
+                "window_control",
+                "the emergency stop cannot be checked here, so the window was "
+                "not changed - the assistant's hands stay off the desktop",
+                app=app)
+        if stopped():
+            return outcome.failed(
+                "window_control",
+                f"the window was not changed - {STOP_REASON}", app=app)
     try:
         if action == "volume":
             return _app_volume(app, p.get("value"))

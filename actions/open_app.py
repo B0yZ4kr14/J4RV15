@@ -492,6 +492,27 @@ def open_app(parameters=None, response=None, player=None,
             app=spoken,
         )
 
+    # THE EMERGENCY STOP COMES FIRST
+    #     Opening an application changes the user's desktop: a window appears
+    #     and takes the focus. The brake says "hands off", so this action asks
+    #     it before anything else — and it asks it HERE, in the action, and not
+    #     only in the functions that do the work.
+    #
+    #     The reason is measured: `core/appidentity.py:focus()` now refuses to
+    #     raise a window while the brake is on, and this action would have
+    #     read that refusal as "there is no window to raise" and LAUNCHED a
+    #     second copy of the application. A brake that turns into a second
+    #     window is worse than no brake.
+    try:
+        from core.stopfile import STOP_REASON, stopped
+    except Exception:
+        return outcome.failed(
+            "open_app",
+            "the emergency stop cannot be checked here, so the application was "
+            "not opened - the assistant's hands stay off the desktop", app=spoken)
+    if stopped():
+        return outcome.failed("open_app", STOP_REASON, app=spoken)
+
     # Already open? Then there is nothing to launch and nothing to wait for,
     # and saying so is more useful than a second copy. This is also the one
     # branch that can answer `done` immediately, because the evidence is

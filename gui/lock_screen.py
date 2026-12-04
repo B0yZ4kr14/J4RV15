@@ -12,7 +12,6 @@ can translate), with their {placeholders} filled afterwards.
 """
 from __future__ import annotations
 
-import threading
 
 from core.qt.QtCore import QEvent, QObject, QRectF, Qt, QTimer, Signal
 from core.qt.QtGui import QColor, QFont, QPainter, QPen, QPixmap

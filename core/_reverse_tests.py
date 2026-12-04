@@ -13,7 +13,6 @@ provider will accept, and the version comparison is the part that broke.
 """
 from __future__ import annotations
 
-import os
 import stat
 import sys
 import tempfile

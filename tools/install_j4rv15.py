@@ -196,16 +196,26 @@ def preserve_user_data(old: Path, new: Path) -> int:
         sys.path.insert(0, str(ROOT))
         from core import release_files
         rules = release_files.read_rules(ROOT / ".gitignore")
-    except Exception:
+    except Exception as e:
+        # AN UPGRADE THAT SILENTLY COSTS THE USER THEIR KEY AND THEIR MEMORY
+        #     IS NOT AN UPGRADE.
+        #     The rules come from the project's own .gitignore, and a failure
+        #     to read them used to mean "no rules", which meant "nothing is
+        #     private", which meant "nothing is carried over" — silently. The
+        #     failure is said out loud and the private folders are carried
+        #     over by name instead.
+        print(f"[install] the .gitignore rules could not be read ({e}); the "
+              f"private folders are being carried over by name")
         rules = []
-    if not rules:
-        return 0
     moved = 0
     for path in old.rglob("*"):
         if not path.is_file():
             continue
         rel = path.relative_to(old).as_posix()
-        if not release_files.is_ignored(rel, rules):
+        if rules:
+            if not release_files.is_ignored(rel, rules):
+                continue
+        elif not _is_private_by_name(rel):
             continue
         target = new / rel
         if target.exists():
@@ -214,6 +224,21 @@ def preserve_user_data(old: Path, new: Path) -> int:
         shutil.copy2(path, target)
         moved += 1
     return moved
+
+
+def _is_private_by_name(rel: str) -> bool:
+    """Is this path one of the things the project keeps private?
+
+    The fallback for when the .gitignore cannot be read. It errs towards
+    keeping the file: an upgrade that carries one file too many is a
+    nuisance, and one that carries none of them is the loss of the user's
+    key and their memory.
+    """
+    head = rel.split("/", 1)[0]
+    if head in ("memory", "cloud_state"):
+        return True
+    return rel.startswith(("config/api_keys.json", "config/certs/",
+                            "config/whatsapp_web/", "config/project_briefs/"))
 
 
 def copy_app(dest: Path, dry: bool) -> int:

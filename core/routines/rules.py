@@ -78,11 +78,20 @@ def next_fire(rule: dict, after: datetime) -> datetime | None:
         step = max(5, int(rule["minutes"]))
         sh, sm = parse_hhmm(rule.get("start") or "00:00")
         eh, em = parse_hhmm(rule.get("end") or "23:59")
-        for i in range(8):
+        # A window that ends before it starts crosses midnight: 22:00-02:00 is
+        # the evening of one day and the small hours of the next. It belongs to
+        # the day it STARTS, so the list of days applies to that day, and the
+        # window is still open in the morning after the night that opened it.
+        crosses = (eh, em) < (sh, sm)
+        for i in range(-1, 8):
             base = (after + timedelta(days=i)).replace(hour=0, minute=0, second=0, microsecond=0)
             if base.isoweekday() not in days:
                 continue
             start, end = base.replace(hour=sh, minute=sm), base.replace(hour=eh, minute=em)
+            if crosses:
+                end = end + timedelta(days=1)
+            if after >= end:
+                continue
             cand = start
             if after >= start:
                 done = int((after - start).total_seconds() // (step * 60)) + 1

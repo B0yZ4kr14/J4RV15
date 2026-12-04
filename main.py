@@ -1083,12 +1083,29 @@ class JarvisLive:
             This is the plain version: run the tool, hand back what it said, let
             the caller decide what any of it means. The plugin is already
             narrating its own progress.
+
+        AND WHAT IT MAY RUN — THE WALL
+            This path does not go through `_intent_gate` or `_voice_gate`, so
+            without a limit of its own it would be a way around both: any
+            plugin could ask for any tool, and the user's own words would
+            never be read. Measured: the only caller today is
+            `plugins/cloud_agent.py`, and it asks for `reminder`.
+
+            So the list is closed here, in the place that hands the tool over.
+            A tool that is not on it is refused with a sentence the plugin can
+            report, and a new caller has to be added here deliberately — which
+            is the point.
         """
         # Failures are written in core/outcome's vocabulary, because that is what
         # the caller reads. A plain "Tool 'x' failed" sentence was counted as a
         # tool that RAN by the screen agent, which only recognises status lines.
         from core import outcome
         parameters = parameters or {}
+        if name not in self._PLUGIN_RUNNABLE:
+            print(f"[PluginTools] {name} is not runnable on a plugin's behalf")
+            return outcome.failed(
+                name, "this tool cannot be run on a plugin's behalf; a person "
+                      "has to ask for it in the conversation")
         try:
             if self._action_registry.has(name):
                 return self._action_registry.run(name, parameters,
@@ -2192,6 +2209,19 @@ class JarvisLive:
         args = dict(fc.args or {})
         if name == "persona":
             self._persona_called_at = time.monotonic()      # _persona_watch: nothing to catch
+
+        # A NEW RUN STARTS HERE, SO THE SLOW-WINDOW LIST IS CLEARED
+        #     A window whose accessibility tree took too long to read is
+        #     skipped for a while — but "too slow" is a moment, not a verdict
+        #     on the application. Measured harm of getting this wrong: a file
+        #     manager that blew the budget once was read as NOTHING from then
+        #     on, for the rest of the session, and the agent guessed a
+        #     checkbox's state from the picture and got it wrong.
+        try:
+            from core import screenview
+            screenview.forget_slow_windows()
+        except Exception:
+            pass
 
         print(f"[JARVIS] 🔧 {name}  {args}")
         _t_tool = time.monotonic()
@@ -3809,6 +3839,12 @@ class JarvisLive:
 
     # Tools that only read what is already the user's: no consequence to check.
     _INTENT_FREE = {"recall_memory", "recall_conversation"}
+
+    # The tools a plugin may run on its own account, through
+    # `player.run_tool`. This path does not go through the intent gate or the
+    # voice gate, so the list has to be closed here — see
+    # `_run_tool_for_plugin`.
+    _PLUGIN_RUNNABLE = ("reminder",)
 
     def _tool_brief(self, name: str) -> str:
         """What the tool does, in a line — for the intent check.

@@ -28,7 +28,6 @@ Nothing in the original folder is changed or deleted.
 from __future__ import annotations
 
 import getpass
-import os
 import re
 import shutil
 import subprocess

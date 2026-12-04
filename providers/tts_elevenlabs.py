@@ -192,7 +192,6 @@ class ElevenLabsTTS:
 
     async def speak(self, text: str, voice: str = "",
                     previous: str = "") -> AsyncIterator[bytes]:
-        import httpx
 
         if voice:
             self.voice_id = voice

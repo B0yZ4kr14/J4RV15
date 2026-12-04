@@ -16,8 +16,6 @@ launcher does too when it runs the interpreter under the app's own name.
 """
 from __future__ import annotations
 
-import os
-import signal
 import subprocess
 import sys
 import tempfile

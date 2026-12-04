@@ -3,11 +3,8 @@
 Split out of ui.py in Mark LVII; behaviour unchanged."""
 from __future__ import annotations
 
-import json
-import math
 import os
 import platform
-import random
 import subprocess
 import sys
 import threading
@@ -17,24 +14,22 @@ from pathlib import Path
 import psutil
 
 from PyQt6.QtCore import (
-    QEasingCurve, QLineF, QMimeData, QObject, QParallelAnimationGroup, QPointF,
-    QPoint, QPropertyAnimation, QRect, QRectF, QSize, QSizeF, Qt, QTimer,
+    QPointF,
+    QPoint, QSizeF, Qt, QTimer,
     QUrl, pyqtSignal,
 )
 from PyQt6.QtGui import (
-    QBrush, QColor, QConicalGradient, QDragEnterEvent, QDropEvent, QFont,
-    QFontDatabase, QKeySequence, QLinearGradient, QPainter, QPainterPath,
-    QPen, QPixmap, QRadialGradient, QShortcut,
+    QFont,
+    QKeySequence, QPixmap, QShortcut,
 )
 from PyQt6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QPushButton, QScrollArea, QSizePolicy, QSplitter,
     QGraphicsScene, QGraphicsView, QGraphicsPixmapItem,
-    QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar, QSlider,
+    QStackedWidget, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from gui.theme import (
-    API_FILE,
     APP_PROTOCOL,
     APP_VERSION,
     C,
@@ -46,11 +41,9 @@ from gui.theme import (
     QMediaPlayer,
     _DEFAULT_H,
     _DEFAULT_W,
-    _LEFT_W,
     _MIN_H,
     _MIN_W,
     _OS,
-    _RIGHT_W,
     _read_full_config,
     apply_ui_accent,
     current_palette,
@@ -65,7 +58,6 @@ from gui.hud import (
 from gui.widgets import (
     FileDropZone,
     LogWidget,
-    MetricBar,
     _CameraPreview,
     _FILE_ICONS,
     _file_category,
@@ -94,7 +86,7 @@ from gui.overlays import _framed as _hud_framed
 _hud_framed(AppearanceOverlay)
 from gui.widgets import (AppTiles, ArcLogo, CommandFrame, DataRow, HeaderBar,
                          HoloPanel, IconButton, PanelText, RingGauge, RoutineRow, Sparkline,
-                         StateChip, StatusStrip, TaskRow)
+                         StateChip, TaskRow)
 
 
 class _CamFeeds:

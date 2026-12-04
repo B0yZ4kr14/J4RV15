@@ -316,7 +316,14 @@ def mic_volume_set(value: int) -> bool:
 
 
 def mic_mute_set(muted: bool) -> bool:
-    """Mute or unmute the microphone. -> did it take."""
+    """Mute or unmute the microphone. -> did it take.
+
+    This used to be unreachable: the setter existed and nothing called it, so
+    the assistant could tell the user "the microphone is muted — unmute it"
+    and had no way to unmute it itself. `mute` and `unmute` in this action's
+    vocabulary are the SPEAKERS; the microphone is its own thing, and it is
+    now reachable as `mic_mute` and `mic_unmute`.
+    """
     try:
         if _OS == "Linux" and shutil.which("pactl"):
             subprocess.run(["pactl", "set-source-mute", "@DEFAULT_SOURCE@",
@@ -330,6 +337,12 @@ def mic_mute_set(muted: bool) -> bool:
     except Exception as e:
         print(f"[Settings] the microphone mute could not be set: {e}")
     return False
+
+
+def mic_mute_toggle() -> None:
+    """The microphone's mute, flipped. -> nothing; the state is read back."""
+    current = mic_mute_get()
+    mic_mute_set(not current if current is not None else False)
 
 
 def brightness_get() -> int | None:
@@ -522,13 +535,20 @@ def _brake_says_no(what: str) -> bool:
         they ask wmctrl, and on macOS they ask System Events. Those reach the
         desktop without passing the library, so they ask the brake here.
     """
+    # THE BRAKE IS ASKED THROUGH core/stopfile, WHICH CANNOT BE BROKEN
+    #     It used to be asked through core/guard.py wrapped in
+    #     `except Exception: pass` — so a broken install, exactly when the
+    #     brake matters most, turned the brake off without saying so.
+    #     A failure to import it now refuses the change instead.
     try:
-        from core import guard
-        if guard.stopped():
-            print(f"[Settings] refused: {what} ({guard.STOP_REASON})")
-            return True
+        from core.stopfile import STOP_REASON, stopped
     except Exception:
-        pass
+        print("[Settings] refused: the emergency stop cannot be checked here, "
+              "so the assistant's hands stay off the desktop")
+        return True
+    if stopped():
+        print(f"[Settings] refused: {what} ({STOP_REASON})")
+        return True
     return False
 
 
@@ -762,17 +782,33 @@ def press_escape():  pyautogui.press("escape")
 def press_key(key: str): pyautogui.press(key)
 
 def type_text(text: str, press_enter_after: bool = False):
-    if not text:
-        return
-    if _PYPERCLIP:
-        pyperclip.copy(str(text))
-        time.sleep(0.15)
-        paste()
-    else:
-        pyautogui.write(str(text), interval=0.03)
+    """Type into whatever has the keyboard, and say whether it arrived.
+
+    THE ONE IMPLEMENTATION IS core/screenact.type_text
+        There were two of these, and the difference was not academic: this
+        one put the text on the clipboard and pressed Ctrl+V, and that one
+        types CHARACTERS through the platform. A Ctrl+V sent from an X11
+        program does not reach a native Wayland window — the injection goes
+        to the XWayland server and stops there — so on a Wayland session
+        this action typed NOTHING and reported that it had.
+
+        And the other one reads the field back, so the assistant can say
+        whether the text arrived instead of claiming that it did. Measured
+        harm of not doing that: in a beta log the agent typed into a search
+        box, the text never arrived, and it went on as if it had.
+
+    Returns the Act, so the caller can say what really happened.
+    """
+    from core import screenact
+
+    act = screenact.type_text(str(text))
+    if not act.ok:
+        return act
     if press_enter_after:
-        time.sleep(0.1)
-        pyautogui.press("enter")
+        enter = screenact.press("enter")
+        if not enter.ok:
+            act.warnings.append(f"the Enter key did not go through ({enter.error})")
+    return act
 
 def take_screenshot():
     if _OS == "Windows":
@@ -927,6 +963,12 @@ ACTION_MAP: dict[str, callable] = {
     "mute":                volume_mute,
     "unmute":              volume_unmute,
     "toggle_mute":         volume_toggle_mute,
+    # The microphone is not the speakers. `mute` above silences the output;
+    # these two are the input, and they were unreachable until now.
+    "mic_mute":            lambda: mic_mute_set(True),
+    "mic_unmute":          lambda: mic_mute_set(False),
+    "mic_toggle_mute":     mic_mute_toggle,
+    "mic_volume_set":      lambda v: mic_volume_set(v),
     "media_play_pause":    media_play_pause,
     "media_next":          media_next,
     "next_track":          media_next,
@@ -1054,6 +1096,10 @@ _ALIASES = {
     "shutdown":        ("power off", "turn off the computer", "switch off the pc"),
     "restart":         ("reboot", "restart the pc"),
     "unmute":          ("sound on", "unmute"),
+    # The microphone is the INPUT; mute and unmute above are the speakers.
+    "mic_mute":        ("mute the microphone", "silence the mic"),
+    "mic_unmute":      ("unmute the microphone", "mic on"),
+    "mic_toggle_mute": ("toggle the microphone mute",),
     "media_next":      ("next song", "next track", "skip song"),
     "media_previous":  ("previous song", "previous track"),
 }
@@ -1063,7 +1109,8 @@ _VALUE_ACTIONS = {"volume_set", "type_text", "press_key", "reload_n",
                   "seek_forward", "seek_backward"}
 
 # `value` is how far these move, not how many times to call them.
-_STEP_ACTIONS = {"volume_up", "volume_down", "brightness_up", "brightness_down"}
+_STEP_ACTIONS = {"volume_up", "volume_down", "brightness_up", "brightness_down",
+                "mic_volume_set"}
 
 # A key press worth repeating: "zoom in three times", "back two pages".
 _REPEATABLE = {"zoom_in", "zoom_out", "next_tab", "prev_tab", "go_back", "go_forward",
@@ -1229,9 +1276,14 @@ def computer_settings(
             return outcome.failed("computer_settings",
                                   "no text was given to type", wanted=action)
         enter_after = str(params.get("press_enter", "false")).lower() in ("true", "1", "yes")
-        type_text(text, press_enter_after=enter_after)
+        typed = type_text(text, press_enter_after=enter_after)
+        detail = getattr(typed, "detail", "") or ""
+        if getattr(typed, "ok", True) is False:
+            return outcome.failed("computer_settings",
+                                  detail or "the text could not be typed",
+                                  wanted=action)
         return outcome.done("computer_settings", wanted=action,
-                            typed=text[:60])
+                            typed=text[:60], detail=detail)
 
     if action == "press_key":
         key = str(value or params.get("key", "")).strip()
@@ -1327,6 +1379,10 @@ def computer_settings(
         _before = ("volume", volume_get())
     elif action in ("mute", "unmute", "toggle_mute"):
         _before = ("mute", mute_get())
+    elif action in ("mic_mute", "mic_unmute", "mic_toggle_mute"):
+        _before = ("mic_mute", mic_mute_get())
+    elif action == "mic_volume_set":
+        _before = ("mic_volume", mic_volume_get())
     elif action in ("brightness_up", "brightness_down"):
         _before = ("brightness", brightness_get())
 
@@ -1393,6 +1449,25 @@ def computer_settings(
     #     actually done. `open_app` lied because it reported an application
     #     opening from a shell starting — two different events. Reporting a
     #     keystroke as a keystroke is not that.
+    if _before and _before[0] == "mic_mute":
+        old_state = _before[1]
+        now_muted = mic_mute_get()
+        if now_muted is None:
+            return outcome.unverified(
+                "computer_settings",
+                "this system does not report whether its microphone is muted, "
+                "so the change could not be read back", wanted=action)
+        wanted_state = {"mic_mute": True, "mic_unmute": False}.get(
+            action, (not old_state) if old_state is not None else now_muted)
+        if now_muted != wanted_state:
+            return outcome.unverified(
+                "computer_settings",
+                f"the microphone still reads "
+                f"{'muted' if now_muted else 'not muted'}",
+                wanted=action, mic_muted=now_muted)
+        return outcome.done("computer_settings", wanted=action,
+                            mic_muted=now_muted, verified=True)
+
     if _before and _before[0] == "mute":
         old_state = _before[1]
         now_muted = mute_get()
@@ -1409,6 +1484,24 @@ def computer_settings(
                 f"the sound still reads {'muted' if now_muted else 'not muted'}",
                 wanted=action, muted=now_muted)
         return outcome.done("computer_settings", wanted=action, muted=now_muted, verified=True)
+
+    if _before and _before[0] == "mic_volume":
+        old_value = _before[1]
+        now = mic_volume_get()
+        if old_value is None or now is None:
+            return outcome.unverified(
+                "computer_settings",
+                "this system does not report the microphone's volume, so the "
+                "change could not be read back", wanted=action)
+        note = ""
+        if step and mic_mute_get():
+            # A LEVEL ON A MUTED MICROPHONE IS SILENCE, SO THE MUTE IS LIFTED
+            #     With it. But it is a change to a private state that nobody
+            #     asked for, so it is said out loud instead of happening in
+            #     silence.
+            note = (" the microphone was muted, so it was unmuted to be heard.")
+        return outcome.done("computer_settings", wanted=action,
+                            mic_volume=now, verified=True, note=note)
 
     if _before:
         kind, old_value = _before
@@ -1435,7 +1528,7 @@ def computer_settings(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "computer_settings",
-    "description": "Controls the computer: volume, mute, brightness, media playback (play/pause, next, previous, seek), window management, keyboard shortcuts, typing text on screen, fullscreen, dark mode, WiFi, restart, shutdown, scrolling, tab management, zoom, screenshots, lock screen, refresh/reload page. Use for ANY single computer control command. NUMBERS MATTER: a level the user names is volume_set / brightness_set with value = that level ('volume to 100', 'max' = 100, 'half' = 50); an amount to change by is volume_up / volume_down / brightness_up / brightness_down with value = the amount ('30 louder' = 30; no amount = 10). Never approximate a level with repeated up/down calls. For a key worth repeating (zoom_in, next_tab, go_back, page_down, undo...) pass `times`. Media keys reach music and video apps without focusing them; seek_forward / seek_backward take value = seconds and act on the app in front (for a video on the assistant's own display use video_player instead). restart, shutdown and toggle_wifi put a confirmation on the user's screen and do NOT happen until they press it — never claim they are done. Volume, mute, brightness and dark mode can be reversed with the `undo` tool.",
+    "description": "Controls the computer: volume, mute, the microphone, brightness, media playback (play/pause, next, previous, seek), window management, keyboard shortcuts, typing text on screen, fullscreen, dark mode, WiFi, restart, shutdown, scrolling, tab management, zoom, screenshots, lock screen, refresh/reload page. Use for ANY single computer control command. NUMBERS MATTER: a level the user names is volume_set / brightness_set with value = that level ('volume to 100', 'max' = 100, 'half' = 50); an amount to change by is volume_up / volume_down / brightness_up / brightness_down with value = the amount ('30 louder' = 30; no amount = 10). Never approximate a level with repeated up/down calls. For a key worth repeating (zoom_in, next_tab, go_back, page_down, undo...) pass `times`. Media keys reach music and video apps without focusing them; seek_forward / seek_backward take value = seconds and act on the app in front (for a video on the assistant's own display use video_player instead). restart, shutdown and toggle_wifi put a confirmation on the user's screen and do NOT happen until they press it — never claim they are done. Volume, mute, brightness and dark mode can be reversed with the `undo` tool.",
     # Used in place of `description` only when a small model is on a tool
     # budget - Gemini still gets the full text. See providers/schema.py.
     "brief": (
@@ -1459,6 +1552,7 @@ TOOL = {
                 "description": (
                     "The exact action. Prefer this over `description` — pick one of: "
                     "volume_set | volume_up | volume_down | mute | unmute | toggle_mute | "
+                    "mic_volume_set | mic_mute | mic_unmute | mic_toggle_mute | "
                     "brightness_set | brightness_up | brightness_down | sleep_display | "
                     "media_play_pause | media_next | media_previous | media_stop | "
                     "seek_forward | seek_backward | "

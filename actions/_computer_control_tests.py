@@ -32,7 +32,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from actions import computer_control as CC  # noqa: E402
-from core import gemini, screenview  # noqa: E402
+# THESE TWO ARE IMPORTED FOR THEIR SIDE EFFECT
+#     `patched_others` replaces an attribute on a module that has to be in
+#     sys.modules already, and `core.screenview` is only imported INSIDE the
+#     functions that use it. Importing it here is what puts it there.
+#     The names are never used, so a lint that flags "imported but unused"
+#     wants this line gone — and the test then fails with a KeyError.
+from core import gemini, screenview  # noqa: E402, F401
 
 PASS = FAIL = 0
 

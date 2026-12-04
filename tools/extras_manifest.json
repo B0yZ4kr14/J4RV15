@@ -10,7 +10,17 @@
     "source   : 'loose' = the .py file in Plugins_Extras/;",
     "           'zip'   = the .py inside one of the *.zip files.",
     "skip     : not installed, with the reason.",
-    "notes    : what the analysis found, for the report."
+    "notes    : what the analysis found, for the report.",
+    "",
+    "precedence : a file with this name inside a .zip wins over a loose file",
+    "           of the same name in Plugins_Extras/. The three loose copies",
+    "           that this covered were removed on 2026-12-04: they were an",
+    "           older generation of the code, the installer never read them,",
+    "           nothing imported them, and the functions they alone had were",
+    "           orphans. The code they hold is in the repo twice — inside the",
+    "           .zip and extracted in Plugins_Extras/<Name>/ — byte for byte.",
+    "           A third, diverging copy is a trap: an edit made there is",
+    "           silently lost at the next install."
   ],
   "precedence": {
     "_live_panels_core.py": "zip",
