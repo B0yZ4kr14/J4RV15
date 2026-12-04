@@ -62,7 +62,7 @@ import numpy as np
 
 from core.qt.QtCore import QLineF, QObject, QPointF, QRectF, Qt, QTimer, QUrl, Signal, Slot
 from core.qt.QtGui import (QBrush, QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath,
-                           QPen, QPixmap, QRadialGradient)
+                           QPen, QRadialGradient)
 from core.qt.QtWidgets import QApplication, QWidget
 
 try:
@@ -2177,7 +2177,7 @@ class HoloDesk(QWidget):
         if now - self._pair_fired < 1.5 or len(self._pair_hist) < 4:
             return
         W = max(1, self.width())
-        first, started_open = self._pair_hist[0][1], self._pair_hist[0][3]
+        first = self._pair_hist[0][1]
         # Together: within PAIR_NEAR of the width, or two hand sizes - pressed
         # palm to palm the tracker may see them as one, and the last place of
         # the one it lost is a hand's width away.

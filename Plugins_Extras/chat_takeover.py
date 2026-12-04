@@ -338,7 +338,6 @@ class _RestEngine:
         self._instruction = user_instruction
 
     def check(self, jpg: bytes, recent: list) -> str:
-        from google import genai
         from google.genai import types as gtypes
 
         prompt = (

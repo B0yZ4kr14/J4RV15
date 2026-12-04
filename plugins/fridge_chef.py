@@ -178,7 +178,6 @@ def _steps_for(dish: dict, rules: list, query: str) -> list[dict]:
 
 
 def _ask_model(image: bytes | None, query: str, have: str) -> dict:
-    from core import gemini
     parts = []
     if image:
         from google.genai import types as gtypes

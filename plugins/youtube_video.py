@@ -2,15 +2,13 @@
 import json
 import re
 import sys
-import time
 import subprocess
-import shutil
 from pathlib import Path
 from datetime import datetime
 from urllib.parse import quote_plus
 
 try:
-    import numpy as np
+    import numpy  # noqa: F401 — the import IS the check as np
     _NUMPY = True
 except ImportError:
     _NUMPY = False
@@ -27,7 +25,7 @@ try:
 except ImportError:
     _TRANSCRIPT_OK = False
 
-from config import get_os, is_windows, is_mac, is_linux
+from config import is_windows, is_mac, is_linux
 
 
 def _get_base_dir() -> Path:

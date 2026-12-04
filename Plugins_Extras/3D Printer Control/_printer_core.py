@@ -419,12 +419,11 @@ class BambuBackend(PrinterBackend):
         code = (self.cfg.get("access_code") or "").strip()
         with self._lock:
             has_card = self._report.get("print", {}).get("sdcard")
-        tunnel_err = None
         if has_card is not True:
             try:
                 t = _Tunnel(ip, code)
-            except (OSError, ssl.SSLError, PrinterError) as e:
-                t, tunnel_err = None, e                  # an older printer: no such channel
+            except (OSError, ssl.SSLError, PrinterError):
+                t = None                                # an older printer: no such channel
             if t is not None:
                 try:
                     if "emmc" in t.storages():

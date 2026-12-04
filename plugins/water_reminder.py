@@ -15,7 +15,6 @@ emojis + numbers).
 
 import json
 import threading
-import time
 from datetime import date
 from pathlib import Path
 

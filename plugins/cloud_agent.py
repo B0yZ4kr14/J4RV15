@@ -1005,7 +1005,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         return _status()
 
     try:
-        from core import cloud, outcome
+        from core import cloud, outcome  # noqa: F401 — the import IS the check
         client = _client()
         if action == "sync":
             _sync(client, _cfg())

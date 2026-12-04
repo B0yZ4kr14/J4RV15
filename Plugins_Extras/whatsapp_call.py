@@ -53,6 +53,7 @@ from __future__ import annotations
 import threading
 
 from plugins import _whatsapp_core as wa
+from core import outcome
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -73,8 +74,8 @@ PLUGIN = {
         "User might say 'my mom', 'my dude', do not directly attain contact:'my dude' because 'my' doesn't mean a name. 'Call my dude' = contact: 'dude' "
         "CONFIRMATION RULE: if the tool answers that it opened a different "
         "conversation than the one asked for, do NOT retry silently — relay its "
-        "question to the user, and only call again with confirm=true once they "
-        "have clearly agreed to call that person."
+        "question to the user, and wait. The question is put on screen and the "
+        "user answers it there; you do not decide it with a parameter."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -98,13 +99,6 @@ PLUGIN = {
                 "type": "STRING",
                 "description": "'call' to ring the contact (default), 'hangup' to end the call in progress.",
                 "enum": ["call", "hangup"],
-            },
-            "confirm": {
-                "type": "BOOLEAN",
-                "description": (
-                    "Only set true after the tool reported a different contact "
-                    "than requested AND the user agreed to call that person."
-                ),
             },
         },
         # 'contact' is deliberately not required, so action='hangup' does not
@@ -217,6 +211,28 @@ _lock = threading.Lock()
 _busy = {"running": False}
 
 
+def _dial(transport, chat, shown: str, spoken: str, call_type: str,
+          player=None) -> str:
+    """Ring the conversation that is open. Runs only after a CONFIRM.
+
+    The dialling itself is the same work the fast path does; it is a separate
+    function so the confirmation gate can hold it and let it go.
+    """
+    ok, how = transport.press_call(chat, call_type)
+    if not ok:
+        if how == "no-button":
+            return (f"'{shown}' is open but offers no {spoken}, so nothing "
+                    f"was dialled")
+        return (f"the {spoken} button for '{shown}' could not be pressed, so "
+                f"nothing was dialled")
+    # Success says nothing. The user was told the call was being placed before
+    # it was, the phone is now ringing in their ear, and a second announcement
+    # over the top of it is noise. The panel and the log carry the record.
+    _panel(player, f"{'📹' if call_type == 'video' else '📞'}  {spoken.title()}\n{shown}")
+    _log(player, f"JARVIS: Calling {shown} on WhatsApp — {spoken}.")
+    return ""
+
+
 def run(parameters: dict, player=None, session_memory=None) -> str:
     params = parameters or {}
     action = (params.get("action") or "call").strip().lower()
@@ -224,7 +240,6 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
     call_type = (params.get("call_type") or "voice").strip().lower()
     if call_type not in ("voice", "video"):
         call_type = "voice"
-    confirmed = bool(params.get("confirm"))
 
     conf = wa.cfg()
     transport_cls, why = wa.choose(conf)
@@ -265,7 +280,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
 
     threading.Thread(
         target=_place_call,
-        args=(player, contact, call_type, spoken, confirmed, conf),
+        args=(player, contact, call_type, spoken, conf),
         daemon=True, name="whatsapp-call",
     ).start()
     # Deliberately a status line, not a sentence. Handing the model a finished
@@ -292,11 +307,11 @@ def _hangup(player, conf: dict) -> str:
 
 
 def _place_call(player, contact: str, call_type: str, spoken: str,
-                confirmed: bool, conf: dict) -> None:
+                conf: dict) -> None:
     """The part that takes seconds. Speaks only when something needs saying:
     silence here means it went through, and the panel already shows it."""
     try:
-        outcome = _do_call(player, contact, call_type, spoken, confirmed, conf)
+        outcome = _do_call(player, contact, call_type, spoken, conf)
     except Exception as e:
         print(f"[WhatsAppCall] {type(e).__name__}: {e}")
         outcome = f"the call to {contact} failed: {e}"
@@ -311,7 +326,7 @@ def _place_call(player, contact: str, call_type: str, spoken: str,
 
 
 def _do_call(player, contact: str, call_type: str, spoken: str,
-             confirmed: bool, conf: dict) -> str:
+             conf: dict) -> str:
     """Returns '' when the call was placed, or what to tell the user instead."""
     try:
         _log(player, "JARVIS: Opening WhatsApp…")
@@ -333,11 +348,32 @@ def _do_call(player, contact: str, call_type: str, spoken: str,
                     f"was NOT called and nothing was dialled")
 
         shown = chat.name(contact)
-        if conf["verify_contact"] and not wa.names_match(contact, chat.raw_title) \
-                and not confirmed:
-            return (f"you searched for '{contact}' but the conversation that "
-                    f"opened is '{shown}', so you have NOT dialled - ask whether "
-                    f"to {spoken} '{shown}' instead")
+        if conf["verify_contact"] and not wa.names_match(contact, chat.raw_title):
+            # THE QUESTION IS PUT TO THE PERSON, NOT TO THE MODEL
+            #     This used to be decided by a parameter the MODEL wrote:
+            #     `confirm=true` meant "the user agreed", and nothing checked
+            #     that a human ever did. That is exactly the anti-pattern
+            #     core/confirm.py was built to replace — the gate that the
+            #     model can forge.
+            #
+            #     So the question goes on screen, where the person answers it
+            #     with CONFIRM, and the model is told nothing was done yet.
+            #     A wrong tap rings a real person; that is worth one click.
+            question = (f"you searched for '{contact}' but the conversation that "
+                        f"opened is '{shown}' - shall I {spoken} '{shown}' instead?")
+            try:
+                from core import confirm
+
+                return confirm.request(
+                    key="whatsapp_call",
+                    title=f"Call {shown}?",
+                    detail=question,
+                    run=lambda: _dial(transport, chat, shown, spoken, call_type,
+                                      player),
+                )
+            except Exception:
+                return outcome.ask("whatsapp_call", question, contact=contact,
+                                   opened=shown)
 
         ok, how = transport.press_call(chat, call_type)
         if not ok:

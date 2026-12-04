@@ -2426,7 +2426,6 @@ class PlanetWidget(QWidget):
             if self.drag:
                 now = time.time()
                 dx, dy = pos.x() - self.drag["last"].x(), pos.y() - self.drag["last"].y()
-                dt = max(1e-3, now - self.drag["t"])
                 self._pan_pixels(dx, dy)
                 hist = self.drag["hist"]
                 hist.append((now, pos.x(), pos.y()))

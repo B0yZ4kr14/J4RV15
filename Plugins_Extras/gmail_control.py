@@ -21,8 +21,7 @@ import base64
 from email.message import EmailMessage
 
 from plugins._google_core import (
-    build_settings, get_service, is_configured,
-    GoogleError, GoogleConfigError, GoogleAuthError, GoogleDependencyError,
+    build_settings, get_service, GoogleError, GoogleConfigError, GoogleAuthError, GoogleDependencyError,
 )
 
 _NS = "gmail"

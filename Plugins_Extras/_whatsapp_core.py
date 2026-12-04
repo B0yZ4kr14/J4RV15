@@ -3888,6 +3888,21 @@ class _PlaywrightWorker:
 
         from playwright.sync_api import sync_playwright
 
+        # THE BRAKE GOES ON THE LIBRARY, HERE
+        #     The desktop transport of this file goes through LazyModule, and
+        #     LazyModule puts the emergency brake on pyautogui as it arrives.
+        #     The WEB transport does not: Playwright drives a real browser
+        #     window on the user's screen and clicks, types and presses keys
+        #     in it. Measured, with the brake engaged, this path still sent a
+        #     WhatsApp message.
+        #
+        #     So the brake goes on the library, not on the call sites.
+        from core import guard
+
+        import playwright.sync_api
+
+        guard.brake_playwright(playwright.sync_api)
+
         WEB_PROFILE.mkdir(parents=True, exist_ok=True)
         if self._pw is None:
             self._pw = sync_playwright().start()

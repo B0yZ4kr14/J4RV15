@@ -131,7 +131,6 @@ def _generate_caption(brief: str) -> str:
     Tier-1 audiences (US/UK/CA/AU/DE...). Falls back to the brief itself if
     the call fails — the upload must never be blocked by a caption error."""
     try:
-        from google import genai
         prompt = (
             "You are a YouTube SEO copywriter. The user gives you only a rough "
             "TITLE/BRIEF; you turn it into ONE ready-to-post, LONG caption in "

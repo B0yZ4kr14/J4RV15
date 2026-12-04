@@ -52,7 +52,6 @@ def _ensure_dependencies() -> bool:
 _DEPS_OK = _ensure_dependencies()
 
 # Now import what we need
-import os
 
 # The computer is driven through the project's own input layer
 # (core/screeninput): it knows whether this session is X11 or Wayland and

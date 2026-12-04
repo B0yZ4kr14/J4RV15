@@ -43,7 +43,7 @@ import re
 import threading
 import time
 import urllib.request
-from typing import Any, Optional
+from typing import Optional
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QPixmap

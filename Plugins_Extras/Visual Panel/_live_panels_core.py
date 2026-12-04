@@ -27,18 +27,15 @@ input and timer handler here catches everything.
 from __future__ import annotations
 
 import ctypes
-import json
 import math
 import os
 import random
 import re
 import threading
 import time
-import urllib.request
 from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Optional
-from urllib.parse import urlencode
 
 import psutil
 from PyQt6 import sip

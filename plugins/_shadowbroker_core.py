@@ -17,14 +17,12 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import re
 import socket
 import threading
 import time
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple

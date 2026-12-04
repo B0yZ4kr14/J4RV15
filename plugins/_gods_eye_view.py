@@ -12,24 +12,20 @@ Integrates CesiumJS 3D engine with Shadowbroker OSINT telemetry:
 from __future__ import annotations
 
 import json
-import math
-import sys
 import threading
-import time
-from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Optional
 
 from PyQt6 import sip
-from PyQt6.QtCore import QEvent, QObject, QPointF, QRect, Qt, QTimer, QUrl, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtWebChannel import QWebChannel
 from PyQt6.QtWebEngineCore import QWebEngineSettings
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtWidgets import QWidget
 
 try:
-    from plugins import _planet_view as pv
+    from plugins import _planet_view  # noqa: F401 — the import IS the check as pv
 except ImportError:
-    import _planet_view as pv  # type: ignore
+    pass  # type: ignore
 
 _reported: set = set()
 

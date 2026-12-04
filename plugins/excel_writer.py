@@ -14,7 +14,6 @@ openpyxl (`pip install openpyxl`). All languages — the sheet content stays
 in whatever language the user asked for.
 """
 
-import json
 import re
 from datetime import datetime
 from pathlib import Path

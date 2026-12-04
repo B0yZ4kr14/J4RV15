@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import time
 import unicodedata
-from typing import Any, Optional
+from typing import Any
 from urllib.parse import quote_plus
 
 _NS = "navegador"
