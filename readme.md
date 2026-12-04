@@ -174,6 +174,16 @@ the habit record stay in `memory/` and are kept out of any upload.
 - *"What do you call me?"*, *"stop calling me boss"*, *"be yourself again"*. A wish
   for one answer only (*"explain this one in detail"*) is just answered, not kept.
   Stored in `config/api_keys.json` under `persona`.
+- **A wish arrives whole.** A wish is often a sentence with a *list* in it — *"speak
+  Brazilian Portuguese, but keep the technical terms in English: download, setup,
+  browser, login, password…"* — and the list is where the exceptions are. The limit on
+  one wish was 240 characters and it cut **in the middle of a word, silently**: the
+  rule became *"keep the technical terms conti"*, which reads like a rule and says
+  nothing at all. Measured on a live configuration: the setup tool's own default
+  instruction is 470 characters, so it truncated its own text and lost exactly the
+  part that named the terms. One wish is now 900 characters, a cut happens at a
+  **word boundary**, and the cut is **said out loud** — to you, not only to the log.
+  A character that no longer fits the instruction is refused, not quietly shortened.
 
 ### 🛑 "Did you actually ask?" — no action on a passing remark
 
